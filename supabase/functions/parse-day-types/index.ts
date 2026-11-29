@@ -207,15 +207,18 @@ Deno.serve(async (req) => {
   const client = new Anthropic({ apiKey });
   let response: Anthropic.Beta.BetaMessage;
   try {
-    response = await client.beta.messages.create({
+    // Streamed: the SDK refuses non-streaming requests this large (a long pasted plan needs the room).
+    response = await client.beta.messages
+      .stream({
       model: MODEL,
-      max_tokens: 32000,
+      max_tokens: body.mode === 'describe' ? 8000 : 32000,
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
       output_config: { effort: 'low', format: { type: 'json_schema', schema: outputSchema(mealKeys) } },
       system: body.mode === 'describe' ? SYSTEM_PROMPT + DESCRIBE_NOTE : SYSTEM_PROMPT,
       messages: [{ role: 'user', content: userText }],
-    });
+      })
+      .finalMessage();
   } catch (err) {
     if (err instanceof Anthropic.RateLimitError) return json({ error: 'The AI service is busy. Try again in a moment.' }, 503);
     if (err instanceof Anthropic.AuthenticationError) {
