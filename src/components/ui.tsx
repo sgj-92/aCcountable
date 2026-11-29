@@ -27,11 +27,11 @@ export function Screen({
   padTop = true,
   padBottom,
   refreshControl,
-  onScroll,
+  animatedOnScroll,
 }: {
   children: ReactNode;
-  /** Scroll events, e.g. to hide a floating bar while scrolling. */
-  onScroll?: React.ComponentProps<typeof ScrollView>['onScroll'];
+  /** A Reanimated scroll handler (UI thread), e.g. to hide a floating bar while scrolling. */
+  animatedOnScroll?: React.ComponentProps<typeof Animated.ScrollView>['onScroll'];
   padTop?: boolean;
   /** Extra room at the bottom, e.g. 200 on Today to clear the floating dock. */
   padBottom?: number;
@@ -39,30 +39,33 @@ export function Screen({
 }) {
   const c = useTheme();
   const insets = useSafeAreaInsets();
-  return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: c.bg }}
-      contentContainerStyle={{
-        padding: Spacing.lg,
-        paddingTop: padTop ? insets.top + Spacing.md : Spacing.lg,
-        paddingBottom: padBottom ?? insets.bottom + 96,
-        gap: Spacing.md,
-        // In a wide browser window, keep a readable column rather than stretching edge to edge.
-        ...(Platform.OS === 'web' ? { width: '100%', maxWidth: 720, alignSelf: 'center' as const } : null),
-      }}
-      keyboardShouldPersistTaps="handled"
-      // We pad for the safe area ourselves; without this, iOS adds its own inset to the first
-      // tab's scroll view as well, so that tab started lower than the others.
-      contentInsetAdjustmentBehavior="never"
-      automaticallyAdjustContentInsets={false}
-      // Make room for the keyboard and keep the focused text box above it (iOS); drag down to dismiss.
-      automaticallyAdjustKeyboardInsets
-      keyboardDismissMode="interactive"
-      onScroll={onScroll}
-      scrollEventThrottle={onScroll ? 32 : undefined}
-      refreshControl={refreshControl}>
+  const props = {
+    style: { flex: 1, backgroundColor: c.bg },
+    contentContainerStyle: {
+      padding: Spacing.lg,
+      paddingTop: padTop ? insets.top + Spacing.md : Spacing.lg,
+      paddingBottom: padBottom ?? insets.bottom + 96,
+      gap: Spacing.md,
+      // In a wide browser window, keep a readable column rather than stretching edge to edge.
+      ...(Platform.OS === 'web' ? { width: '100%' as const, maxWidth: 720, alignSelf: 'center' as const } : null),
+    },
+    keyboardShouldPersistTaps: 'handled' as const,
+    // We pad for the safe area ourselves; without this, iOS adds its own inset to the first
+    // tab's scroll view as well, so that tab started lower than the others.
+    contentInsetAdjustmentBehavior: 'never' as const,
+    automaticallyAdjustContentInsets: false,
+    // Make room for the keyboard and keep the focused text box above it (iOS); drag down to dismiss.
+    automaticallyAdjustKeyboardInsets: true,
+    keyboardDismissMode: 'interactive' as const,
+    refreshControl,
+  };
+  // With a Reanimated handler, the scroll events stay on the UI thread (no re-renders while scrolling).
+  return animatedOnScroll ? (
+    <Animated.ScrollView {...props} onScroll={animatedOnScroll} scrollEventThrottle={16}>
       {children}
-    </ScrollView>
+    </Animated.ScrollView>
+  ) : (
+    <ScrollView {...props}>{children}</ScrollView>
   );
 }
 

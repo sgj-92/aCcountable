@@ -23,6 +23,8 @@ const corsHeaders = {
 
 const RequestSchema = z.object({
   text: z.string().trim().min(2).max(6000),
+  // "plan": a coach's plan to read as written. "describe": one kind of day in the person's own words.
+  mode: z.enum(['plan', 'describe']).default('plan'),
   meals: z
     .array(z.object({ key: z.enum(MEALS), label: z.string().trim().min(1).max(30) }))
     .min(1)
@@ -145,6 +147,14 @@ For each food:
 
 If the plan describes the same structure with different portions per day type, create separate day types. Keep names short. Don't invent day types that aren't in the plan.`;
 
+const DESCRIBE_NOTE = `
+
+In this request the person isn't pasting a coach's plan: they describe one kind of day in their own words (e.g. "HIIT day, 45 min class at 7am", "hot yoga and padel"). Return exactly one day type for it:
+- name: short, in their words ("HIIT day", "Hot yoga + padel day").
+- sessions: every session they mention. When a duration isn't stated, use the usual length of a matching WHOOP activity of theirs if there is one, else a typical session (HIIT 45 min, hot yoga 60 min, cycle 60 min, run 45 min, padel 90 min, strength 60 min). Hot yoga is yoga at moderate intensity unless they say it's hard.
+- kcal, protein_g, carbs_g, fat_g: 0, unless they state numbers (the app works the targets out from their goal and the training).
+- meals: only foods they name, with the portion they give or a typical one; otherwise none (the app fills meals from their pantry).`;
+
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 }
@@ -192,7 +202,7 @@ Deno.serve(async (req) => {
     `My meals, in order:\n${mealList}\n\n` +
     `My pantry:\n${pantryList}\n\n` +
     `My WHOOP activities: ${body.whoop_activities.length ? body.whoop_activities.join(', ') : '(none)'}\n\n` +
-    `The plan I agreed with my coach:\n${body.text}`;
+    (body.mode === 'describe' ? `The kind of day I'm describing:\n${body.text}` : `The plan I agreed with my coach:\n${body.text}`);
 
   const client = new Anthropic({ apiKey });
   let response: Anthropic.Beta.BetaMessage;
@@ -203,7 +213,7 @@ Deno.serve(async (req) => {
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
       output_config: { effort: 'low', format: { type: 'json_schema', schema: outputSchema(mealKeys) } },
-      system: SYSTEM_PROMPT,
+      system: body.mode === 'describe' ? SYSTEM_PROMPT + DESCRIBE_NOTE : SYSTEM_PROMPT,
       messages: [{ role: 'user', content: userText }],
     });
   } catch (err) {
@@ -246,8 +256,13 @@ Deno.serve(async (req) => {
     return json({ error: 'Unexpected AI response. Try again.' }, 502);
   }
 
+  // targets_stated: the plan (or description) gave the numbers; otherwise the app works them out.
   const dayTypes = parsed.data.day_types
-    .map((d) => normalizeDayType(d as RawDayType, mealKeys))
-    .filter((d): d is NonNullable<typeof d> => !!d);
+    .map((d) => {
+      const n = normalizeDayType(d as RawDayType, mealKeys);
+      return n ? { ...n, targets_stated: (d as RawDayType).kcal >= 800 } : null;
+    })
+    .filter((d): d is NonNullable<typeof d> => !!d)
+    .slice(0, body.mode === 'describe' ? 1 : undefined);
   return json({ day_types: dayTypes, notes: parsed.data.notes });
 });

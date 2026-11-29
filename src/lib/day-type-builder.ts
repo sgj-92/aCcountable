@@ -75,18 +75,35 @@ export function buildDayTypes(
       ? training.map((s) => ({ name: `${activityName(s.whoop_activity, s.activity)} day`.slice(0, 40), sessions: [s] }))
       : [{ name: 'Training day', sessions: [{ activity: 'strength' as const, whoop_activity: null, duration_min: 60, intensity: 'moderate' as const }] }]),
   ];
-  return kinds.map((k, i) => {
-    const t = k.sessions.length ? targetFor(profile, date, k.sessions.map((s) => sessionOn(date, s)), rates)! : rest;
-    return {
-      name: k.name,
-      position: i,
-      kcal: t.kcal,
-      protein_g: t.proteinG,
-      carbs_g: t.carbsG,
-      fat_g: t.fatG,
-      sessions: k.sessions,
-      meals: mealsFor(t, pantry, date),
-      notes: null,
-    };
-  });
+  return kinds.map((k, i) => dayTypeFor(profile, rates, pantry, date, k.name, k.sessions, i)!);
+}
+
+/**
+ * One day type from its training, the way "Build them for me" makes them: your goal's
+ * rest-day target plus what the sessions burn, and meals from the pantry sized to hit it
+ * (or the meals given, at their portions). Null until the profile has what targets need.
+ */
+export function dayTypeFor(
+  profile: Profile,
+  rates: Rates,
+  pantry: PantryItem[],
+  date: string,
+  name: string,
+  sessions: DayTypeSession[],
+  position: number,
+  meals?: DayTypeFood[],
+): NewDayType | null {
+  const t = targetFor(profile, date, sessions.map((s) => sessionOn(date, s)), rates);
+  if (!t) return null;
+  return {
+    name,
+    position,
+    kcal: t.kcal,
+    protein_g: t.proteinG,
+    carbs_g: t.carbsG,
+    fat_g: t.fatG,
+    sessions,
+    meals: meals && meals.length ? meals : mealsFor(t, pantry, date),
+    notes: null,
+  };
 }

@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import * as Haptics from 'expo-haptics';
-import { Alert, Platform, RefreshControl, Switch, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { Alert, Platform, RefreshControl, Switch, View } from 'react-native';
 
 import { CRing } from '@/components/c-ring';
 import { DayTypePicker } from '@/components/day-type-picker';
@@ -16,6 +16,7 @@ import { AddSlot, DotNote, Sparkline, Tile, TileValue } from '@/components/tiles
 import { Button, Card, Divider, ErrorText, fmt, Num, Row, Screen, Segmented, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useAsync } from '@/hooks/use-async';
+import { useHideOnScroll } from '@/hooks/use-hide-on-scroll';
 import { useAutoCorrect } from '@/hooks/use-auto-correct';
 import { useMealsLayout } from '@/hooks/use-meals-layout';
 import { useTheme } from '@/hooks/use-theme';
@@ -70,21 +71,7 @@ export default function TodayScreen() {
   const diaryDay = !!fresh?.diaryDays.includes(date);
 
   // The quick bar slides away while scrolling down; it comes back on scrolling up, near the top, or after a pause.
-  const [dockHidden, setDockHidden] = useState(false);
-  const lastY = useRef(0);
-  const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => {
-    if (idle.current) clearTimeout(idle.current);
-  }, []);
-  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const y = e.nativeEvent.contentOffset.y;
-    const dy = y - lastY.current;
-    lastY.current = y;
-    if (y < 40 || dy < -6) setDockHidden(false);
-    else if (dy > 6) setDockHidden(true);
-    if (idle.current) clearTimeout(idle.current);
-    idle.current = setTimeout(() => setDockHidden(false), 1500);
-  };
+  const dockScroll = useHideOnScroll();
 
   const header = (
     <TabHeader
@@ -99,7 +86,7 @@ export default function TodayScreen() {
 
   const dock = (
     <QuickDock
-      hidden={dockHidden}
+      hidden={dockScroll.hidden}
       onScan={() => router.push({ pathname: '/scan', params: { date, meal: defaultMeal } })}
       onAddFood={() =>
         router.push({ pathname: '/food', params: { date, meal: defaultMeal, ...(diaryDay ? { diary: '1' } : {}) } })
@@ -139,7 +126,7 @@ export default function TodayScreen() {
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <Screen
         padBottom={BOTTOM_PAD}
-        onScroll={onScroll}
+        animatedOnScroll={dockScroll.onScroll}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}>
         {header}
         <ErrorText message={error} />
@@ -285,7 +272,7 @@ function TodayBody({
 
   return (
     <>
-      <DayTypePicker date={date} dayTypes={data.dayTypes} selectedId={data.assignments[date]} onChanged={onChanged} />
+      <DayTypePicker date={date} dayTypes={data.dayTypes} selectedIds={data.assignments[date] ?? []} onChanged={onChanged} />
       {/* Hero: today's target and how it's made up (the week lives on Plan) */}
       <Card hero style={{ alignItems: 'center', gap: Spacing.md, paddingBottom: 14 }}>
         <CRing

@@ -194,7 +194,7 @@ export default function PlanScreen() {
         <DayTypePicker
           date={date}
           dayTypes={weekData.dayTypes}
-          selectedId={weekData.assignments[date]}
+          selectedIds={weekData.assignments[date] ?? []}
           onChanged={reload}
           title="Day type"
         />

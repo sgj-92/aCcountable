@@ -12,7 +12,7 @@ import { useMealSlots } from '@/hooks/use-profile';
 import { useTheme } from '@/hooks/use-theme';
 import { getProfile, isProfileComplete, listWhoopWorkouts } from '@/lib/api';
 import { today } from '@/lib/dates';
-import { buildDayTypes } from '@/lib/day-type-builder';
+import { buildDayTypes, dayTypeFor } from '@/lib/day-type-builder';
 import { listDayTypes, mealTotals, parseDayTypes, saveDayType, type DayType, type NewDayType } from '@/lib/day-types';
 import { listPantry, savePantryItems, type PantryItem } from '@/lib/pantry';
 import { amountLabel } from '@/lib/plans';
@@ -48,6 +48,65 @@ export default function DayTypesScreen() {
   const [drafts, setDrafts] = useState<(NewDayType & { include: boolean })[] | null>(null);
   const [notes, setNotes] = useState('');
   const [addToPantry, setAddToPantry] = useState(true);
+  const [describe, setDescribe] = useState('');
+  const [describing, setDescribing] = useState(false);
+
+  /** One day type from your own words ("HIIT day, 45 min class"): AI reads the training, the app works out the rest. */
+  async function describeIt() {
+    if (!data || describe.trim().length < 2) return;
+    setDescribing(true);
+    setActionError(null);
+    try {
+      const r = await parseDayTypes(
+        describe.trim(),
+        slots.map((s) => ({ key: s.key, label: s.label })),
+        data.pantry,
+        data.whoopNames,
+        'describe',
+      );
+      const d = r.dayTypes[0];
+      if (!d) {
+        setActionError('The AI couldn’t make a day type from that. Say what training the day has, e.g. “HIIT day, 45 min class”.');
+        return;
+      }
+      let draft: NewDayType | null = d;
+      if (!d.targetsStated) {
+        if (!isProfileComplete(data.profile)) {
+          setActionError('Complete your profile first: the targets come from it.');
+          return;
+        }
+        draft = dayTypeFor(
+          data.profile,
+          ratesForModel(data.rates.byActivity, data.rates.byName),
+          data.pantry,
+          today(),
+          d.name,
+          d.sessions,
+          data.dayTypes.length,
+          d.meals,
+        );
+      }
+      if (!draft) return;
+      setNotes(
+        [
+          d.targetsStated
+            ? 'Targets as you gave them.'
+            : 'Targets from your goal: your rest-day target plus what this training usually burns, as carbs.',
+          d.meals.length ? 'Meals are the foods you named.' : 'Meals use your pantry foods filed under each meal, sized to the target.',
+          r.notes,
+          data.dayTypes.some((x) => x.name === draft!.name) ? 'Saving replaces your day type with the same name.' : '',
+        ]
+          .filter(Boolean)
+          .join(' '),
+      );
+      setDrafts([{ ...draft, include: true }]);
+      setDescribe('');
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setDescribing(false);
+    }
+  }
 
   async function read() {
     if (!data || text.trim().length < 2) return;
@@ -237,6 +296,42 @@ export default function DayTypesScreen() {
                   <Button title="Paste agreed plan" variant="secondary" onPress={() => setPasting(true)} style={{ flex: 1 }} />
                   <Button title="New day type" variant="secondary" onPress={() => router.push('/day-type')} style={{ flex: 1 }} />
                 </Row>
+                <Card style={{ gap: Spacing.sm }}>
+                  <T variant="headline">Describe a day</T>
+                  <T variant="footnote">
+                    Say what the day holds and AI makes the day type: the training from your words, the targets from your goal
+                    and the meals from your pantry.
+                  </T>
+                  <TextInput
+                    value={describe}
+                    onChangeText={setDescribe}
+                    placeholder="e.g. HIIT day: 45 min class at 7am"
+                    placeholderTextColor={c.text3}
+                    selectionColor={c.accentLine}
+                    multiline
+                    maxLength={1000}
+                    accessibilityLabel="Describe a day type"
+                    style={{
+                      minHeight: 72,
+                      backgroundColor: c.raised,
+                      color: c.text,
+                      borderRadius: 14,
+                      paddingHorizontal: 14,
+                      paddingTop: 12,
+                      paddingBottom: 12,
+                      fontSize: 16,
+                      lineHeight: 22,
+                      textAlignVertical: 'top',
+                    }}
+                  />
+                  <Button
+                    title="Build it"
+                    icon="✨"
+                    onPress={describeIt}
+                    loading={describing}
+                    disabled={describe.trim().length < 2}
+                  />
+                </Card>
                 <ErrorText message={actionError} />
               </>
             )}

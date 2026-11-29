@@ -1,7 +1,8 @@
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
-import { useEffect } from 'react';
+import { useState } from 'react';
 import { Platform, StyleSheet, Text } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedReaction, useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
@@ -30,7 +31,8 @@ export function QuickDock({
 }: {
   /** Describe the day so far and log it all at once with AI. */
   onLogDay?: () => void;
-  hidden?: boolean;
+  /** 0 shown … 1 hidden, driven on the UI thread (see useHideOnScroll). */
+  hidden: SharedValue<number>;
   onScan: () => void;
   onAddFood: () => void;
   onLogSession: () => void;
@@ -39,17 +41,19 @@ export function QuickDock({
   const c = useTheme();
   const { scheme } = useThemeMode();
   const insets = useSafeAreaInsets();
-  const reduceMotion = useReducedMotion();
   const away = 66 + insets.bottom + ABOVE_TAB_BAR;
-  const shift = useSharedValue(0);
-  useEffect(() => {
-    const to = hidden ? away : 0;
-    shift.set(reduceMotion ? to : withTiming(to, { duration: 220, easing: Easing.out(Easing.cubic) }));
-  }, [hidden, away, reduceMotion, shift]);
   const slide = useAnimatedStyle(() => ({
-    transform: [{ translateY: shift.get() }],
-    opacity: 1 - Math.min(1, shift.get() / 80),
+    transform: [{ translateY: hidden.get() * away }],
+    opacity: 1 - Math.min(1, hidden.get() * 1.6),
   }));
+  // Taps only while it's (mostly) on screen; this re-renders the bar alone, and only on the switch.
+  const [touchable, setTouchable] = useState(true);
+  useAnimatedReaction(
+    () => hidden.get() < 0.5,
+    (now, before) => {
+      if (now !== before) scheduleOnRN(setTouchable, now);
+    },
+  );
   // Secondary buttons are tinted, not solid, so the bar stays see-through.
   const soft = scheme === 'dark' ? 'rgba(255,255,255,0.10)' : 'rgba(17,19,14,0.06)';
   const softPressed = scheme === 'dark' ? 'rgba(255,255,255,0.18)' : 'rgba(17,19,14,0.12)';
@@ -58,7 +62,7 @@ export function QuickDock({
     <Animated.View
       accessibilityRole="toolbar"
       accessibilityLabel="Quick log"
-      pointerEvents={hidden ? 'none' : 'box-none'}
+      pointerEvents={touchable ? 'box-none' : 'none'}
       style={[
         {
           position: 'absolute',

@@ -16,7 +16,16 @@ import {
   type WeighInRow,
 } from './api';
 import { addDays, startOfWeek, today as todayISO, weekDates } from './dates';
-import { dayTypeMacros, dayTypeTarget, listAssignments, listDayTypes, templateSessionObjects, type DayType } from './day-types';
+import {
+  combineDayTypes,
+  dayTypeMacros,
+  dayTypeTarget,
+  listAssignments,
+  listDayTypes,
+  restKcalOf,
+  templateSessionObjects,
+  type DayType,
+} from './day-types';
 import { estimateExpenditure, suggestedAdjustment, type ExpenditureEstimate, type NotEnoughData } from './expenditure';
 import { autoCorrection, shapeFuel, type FuelDay } from './fuel';
 import { buildInsights, type Insight } from './insights';
@@ -34,9 +43,9 @@ export interface WeekData {
   food: FoodEntry[];
   /** Dates marked diary only, over the same range. */
   diaryDays: string[];
-  /** Your day types, and which one each date follows (this week). */
+  /** Your day types, and which ones each date follows (this week, in the order picked). */
   dayTypes: DayType[];
-  assignments: Record<string, string>;
+  assignments: Record<string, string[]>;
   weighIns: WeighInRow[];
   whoopRates: ActivityRate[];
   /** Per exact WHOOP activity name, most-logged first. */
@@ -120,9 +129,12 @@ export function computeWeek(data: WeekData, today: string): WeekView | null {
   const diary = new Set(data.diaryDays ?? []);
   const dates = weekDates(weekStart);
   // A day that follows a day type uses the agreed numbers (nudged for training that differs from what it assumed).
+  // Several day types on one day combine into one ("HIIT + Padel").
+  const restKcal = restKcalOf(data.dayTypes ?? []);
   const typeFor = (date: string) => {
-    const id = data.assignments?.[date];
-    return id ? data.dayTypes?.find((t) => t.id === id) : undefined;
+    const ids = data.assignments?.[date] ?? [];
+    const chosen = ids.map((id) => data.dayTypes?.find((t) => t.id === id)).filter((t): t is DayType => !!t);
+    return combineDayTypes(chosen, restKcal);
   };
   const unshaped = dates.map((d) => {
     const raw = targetFor(profile, d, sessions, rates)!;

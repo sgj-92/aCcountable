@@ -78,9 +78,21 @@ export async function getDayType(id: string): Promise<DayType> {
 }
 
 export async function saveDayType(d: NewDayType, id?: string): Promise<string> {
+  // Only the table's columns (drafts carry extra fields, e.g. whether targets were stated).
+  const row: NewDayType = {
+    name: d.name,
+    position: d.position,
+    kcal: d.kcal,
+    protein_g: d.protein_g,
+    carbs_g: d.carbs_g,
+    fat_g: d.fat_g,
+    sessions: d.sessions,
+    meals: d.meals,
+    notes: d.notes,
+  };
   const res = id
-    ? await supabase.from('day_types').update(d).eq('id', id).select('id').single()
-    : await supabase.from('day_types').upsert(d, { onConflict: 'user_id,name' }).select('id').single();
+    ? await supabase.from('day_types').update(row).eq('id', id).select('id').single()
+    : await supabase.from('day_types').upsert(row, { onConflict: 'user_id,name' }).select('id').single();
   if (res.error) throw new Error(res.error.message);
   return (res.data as { id: string }).id;
 }
@@ -90,11 +102,56 @@ export async function deleteDayType(id: string): Promise<void> {
   if (res.error) throw new Error(res.error.message);
 }
 
-/** date → day type id, for dates in [from, to]. Empty if the table isn't there yet. */
-export async function listAssignments(from: string, to: string): Promise<Record<string, string>> {
-  const res = await supabase.from('day_assignments').select('date,day_type_id').gte('date', from).lte('date', to);
+/** date → the day types it follows (in the order picked), for dates in [from, to]. Empty if the table isn't there yet. */
+export async function listAssignments(from: string, to: string): Promise<Record<string, string[]>> {
+  type Row = { date: string; day_type_id: string; position?: number };
+  const withPosition = await supabase.from('day_assignments').select('date,day_type_id,position').gte('date', from).lte('date', to);
+  // Before the combined-day migration there's no position column.
+  const res = withPosition.error
+    ? await supabase.from('day_assignments').select('date,day_type_id').gte('date', from).lte('date', to)
+    : withPosition;
   if (res.error) return {};
-  return Object.fromEntries((res.data as { date: string; day_type_id: string }[]).map((a) => [a.date, a.day_type_id]));
+  const out: Record<string, string[]> = {};
+  const rows = ((res.data ?? []) as Row[]).sort(
+    (a, b) => (a.position ?? 0) - (b.position ?? 0),
+  );
+  for (const a of rows) (out[a.date] ??= []).push(a.day_type_id);
+  return out;
+}
+
+/**
+ * Several day types on one day ("HIIT + Padel"), as one: the training of all of them, the
+ * calories of a rest day plus each one's extra over it (so agreed numbers stay agreed), protein
+ * and fat from the first, carbs taking the difference, and the first one's meals (the plan
+ * resizes them to the target). A rest day picked with training days adds nothing.
+ *
+ * @param restKcal the rest day's calories: your rest day type's, else your lowest day type's.
+ */
+export function combineDayTypes(chosen: DayType[], restKcal: number): DayType | undefined {
+  if (chosen.length <= 1) return chosen[0];
+  const training = chosen.filter((t) => t.sessions.length > 0);
+  const parts = training.length ? training : chosen;
+  if (parts.length === 1) return parts[0];
+  const primary = parts[0];
+  const kcal = Math.round(restKcal + parts.reduce((t, d) => t + Math.max(0, d.kcal - restKcal), 0));
+  const m = dayTypeMacros(primary, kcal);
+  const short = (n: string) => n.replace(/\s+day$/i, '');
+  return {
+    ...primary,
+    name: `${parts.map((d) => short(d.name)).join(' + ')} day`.slice(0, 60),
+    kcal,
+    protein_g: m.proteinG,
+    carbs_g: m.carbsG,
+    fat_g: m.fatG,
+    sessions: parts.flatMap((d) => d.sessions),
+    meals: primary.meals,
+  };
+}
+
+/** The rest-day calories combinations build on: your rest day type's, else your lowest day type's. */
+export function restKcalOf(all: DayType[]): number {
+  const rest = all.find((t) => t.sessions.length === 0);
+  return rest ? rest.kcal : all.length ? Math.min(...all.map((t) => t.kcal)) : 0;
 }
 
 /**
@@ -103,10 +160,28 @@ export async function listAssignments(from: string, to: string): Promise<Record<
  * for this one's (unless you've logged your own training that day).
  */
 export async function assignDayType(date: string, dt: DayType | null): Promise<void> {
-  const assign = dt
-    ? await supabase.from('day_assignments').upsert({ date, day_type_id: dt.id }, { onConflict: 'user_id,date' })
-    : await supabase.from('day_assignments').delete().eq('date', date);
-  if (assign.error) throw new Error(assign.error.message);
+  return assignDayTypes(date, dt ? [dt] : [], dt ? [dt] : []);
+}
+
+/**
+ * Sets the day types a date follows (none clears it). `chosen` in the order picked; `all` to
+ * combine them (see combineDayTypes). The plan gets the combined day's meals, and its training.
+ */
+export async function assignDayTypes(date: string, chosen: DayType[], all: DayType[]): Promise<void> {
+  const clear = await supabase.from('day_assignments').delete().eq('date', date);
+  if (clear.error) throw new Error(clear.error.message);
+  if (chosen.length) {
+    const withPosition = await supabase
+      .from('day_assignments')
+      .insert(chosen.map((d, i) => ({ date, day_type_id: d.id, position: i })));
+    if (withPosition.error) {
+      // Before the combined-day migration: one day type a day, no position.
+      if (chosen.length > 1) throw new Error('Combining day types needs the latest update. Try again in a few minutes.');
+      const single = await supabase.from('day_assignments').insert({ date, day_type_id: chosen[0].id });
+      if (single.error) throw new Error(single.error.message);
+    }
+  }
+  const dt = combineDayTypes(chosen, restKcalOf(all)) ?? null;
 
   // Plan: drop what hasn't been eaten yet, then add the day type's meals after what has.
   const del = await supabase.from('plan_items').delete().eq('date', date).is('logged_entry_id', null);
@@ -127,9 +202,13 @@ export async function assignDayType(date: string, dt: DayType | null): Promise<v
     .eq('notes', DAY_TYPE_NOTE);
   if (delS.error) throw new Error(delS.error.message);
   if (dt && dt.sessions.length) {
-    const left = await supabase.from('training_sessions').select('id', { count: 'exact', head: true }).eq('date', date);
-    if ((left.count ?? 0) === 0) {
-      const ins = await supabase.from('training_sessions').insert(templateSessions(dt, date));
+    // Add the day's planned sessions, except ones you already have (e.g. padel logged or from
+    // Ledger): each existing session of the same activity covers one planned one.
+    const left = await supabase.from('training_sessions').select('activity').eq('date', date);
+    if (left.error) throw new Error(left.error.message);
+    const toAdd = missingSessions(templateSessions(dt, date), (left.data ?? []).map((r) => r.activity as string));
+    if (toAdd.length) {
+      const ins = await supabase.from('training_sessions').insert(toAdd);
       if (ins.error) throw new Error(ins.error.message);
     }
   }
@@ -157,13 +236,15 @@ export async function parseDayTypes(
   meals: { key: string; label: string }[],
   pantry: PantryItem[],
   whoopActivities: string[],
-): Promise<{ dayTypes: NewDayType[]; notes: string }> {
+  mode: 'plan' | 'describe' = 'plan',
+): Promise<{ dayTypes: (NewDayType & { targetsStated: boolean })[]; notes: string }> {
   const { data, error } = await supabase.functions.invoke<{
-    day_types: (Omit<NewDayType, 'meals' | 'position' | 'notes'> & { meals: ParsedFood[] })[];
+    day_types: (Omit<NewDayType, 'meals' | 'position' | 'notes'> & { meals: ParsedFood[]; targets_stated?: boolean })[];
     notes: string;
   }>('parse-day-types', {
     body: {
       text,
+      mode,
       meals,
       pantry: pantry.map((p) => ({
         name: p.name,
@@ -200,6 +281,8 @@ export async function parseDayTypes(
     fat_g: d.fat_g,
     sessions: d.sessions,
     notes: null,
+    // Older server versions don't say; a pasted plan has its numbers.
+    targetsStated: d.targets_stated ?? mode === 'plan',
     meals: d.meals.map((m): DayTypeFood => {
       const p = m.pantry_name ? byName.get(m.pantry_name.toLowerCase()) : undefined;
       return p
@@ -237,6 +320,17 @@ export async function parseDayTypes(
 }
 
 // ───────────── pure ─────────────
+
+/** Planned sessions not already on the day: each existing session of an activity covers one planned. */
+export function missingSessions<S extends { activity: string }>(planned: S[], existing: string[]): S[] {
+  const have = [...existing];
+  return planned.filter((s) => {
+    const i = have.indexOf(s.activity);
+    if (i === -1) return true;
+    have.splice(i, 1);
+    return false;
+  });
+}
 
 /** The day type's assumed training as sessions on `date`. */
 export function templateSessions(dt: Pick<DayType, 'sessions'>, date: string): NewTrainingSession[] {

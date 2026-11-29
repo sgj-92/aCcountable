@@ -7,29 +7,32 @@ import { PressableScale } from '@/components/pressable-scale';
 import { Card, fmt, Row, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { assignDayType, type DayType } from '@/lib/day-types';
+import { assignDayTypes, combineDayTypes, restKcalOf, type DayType } from '@/lib/day-types';
 import { activityName } from '@/lib/whoop';
 
 /**
- * "What's today?": pick the day type for a date. Picking one sets the day's target
- * to the agreed numbers, fills the plan with its meals and plans its training.
+ * "What's today?": pick the day type for a date, or build the day from several
+ * ("HIIT + Padel"): tap one, tap more to add them, tap again to take one off. The day's
+ * target, meals and training follow (see combineDayTypes). A rest day stands alone.
  */
 export function DayTypePicker({
   date,
   dayTypes,
-  selectedId,
+  selectedIds,
   onChanged,
   title = 'What’s today?',
 }: {
   date: string;
   dayTypes: DayType[];
-  selectedId: string | undefined;
+  /** The day types the date follows, in the order picked. */
+  selectedIds: string[];
   onChanged: () => void;
   title?: string;
 }) {
   const c = useTheme();
   const [busy, setBusy] = useState<string | null>(null);
-  const selected = dayTypes.find((d) => d.id === selectedId);
+  const chosen = selectedIds.map((id) => dayTypes.find((d) => d.id === id)).filter((d): d is DayType => !!d);
+  const selected = combineDayTypes(chosen, restKcalOf(dayTypes));
 
   if (dayTypes.length === 0) {
     return (
@@ -51,11 +54,20 @@ export function DayTypePicker({
     );
   }
 
+  /** Tapping a day type: a rest day replaces the rest; a training day is added or taken off. */
+  function next(dt: DayType | null): DayType[] {
+    if (!dt) return [];
+    if (dt.sessions.length === 0) return chosen.length === 1 && chosen[0].id === dt.id ? [] : [dt];
+    const training = chosen.filter((d) => d.sessions.length > 0);
+    return training.some((d) => d.id === dt.id) ? training.filter((d) => d.id !== dt.id) : [...training, dt];
+  }
+
   async function pick(dt: DayType | null) {
-    if ((dt?.id ?? null) === (selectedId ?? null)) return;
+    const to = next(dt);
+    if (to.map((d) => d.id).join() === chosen.map((d) => d.id).join()) return;
     setBusy(dt?.id ?? 'none');
     try {
-      await assignDayType(date, dt);
+      await assignDayTypes(date, to, dayTypes);
       if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
       onChanged();
     } catch (e) {
@@ -85,12 +97,13 @@ export function DayTypePicker({
         style={{ marginHorizontal: -Spacing.lg, flexGrow: 0 }}
         contentContainerStyle={{ gap: Spacing.sm, paddingHorizontal: Spacing.lg }}>
         {dayTypes.map((d) => {
-          const on = d.id === selectedId;
+          const on = selectedIds.includes(d.id);
           return (
             <PressableScale
               key={d.id}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: on, busy: busy === d.id }}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: on, busy: busy === d.id }}
+              accessibilityHint={d.sessions.length ? 'Tap more than one training day to combine them' : undefined}
               accessibilityLabel={`${d.name}, ${fmt(d.kcal)} kcal`}
               onPress={() => pick(d)}
               disabled={!!busy}
@@ -117,7 +130,7 @@ export function DayTypePicker({
             </PressableScale>
           );
         })}
-        {selectedId ? (
+        {selectedIds.length ? (
           <PressableScale
             accessibilityRole="button"
             onPress={() => pick(null)}
@@ -132,8 +145,8 @@ export function DayTypePicker({
       <View>
         <T variant="footnote" style={{ fontVariant: ['tabular-nums'] }}>
           {selected
-            ? `P ${selected.protein_g} · C ${selected.carbs_g} · F ${selected.fat_g} g · ${training} · ${selected.meals.length} planned foods`
-            : 'Pick one and the day’s target, meals and training are filled in.'}
+            ? `${chosen.length > 1 ? `${selected.name}: ${fmt(selected.kcal)} kcal · ` : ''}P ${selected.protein_g} · C ${selected.carbs_g} · F ${selected.fat_g} g · ${training} · ${selected.meals.length} planned foods`
+            : 'Pick one, or tap several to build the day (e.g. HIIT + Padel). Its target, meals and training are filled in.'}
         </T>
       </View>
     </Card>
