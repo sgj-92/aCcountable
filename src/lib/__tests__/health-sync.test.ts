@@ -1,0 +1,58 @@
+import { describe, expect, it, jest } from '@jest/globals';
+
+import { humanize, sessionsToAdd, toWorkoutRows, weighInsToAdd } from '../health-sync-logic';
+
+jest.mock('../supabase', () => ({ supabase: {} }));
+
+const at = (s: string) => new Date(s);
+
+describe('linking with Health', () => {
+  it('turns workouts into history rows with total calories', () => {
+    const rows = toWorkoutRows(
+      [
+        { id: 'a', start: at('2026-11-30T18:00:00'), end: at('2026-11-30T19:30:00'), name: 'Paddle Sports', kcal: 700, kcalIsTotal: false },
+        { id: 'b', start: at('2026-11-30T07:00:00'), end: at('2026-11-30T07:45:00'), name: 'High Intensity Interval Training', kcal: 520, kcalIsTotal: true },
+        { id: 'c', start: at('2026-11-30T08:00:00'), end: at('2026-11-30T08:03:00'), name: 'Walking', kcal: 10, kcalIsTotal: true },
+        { id: 'd', start: at('2026-11-30T09:00:00'), end: at('2026-11-30T10:00:00'), name: 'Yoga', kcal: null, kcalIsTotal: true },
+      ],
+      1920,
+    );
+    expect(rows.map((r) => [r.healthId, r.activity, r.durationMin, r.kcal, r.startedAt])).toEqual([
+      ['a', 'padel', 90, 700 + 120, '2026-11-30 18:00:00'],
+      ['b', 'hiit', 45, 520, '2026-11-30 07:00:00'],
+    ]);
+  });
+
+  it('adds the latest weight for days without a weigh-in', () => {
+    expect(
+      weighInsToAdd(
+        [
+          { at: at('2026-11-29T07:00:00'), kg: 98.7 },
+          { at: at('2026-11-29T21:00:00'), kg: 99.4 },
+          { at: at('2026-11-30T07:00:00'), kg: 98.5 },
+          { at: at('2026-11-28T07:00:00'), kg: 12 },
+        ],
+        new Set(['2026-11-30']),
+      ),
+    ).toEqual([{ date: '2026-11-29', kg: 99.4 }]);
+  });
+
+  it('creates sessions only for recent workouts the day has no session of that activity for', () => {
+    const rows = toWorkoutRows(
+      [
+        { id: 'a', start: at('2026-11-30T18:00:00'), end: at('2026-11-30T19:30:00'), name: 'Paddle Sports', kcal: 800, kcalIsTotal: true },
+        { id: 'b', start: at('2026-11-30T07:00:00'), end: at('2026-11-30T07:45:00'), name: 'HIIT', kcal: 500, kcalIsTotal: true },
+        { id: 'c', start: at('2026-11-20T07:00:00'), end: at('2026-11-20T08:00:00'), name: 'Running', kcal: 600, kcalIsTotal: true },
+      ],
+      1920,
+    );
+    const add = sessionsToAdd(rows, [{ date: '2026-11-30', activity: 'padel' }], '2026-11-30');
+    expect(add.map((r) => r.activityName)).toEqual(['HIIT']);
+  });
+
+  it('names activity types readably', () => {
+    expect(humanize('highIntensityIntervalTraining')).toBe('High Intensity Interval Training');
+    expect(humanize('HIGH_INTENSITY_INTERVAL_TRAINING')).toBe('High Intensity Interval Training');
+    expect(humanize('paddleSports')).toBe('Paddle Sports');
+  });
+});

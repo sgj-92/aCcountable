@@ -18,6 +18,8 @@ import { Spacing } from '@/constants/theme';
 import { useAsync } from '@/hooks/use-async';
 import { useHideOnScroll } from '@/hooks/use-hide-on-scroll';
 import { useAutoCorrect } from '@/hooks/use-auto-correct';
+import { useHealthSync } from '@/hooks/use-health-sync';
+import { writeFoodToHealth } from '@/lib/health-sync';
 import { useMealsLayout } from '@/hooks/use-meals-layout';
 import { useTheme } from '@/hooks/use-theme';
 import { computeWeek, loadWeek, type WeekData, type WeekView } from '@/lib/adaptive';
@@ -100,6 +102,8 @@ export default function TodayScreen() {
   const view = fresh && profile ? computeWeek(fresh, today()) : null;
   // The weigh-in correction steps by itself once a week when it's due.
   useAutoCorrect(fresh?.profile, view, reload);
+  // Workouts and weights from Apple Health / Health Connect, when linked.
+  useHealthSync(fresh?.profile, reload);
 
   if (!fresh || !profile) {
     return (
@@ -259,6 +263,19 @@ function TodayBody({
       // A build without the widget (or Expo Go): nothing to update.
     }
   }, [widgetKey]);
+
+  // Apple Health / Health Connect: the day's food, rewritten a moment after it changes (when linked).
+  const healthKey = JSON.stringify({
+    date,
+    kcal: Math.round(eaten.kcal),
+    proteinG: Math.round(eaten.proteinG),
+    carbsG: Math.round(eaten.carbsG),
+    fatG: Math.round(eaten.fatG),
+  });
+  useEffect(() => {
+    const t = setTimeout(() => writeFoodToHealth(JSON.parse(healthKey)), 2000);
+    return () => clearTimeout(t);
+  }, [healthKey]);
 
   async function logPlanned(item: PlanItem, grams: number) {
     try {

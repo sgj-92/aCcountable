@@ -25,7 +25,12 @@
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [
-        "android.permission.CAMERA"
+        "android.permission.CAMERA",
+        "android.permission.health.READ_EXERCISE",
+        "android.permission.health.READ_TOTAL_CALORIES_BURNED",
+        "android.permission.health.READ_ACTIVE_CALORIES_BURNED",
+        "android.permission.health.READ_WEIGHT",
+        "android.permission.health.WRITE_NUTRITION"
       ]
     },
     "web": {
@@ -85,6 +90,23 @@
               }
             }
           ]
+        }
+      ],
+      [
+        "@kingstinct/react-native-healthkit",
+        {
+          "NSHealthShareUsageDescription": "aCcountable reads your workouts and weight so your targets follow your real training and weigh-ins.",
+          "NSHealthUpdateUsageDescription": "aCcountable writes the calories, protein, carbs and fat you log so other health apps can see what you eat.",
+          "background": false
+        }
+      ],
+      "react-native-health-connect",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 26
+          }
         }
       ]
     ],

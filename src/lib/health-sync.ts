@@ -1,0 +1,161 @@
+/**
+ * Linking with Apple Health (iPhone) / Health Connect (Android). See health-sync-logic.ts for
+ * the rules; this file runs them against the app's data.
+ *
+ * - Workouts in: kept as workout history (personal burn rates), they confirm the planned session
+ *   they match with its actual calories, and recent ones with nothing planned become sessions.
+ * - Weight in: fills days with no weigh-in yet; the profile weight follows the trend.
+ * - Food out: each day's calories and macros, replaced whenever they change.
+ */
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+import {
+  confirmSession,
+  listSessions,
+  listUnconfirmedSessions,
+  listWeighIns,
+  saveSession,
+  saveWeighIn,
+  updateProfile,
+  upsertWhoopWorkouts,
+  type Profile,
+} from './api';
+import { addDays, today } from './dates';
+import { health, type HealthDay } from './health';
+import { localDate, sessionsToAdd, toWorkoutRows, weighInsToAdd } from './health-sync-logic';
+import { bmr } from './nutrition';
+import { statsFor } from './targets';
+import { weightTrend } from './weight';
+import { matchToSessions } from './whoop';
+
+const ENABLED = 'health-enabled';
+const LAST_SYNC = 'health-last-sync';
+const PROCESSED = 'health-processed';
+/** Don't read Health more often than this, unless asked. */
+const MIN_GAP_MS = 10 * 60 * 1000;
+
+export const healthName = health.name;
+
+export async function healthEnabled(): Promise<boolean> {
+  if (!health.name) return false;
+  return (await AsyncStorage.getItem(ENABLED).catch(() => null)) === '1';
+}
+
+export async function lastHealthSync(): Promise<Date | null> {
+  const v = await AsyncStorage.getItem(LAST_SYNC).catch(() => null);
+  return v ? new Date(v) : null;
+}
+
+/** Asks for access and turns the link on. False if Health isn't there or access wasn't given. */
+export async function connectHealth(): Promise<boolean> {
+  if (!(await health.available())) return false;
+  const ok = await health.connect();
+  if (ok) await AsyncStorage.setItem(ENABLED, '1').catch(() => {});
+  return ok;
+}
+
+export async function disconnectHealth(): Promise<void> {
+  await AsyncStorage.multiRemove([ENABLED, LAST_SYNC]).catch(() => {});
+}
+
+export interface HealthSyncResult {
+  workouts: number;
+  confirmed: number;
+  added: number;
+  weighIns: number;
+}
+
+let running: Promise<HealthSyncResult | null> | null = null;
+
+/** Reads new workouts and weights from Health. Null when it's off or ran recently. */
+export function syncHealth(profile: Profile, force = false): Promise<HealthSyncResult | null> {
+  return (running ??= run(profile, force).finally(() => {
+    running = null;
+  }));
+}
+
+async function run(profile: Profile, force: boolean): Promise<HealthSyncResult | null> {
+  if (!(await healthEnabled())) return null;
+  const last = await lastHealthSync();
+  const now = new Date();
+  if (!force && last && now.getTime() - last.getTime() < MIN_GAP_MS) return null;
+  // First time: the last 30 days; then from a little before the last sync (late-arriving data).
+  const from = last ? new Date(last.getTime() - 2 * 86_400_000) : new Date(now.getTime() - 30 * 86_400_000);
+  const result: HealthSyncResult = { workouts: 0, confirmed: 0, added: 0, weighIns: 0 };
+  const day = today();
+
+  // ── workouts ──
+  const stats = statsFor(profile, day);
+  const rows = toWorkoutRows(await health.workouts(from, now), stats ? bmr(stats) : 1800);
+  const processed = new Set<string>(JSON.parse((await AsyncStorage.getItem(PROCESSED).catch(() => null)) ?? '[]'));
+  const fresh = rows.filter((r) => !processed.has(r.healthId));
+  if (rows.length) {
+    await upsertWhoopWorkouts(
+      rows.map((r) => ({
+        started_at: r.startedAt,
+        date: r.date,
+        activity_name: r.activityName,
+        activity: r.activity,
+        duration_min: r.durationMin,
+        kcal: r.kcal,
+        strain: null,
+        avg_hr: null,
+      })),
+    );
+    result.workouts = fresh.length;
+  }
+  if (fresh.length) {
+    const dates = fresh.map((r) => r.date).sort();
+    // Planned sessions get the actual burn of the workout that matches them.
+    const unconfirmed = await listUnconfirmedSessions(dates[0], dates[dates.length - 1]);
+    const matches = matchToSessions(fresh, unconfirmed);
+    for (const m of matches) await confirmSession(m.sessionId, m.workout.kcal, Math.round(m.workout.durationMin));
+    result.confirmed = matches.length;
+    // Recent workouts with nothing planned become sessions (unless the day has that activity already).
+    const matched = new Set(matches.map((m) => m.workout.startedAt));
+    const existing = await listSessions(addDays(day, -2), day);
+    const add = sessionsToAdd(
+      fresh.filter((r) => !matched.has(r.startedAt)),
+      existing,
+      day,
+    );
+    for (const r of add) {
+      await saveSession({
+        date: r.date,
+        activity: r.activity,
+        whoop_activity: r.activityName,
+        duration_min: r.durationMin,
+        intensity: 'moderate',
+        kcal_override: null,
+        actual_kcal: r.kcal,
+        actual_duration_min: r.durationMin,
+        start_time: r.startedAt.slice(11, 16),
+        notes: `From ${health.name}`,
+      });
+    }
+    result.added = add.length;
+    const keep = [...processed, ...fresh.map((r) => r.healthId)].slice(-400);
+    await AsyncStorage.setItem(PROCESSED, JSON.stringify(keep)).catch(() => {});
+  }
+
+  // ── weight ──
+  const weighIns = await listWeighIns(localDate(from)).catch(() => []);
+  const toAdd = weighInsToAdd(await health.weights(from, now), new Set(weighIns.map((w) => w.date)));
+  for (const w of toAdd) await saveWeighIn(w.date, w.kg);
+  if (toAdd.length) {
+    // Keep the profile weight (which drives targets) on the smoothed trend, as the weigh-in screen does.
+    const all = await listWeighIns(addDays(day, -90));
+    const latest = weightTrend(all).at(-1);
+    if (latest) await updateProfile(profile.id, { weight_kg: Math.round(latest.trend * 10) / 10 });
+  }
+  result.weighIns = toAdd.length;
+
+  await AsyncStorage.setItem(LAST_SYNC, now.toISOString()).catch(() => {});
+  return result;
+}
+
+/** Writes a day's food to Health (replacing what was written for it before). Quiet if it's off. */
+export async function writeFoodToHealth(day: HealthDay): Promise<void> {
+  if (!(await healthEnabled())) return;
+  await health.writeDay(day).catch(() => {});
+}

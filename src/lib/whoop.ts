@@ -92,7 +92,7 @@ export function mapWhoopActivity(name: string): Activity {
   if (has('cycl', 'spin', 'bik', 'peloton')) return 'cycle';
   if (has('swim')) return 'swim';
   if (has('row')) return 'row';
-  if (has('hiit', 'functional', 'crossfit', 'circuit', 'bootcamp', 'f45')) return 'hiit';
+  if (has('hiit', 'interval', 'functional', 'crossfit', 'circuit', 'bootcamp', 'f45')) return 'hiit';
   if (has('weight', 'strength', 'powerlift', 'lifting', 'gym', 'resistance')) return 'strength';
   if (has('walk', 'hik', 'ruck')) return 'walk';
   if (has('yoga', 'pilates', 'stretch', 'mobility', 'meditation')) return 'yoga';

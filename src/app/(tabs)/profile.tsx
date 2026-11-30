@@ -13,6 +13,7 @@ import { Button, Card, Chip, ErrorText, Field, fmt, Loading, Num, Row, Screen, S
 import { Radius, Spacing } from '@/constants/theme';
 import { useAsync } from '@/hooks/use-async';
 import { useCountUp } from '@/hooks/use-count-up';
+import { HealthRow } from '@/components/health-row';
 import { useProfile } from '@/hooks/use-profile';
 import { useTheme, useThemeMode } from '@/hooks/use-theme';
 import { getProfile, updateProfile, type Profile } from '@/lib/api';
@@ -439,6 +440,7 @@ export default function ProfileScreen() {
               </T>
             </View>
           </Row>
+          <HealthRow profile={profile} />
         </Card>
 
         <Overline>App</Overline>
