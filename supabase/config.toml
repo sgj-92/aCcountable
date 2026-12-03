@@ -17,3 +17,7 @@ verify_jwt = true
 # Ledger calls this with an HMAC signature instead of a user token; the app calls it signed in.
 [functions.ledger-sync]
 verify_jwt = false
+
+[functions.coach]
+# Joining with an invite happens before the coach has a login; every other action checks the user itself.
+verify_jwt = false

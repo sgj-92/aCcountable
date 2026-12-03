@@ -50,7 +50,10 @@ export function MealCard({
   onChanged,
   variant = 'card',
   timeGroup,
+  readOnly,
 }: {
+  /** Looking, not editing (a coach viewing a client's diary): no add, edit, move or log. */
+  readOnly?: boolean;
   /** By-time meals: this group's time (no meal name shown); its entries are moved/timed together. */
   timeGroup?: { minutes: number | null };
   /** "timeline": a time pill on the dashed line, the meal's totals beside it, and each food as its own card. */
@@ -100,16 +103,17 @@ export function MealCard({
   const rows = (
     <>
       {items.map((f) => (
-        <FoodRow key={f.id} entry={f} slots={slots} onChanged={onChanged} boxed={variant === 'timeline'} />
+        <FoodRow key={f.id} entry={f} slots={slots} onChanged={onChanged} boxed={variant === 'timeline'} readOnly={readOnly} />
       ))}
       {planned.map(({ item, grams }) => (
         <PlannedRow
           key={item.id}
           item={item}
           grams={grams}
-          onLog={onLogPlanned ? () => onLogPlanned(item, grams) : undefined}
+          onLog={onLogPlanned && !readOnly ? () => onLogPlanned(item, grams) : undefined}
           onChanged={onChanged}
           boxed={variant === 'timeline'}
+          readOnly={readOnly}
         />
       ))}
     </>
@@ -132,7 +136,7 @@ export function MealCard({
             accessibilityRole="button"
             accessibilityLabel={`${minutes != null ? `${timeGroup ? 'Eaten' : label} at ${formatClock(minutes)}` : label}. Set the time${timeGroup ? '' : ' or move this meal'}`}
             onPress={editTime}
-            disabled={items.length === 0 && planned.length === 0}
+            disabled={readOnly || (items.length === 0 && planned.length === 0)}
             style={({ pressed }) => ({
               opacity: pressed ? 0.6 : 1,
               minWidth: RAIL,
@@ -173,6 +177,7 @@ export function MealCard({
         </View>
         <View style={{ marginLeft: RAIL, gap: Spacing.sm }}>
           {rows}
+          {readOnly ? null : (
           <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
             <Pressable
               accessibilityRole="button"
@@ -214,6 +219,7 @@ export function MealCard({
               </Pressable>
             ) : null}
           </View>
+          )}
         </View>
       </View>
     );
@@ -235,7 +241,7 @@ export function MealCard({
           accessibilityRole="button"
           accessibilityHint="Set the time or move this meal"
           onPress={editTime}
-          disabled={items.length === 0 && planned.length === 0}
+          disabled={readOnly || (items.length === 0 && planned.length === 0)}
           style={({ pressed }) => ({ flex: 1, opacity: pressed ? 0.6 : 1 })}>
           <T variant="headline" numberOfLines={1}>
             {label}
@@ -261,7 +267,7 @@ export function MealCard({
             {fmt(total)} kcal
           </Num>
         ) : null}
-        {planned.length && onLogPlanned ? (
+        {planned.length && onLogPlanned && !readOnly ? (
           <PressableScale
             accessibilityRole="button"
             accessibilityLabel={`Scan what you're eating for ${label} instead of the plan`}
@@ -272,15 +278,17 @@ export function MealCard({
             </View>
           </PressableScale>
         ) : null}
-        <PressableScale
-          accessibilityRole="button"
-          accessibilityLabel={`Add food to ${label}`}
-          onPress={addFood}
-          style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
-          <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: c.raised, alignItems: 'center', justifyContent: 'center' }}>
-            <Icon name="plus" size={18} color={c.accentText} strokeWidth={2.4} />
-          </View>
-        </PressableScale>
+        {readOnly ? null : (
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel={`Add food to ${label}`}
+            onPress={addFood}
+            style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+            <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: c.raised, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name="plus" size={18} color={c.accentText} strokeWidth={2.4} />
+            </View>
+          </PressableScale>
+        )}
       </View>
       {rows}
     </View>
@@ -307,12 +315,14 @@ function FoodRow({
   slots,
   onChanged,
   boxed,
+  readOnly,
 }: {
   entry: FoodEntry;
   slots: MealSlot[];
   onChanged: () => void;
   /** Its own rounded card (timeline), rather than a row in the meal's card. */
   boxed?: boolean;
+  readOnly?: boolean;
 }) {
   const c = useTheme();
 
@@ -357,6 +367,7 @@ function FoodRow({
 
   const row = (
     <ReanimatedSwipeable
+      enabled={!readOnly}
       friction={2}
       rightThreshold={40}
       overshootRight={false}
@@ -375,7 +386,8 @@ function FoodRow({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${entry.name}, ${fmt(entry.kcal)} kcal. ${meta}`}
-        accessibilityHint="Opens the entry. Long-press for more."
+        accessibilityHint={readOnly ? undefined : 'Opens the entry. Long-press for more.'}
+        disabled={readOnly}
         onPress={() => router.push({ pathname: '/food', params: { id: entry.id } })}
         onLongPress={longPress}
         style={({ pressed }) => ({
@@ -417,6 +429,7 @@ function PlannedRow({
   onLog,
   onChanged,
   boxed,
+  readOnly,
 }: {
   item: PlanItem;
   grams: number;
@@ -424,6 +437,7 @@ function PlannedRow({
   onChanged: () => void;
   /** Its own card (timeline): dashed, as it isn't eaten yet. */
   boxed?: boolean;
+  readOnly?: boolean;
 }) {
   const c = useTheme();
   const kcal = Math.round((item.kcal_100g * grams) / 100);
@@ -451,6 +465,7 @@ function PlannedRow({
       accessibilityRole="button"
       accessibilityLabel={`Planned: ${item.name}, ${amountLabel(item, grams)}, ${kcal} kcal. Change amount`}
       accessibilityHint="Long-press for more, such as removing it from the plan."
+      disabled={readOnly}
       onPress={changeAmount}
       onLongPress={longPress}
       style={({ pressed }) => ({

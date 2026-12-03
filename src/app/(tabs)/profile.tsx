@@ -13,6 +13,7 @@ import { Button, Card, Chip, ErrorText, Field, fmt, Loading, Num, Row, Screen, S
 import { Radius, Spacing } from '@/constants/theme';
 import { useAsync } from '@/hooks/use-async';
 import { useCountUp } from '@/hooks/use-count-up';
+import { CoachAccessCard } from '@/components/coach-card';
 import { HealthRow } from '@/components/health-row';
 import { useProfile } from '@/hooks/use-profile';
 import { useTheme, useThemeMode } from '@/hooks/use-theme';
@@ -442,6 +443,8 @@ export default function ProfileScreen() {
           </Row>
           <HealthRow profile={profile} />
         </Card>
+
+        <CoachAccessCard />
 
         <Overline>App</Overline>
         <Card style={{ gap: Spacing.md }}>

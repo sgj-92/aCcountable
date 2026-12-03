@@ -82,7 +82,7 @@ function unwrap<T>({ data, error }: { data: T | null; error: { message: string }
 // Postgres numeric can arrive as a string depending on precision; normalise.
 const num = (v: unknown) => (v == null ? v : Number(v)) as number;
 
-function normaliseProfile(p: Profile): Profile {
+export function normaliseProfile(p: Profile): Profile {
   return {
     ...p,
     height_cm: p.height_cm == null ? null : num(p.height_cm),
@@ -101,7 +101,7 @@ function normaliseProfile(p: Profile): Profile {
   };
 }
 
-function normaliseFood(f: FoodEntry): FoodEntry {
+export function normaliseFood(f: FoodEntry): FoodEntry {
   return {
     ...f,
     protein_g: num(f.protein_g),
@@ -145,7 +145,7 @@ const SESSION_COLUMNS =
   'id,date,activity,duration_min,intensity,kcal_override,actual_kcal,actual_duration_min,whoop_activity,notes,start_time,external_ref';
 
 // Postgres time comes back as "HH:MM:SS".
-const normaliseSession = (s: TrainingSession): TrainingSession => ({ ...s, start_time: s.start_time ? s.start_time.slice(0, 5) : null });
+export const normaliseSession = (s: TrainingSession): TrainingSession => ({ ...s, start_time: s.start_time ? s.start_time.slice(0, 5) : null });
 
 export async function listSessions(from: string, to: string): Promise<TrainingSession[]> {
   const res = await supabase

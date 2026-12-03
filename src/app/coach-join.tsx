@@ -1,0 +1,148 @@
+import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
+import { View } from 'react-native';
+
+import { BrandMark } from '@/components/brand-mark';
+import { Button, Card, ErrorText, Field, Screen, Segmented, T } from '@/components/ui';
+import { Spacing } from '@/constants/theme';
+import { useAuth } from '@/hooks/use-auth';
+import { acceptInvite, joinAsCoach, myClients, prettyCode, type Joined } from '@/lib/coach';
+import { supabase } from '@/lib/supabase';
+
+/**
+ * Where a coach invite link opens (…/coach-join?code=…). New to aCcountable: create a login here.
+ * Already have one: sign in, then accept. Either way the client's diary opens next.
+ */
+export default function CoachJoinScreen() {
+  const params = useLocalSearchParams<{ code?: string }>();
+  const { session } = useAuth();
+  const [code, setCode] = useState(params.code ?? '');
+  const [mode, setMode] = useState<'new' | 'existing'>('new');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const open = (j: Joined) => {
+    myClients(true);
+    router.replace({ pathname: '/client', params: { id: j.ownerId, name: j.name || j.email || 'Client' } });
+  };
+
+  async function accept() {
+    setBusy(true);
+    setError(null);
+    try {
+      open(await acceptInvite(code));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  }
+
+  async function join() {
+    setBusy(true);
+    setError(null);
+    try {
+      const j = await joinAsCoach(code, email.trim(), password);
+      const signIn = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      if (signIn.error) throw new Error(signIn.error.message);
+      open(j);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      if (/already has an aCcountable login/.test(message)) setMode('existing');
+      setError(message);
+      setBusy(false);
+    }
+  }
+
+  async function signInThenAccept() {
+    setBusy(true);
+    setError(null);
+    try {
+      const signIn = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      if (signIn.error) throw new Error(signIn.error.message);
+      open(await acceptInvite(code));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Screen>
+      <Stack.Screen options={{ title: 'Coach access', headerShown: false }} />
+      <View style={{ alignItems: 'center', gap: Spacing.sm, paddingVertical: Spacing.lg }}>
+        <BrandMark />
+        <T variant="title" style={{ textAlign: 'center' }}>
+          You’ve been invited as a coach
+        </T>
+        <T variant="footnote" style={{ textAlign: 'center' }}>
+          You’ll see their diary, training and weight in aCcountable. Read-only: you can’t change anything, and they can
+          remove your access at any time.
+        </T>
+      </View>
+
+      <Card style={{ gap: Spacing.md }}>
+        <Field
+          label="Invite code"
+          value={code ? prettyCode(code.toUpperCase().replace(/[\s-]/g, '')) : ''}
+          onChangeText={(v) => setCode(v.toUpperCase().replace(/[\s-]/g, ''))}
+          autoCapitalize="characters"
+          autoCorrect={false}
+        />
+        {session ? (
+          <>
+            <T variant="footnote">Signed in as {session.user.email}.</T>
+            <Button title="Accept invite" size="L" onPress={accept} loading={busy} disabled={code.length < 8} />
+            <Button
+              title="Use a different login"
+              variant="ghost"
+              onPress={() => supabase.auth.signOut()}
+              disabled={busy}
+              style={{ alignSelf: 'center' }}
+            />
+          </>
+        ) : (
+          <>
+            <Segmented
+              value={mode}
+              onChange={(v) => {
+                setMode(v);
+                setError(null);
+              }}
+              options={[
+                { label: 'New to aCcountable', value: 'new' },
+                { label: 'I have a login', value: 'existing' },
+              ]}
+            />
+            <Field
+              label="Email"
+              value={email}
+              onChangeText={setEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="email"
+            />
+            <Field
+              label={mode === 'new' ? 'Choose a password (8+ characters)' : 'Password'}
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry
+              autoCapitalize="none"
+              autoComplete={mode === 'new' ? 'new-password' : 'current-password'}
+            />
+            <Button
+              title={mode === 'new' ? 'Create login and accept' : 'Sign in and accept'}
+              size="L"
+              onPress={mode === 'new' ? join : signInThenAccept}
+              loading={busy}
+              disabled={code.length < 8 || !email.includes('@') || password.length < (mode === 'new' ? 8 : 1)}
+            />
+          </>
+        )}
+        <ErrorText message={error} />
+      </Card>
+    </Screen>
+  );
+}

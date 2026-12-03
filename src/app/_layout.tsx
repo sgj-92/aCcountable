@@ -52,10 +52,14 @@ function RootNavigator() {
         <Stack.Screen name="day-types" options={{ ...sheet, title: 'Day types' }} />
         <Stack.Screen name="day-type" options={{ ...sheet, title: 'Day type' }} />
         <Stack.Screen name="meal-time" options={{ ...sheet, title: 'Meal' }} />
+        {/* A client's diary, as their coach sees it (read-only). */}
+        <Stack.Screen name="client" options={{ title: 'Client', headerBackTitle: 'Back' }} />
       </Stack.Protected>
       <Stack.Protected guard={!signedIn}>
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />
       </Stack.Protected>
+      {/* Coach invite links open here, signed in or not. */}
+      <Stack.Screen name="coach-join" options={{ headerShown: false }} />
     </Stack>
   );
 }

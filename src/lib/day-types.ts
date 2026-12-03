@@ -58,7 +58,7 @@ export const DAY_TYPE_NOTE = 'Planned with day type';
 const COLUMNS = 'id,name,position,kcal,protein_g,carbs_g,fat_g,sessions,meals,notes';
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
-function normalise(d: DayType): DayType {
+export function normaliseDayType(d: DayType): DayType {
   return { ...d, sessions: d.sessions ?? [], meals: (d.meals ?? []).map((m) => ({ ...m, grams: Number(m.grams) })) };
 }
 
@@ -68,13 +68,13 @@ function normalise(d: DayType): DayType {
 export async function listDayTypes(): Promise<DayType[]> {
   const res = await supabase.from('day_types').select(COLUMNS).order('position').order('name');
   if (res.error) return [];
-  return (res.data as unknown as DayType[]).map(normalise);
+  return (res.data as unknown as DayType[]).map(normaliseDayType);
 }
 
 export async function getDayType(id: string): Promise<DayType> {
   const res = await supabase.from('day_types').select(COLUMNS).eq('id', id).single();
   if (res.error) throw new Error(res.error.message);
-  return normalise(res.data as unknown as DayType);
+  return normaliseDayType(res.data as unknown as DayType);
 }
 
 export async function saveDayType(d: NewDayType, id?: string): Promise<string> {

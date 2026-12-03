@@ -7,6 +7,7 @@ import { CRing } from '@/components/c-ring';
 import { DayTypePicker } from '@/components/day-type-picker';
 import { FastingBar } from '@/components/fasting-card';
 import { MacroBars, TargetLedger } from '@/components/hero';
+import { ClientsCard } from '@/components/coach-card';
 import { MealCard, MealTimeline } from '@/components/meal-card';
 import { showMenu } from '@/components/menu';
 import { QuickDock } from '@/components/quick-dock';
@@ -289,6 +290,7 @@ function TodayBody({
 
   return (
     <>
+      {isToday ? <ClientsCard /> : null}
       <DayTypePicker date={date} dayTypes={data.dayTypes} selectedIds={data.assignments[date] ?? []} onChanged={onChanged} />
       {/* Hero: today's target and how it's made up (the week lives on Plan) */}
       <Card hero style={{ alignItems: 'center', gap: Spacing.md, paddingBottom: 14 }}>

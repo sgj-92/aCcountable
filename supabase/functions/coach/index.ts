@@ -1,0 +1,206 @@
+// Supabase Edge Function: coach / PT access to a person's diary (read-only).
+//
+// Not signed in:
+//   { action: "join", code, email, password }  → creates the coach's login and links it, using a
+//     one-off invite from the person (an email that already has a login signs in, then "accept"s).
+// Signed in (Authorization: Bearer <user JWT>):
+//   { action: "invite" }                        → a new invite code (7 days, one use)
+//   { action: "access" }                        → your coaches and open invites, and your clients
+//   { action: "revoke", coachId? , code? }       → remove a coach, or cancel an invite
+//   { action: "leave", ownerId }                → stop coaching someone
+//   { action: "accept", code }                  → link the signed-in account as coach
+//   { action: "view", clientId, from, to, planDate } → a client's data for those dates (if linked)
+//
+// Reading uses the service role, always filtered to the client and only after checking the link.
+
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+
+import { cleanCode, inviteProblem, MIN_PASSWORD, newCode, validEmail, viewRange, type Invite } from './logic.ts';
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+
+const URL_ = Deno.env.get('SUPABASE_URL')!;
+const admin = () => createClient(URL_, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+const anon = () => createClient(URL_, Deno.env.get('SUPABASE_ANON_KEY')!, { auth: { persistSession: false } });
+
+async function signedInUser(req: Request): Promise<{ id: string; email: string | null } | null> {
+  const header = req.headers.get('Authorization');
+  if (!header) return null;
+  const { data, error } = await anon().auth.getUser(header.replace(/^Bearer\s+/i, ''));
+  if (error || !data.user) return null;
+  return { id: data.user.id, email: data.user.email ?? null };
+}
+
+async function getInvite(db: SupabaseClient, code: string): Promise<Invite | null> {
+  const r = await db.from('coach_invites').select('code,owner_id,expires_at,used_by').eq('code', code).maybeSingle();
+  return (r.data as Invite | null) ?? null;
+}
+
+async function link(db: SupabaseClient, invite: Invite, coachId: string): Promise<string | null> {
+  if (invite.owner_id === coachId) return 'That’s your own invite: send it to your coach.';
+  const l = await db.from('coach_links').upsert({ owner_id: invite.owner_id, coach_id: coachId }, { onConflict: 'owner_id,coach_id' });
+  if (l.error) return l.error.message;
+  await db.from('coach_invites').update({ used_by: coachId, used_at: new Date().toISOString() }).eq('code', invite.code);
+  return null;
+}
+
+async function nameOf(db: SupabaseClient, id: string): Promise<{ name: string | null; email: string | null }> {
+  const [p, u] = await Promise.all([
+    db.from('profiles').select('display_name').eq('id', id).maybeSingle(),
+    db.auth.admin.getUserById(id),
+  ]);
+  return { name: (p.data?.display_name as string | null) ?? null, email: u.data.user?.email ?? null };
+}
+
+// ───────────── not signed in: join with an invite ─────────────
+
+async function join(body: Record<string, unknown>) {
+  const code = cleanCode(body.code);
+  const email = validEmail(body.email);
+  const password = typeof body.password === 'string' ? body.password : '';
+  if (!code) return json({ error: 'That invite code isn’t valid.' }, 400);
+  if (!email) return json({ error: 'Enter a valid email address.' }, 400);
+  if (password.length < MIN_PASSWORD) return json({ error: `Use a password of at least ${MIN_PASSWORD} characters.` }, 400);
+
+  const db = admin();
+  const invite = await getInvite(db, code);
+  const problem = inviteProblem(invite);
+  if (problem) return json({ error: problem }, 400);
+
+  // A new login for the coach. An email that already has one signs in first and accepts the
+  // invite there (so this never checks anyone's password).
+  const created = await db.auth.admin.createUser({ email, password, email_confirm: true });
+  if (!created.data.user) {
+    if (/already|registered|exists/i.test(created.error?.message ?? '')) {
+      return json({ error: 'That email already has an aCcountable login: sign in with it below, then accept the invite.', existing: true }, 409);
+    }
+    console.error('create coach login', created.error?.message);
+    return json({ error: 'Couldn’t create the login. Try again.' }, 500);
+  }
+  const err = await link(db, invite!, created.data.user.id);
+  if (err) return json({ error: err }, 400);
+  return json({ ok: true, ownerId: invite!.owner_id, ...(await nameOf(db, invite!.owner_id)) });
+}
+
+// ───────────── signed in ─────────────
+
+async function signedIn(user: { id: string; email: string | null }, body: Record<string, unknown>) {
+  const db = admin();
+  switch (body.action) {
+    case 'invite': {
+      // At most 5 open invites at a time.
+      const open = await db
+        .from('coach_invites')
+        .select('code', { count: 'exact', head: true })
+        .eq('owner_id', user.id)
+        .is('used_by', null)
+        .gt('expires_at', new Date().toISOString());
+      if ((open.count ?? 0) >= 5) return json({ error: 'You have 5 open invites. Cancel one first.' }, 400);
+      const code = newCode();
+      const r = await db.from('coach_invites').insert({ code, owner_id: user.id }).select('code,expires_at').single();
+      if (r.error) return json({ error: r.error.message }, 500);
+      return json({ code: r.data.code, expiresAt: r.data.expires_at });
+    }
+    case 'access': {
+      const [coaches, invites, clients] = await Promise.all([
+        db.from('coach_links').select('coach_id,created_at').eq('owner_id', user.id),
+        db
+          .from('coach_invites')
+          .select('code,expires_at')
+          .eq('owner_id', user.id)
+          .is('used_by', null)
+          .gt('expires_at', new Date().toISOString())
+          .order('created_at'),
+        db.from('coach_links').select('owner_id,created_at').eq('coach_id', user.id),
+      ]);
+      return json({
+        coaches: await Promise.all(
+          (coaches.data ?? []).map(async (c) => ({ id: c.coach_id, since: c.created_at, ...(await nameOf(db, c.coach_id)) })),
+        ),
+        invites: (invites.data ?? []).map((i) => ({ code: i.code, expiresAt: i.expires_at })),
+        clients: await Promise.all(
+          (clients.data ?? []).map(async (c) => ({ id: c.owner_id, since: c.created_at, ...(await nameOf(db, c.owner_id)) })),
+        ),
+      });
+    }
+    case 'revoke': {
+      if (typeof body.coachId === 'string') {
+        await db.from('coach_links').delete().eq('owner_id', user.id).eq('coach_id', body.coachId);
+      }
+      const code = cleanCode(body.code);
+      if (code) await db.from('coach_invites').delete().eq('owner_id', user.id).eq('code', code).is('used_by', null);
+      return json({ ok: true });
+    }
+    case 'leave': {
+      if (typeof body.ownerId === 'string') {
+        await db.from('coach_links').delete().eq('coach_id', user.id).eq('owner_id', body.ownerId);
+      }
+      return json({ ok: true });
+    }
+    case 'accept': {
+      const code = cleanCode(body.code);
+      if (!code) return json({ error: 'That invite code isn’t valid.' }, 400);
+      const invite = await getInvite(db, code);
+      const problem = inviteProblem(invite);
+      if (problem) return json({ error: problem }, 400);
+      const err = await link(db, invite!, user.id);
+      if (err) return json({ error: err }, 400);
+      return json({ ok: true, ownerId: invite!.owner_id, ...(await nameOf(db, invite!.owner_id)) });
+    }
+    case 'view': {
+      const clientId = typeof body.clientId === 'string' ? body.clientId : '';
+      const range = viewRange(body.from, body.to);
+      if (!clientId || !range) return json({ error: 'Invalid request' }, 400);
+      const linked = await db.from('coach_links').select('owner_id').eq('owner_id', clientId).eq('coach_id', user.id).maybeSingle();
+      if (!linked.data) return json({ error: 'You don’t have access to this diary.' }, 403);
+      const planDate = typeof body.planDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.planDate) ? body.planDate : range.to;
+      const weighFrom = new Date(Date.parse(range.to) - 120 * 86_400_000).toISOString().slice(0, 10);
+      const [profile, sessions, food, weighIns, whoop, diary, dayTypes, assignments, plan] = await Promise.all([
+        db.from('profiles').select('*').eq('id', clientId).single(),
+        db.from('training_sessions').select('*').eq('user_id', clientId).gte('date', range.from).lte('date', range.to).order('date').order('created_at'),
+        db.from('food_entries').select('*').eq('user_id', clientId).gte('date', range.from).lte('date', range.to).order('created_at'),
+        db.from('weigh_ins').select('id,date,weight_kg').eq('user_id', clientId).gte('date', weighFrom).order('date'),
+        db.from('whoop_workouts').select('started_at,date,activity_name,activity,duration_min,kcal').eq('user_id', clientId).order('started_at', { ascending: false }).limit(400),
+        db.from('diary_days').select('date').eq('user_id', clientId).gte('date', range.from).lte('date', range.to),
+        db.from('day_types').select('id,name,position,kcal,protein_g,carbs_g,fat_g,sessions,meals,notes').eq('user_id', clientId).order('position'),
+        db.from('day_assignments').select('*').eq('user_id', clientId).gte('date', range.from).lte('date', range.to),
+        db.from('plan_items').select('*').eq('user_id', clientId).eq('date', planDate).order('position'),
+      ]);
+      if (profile.error) return json({ error: profile.error.message }, 500);
+      return json({
+        profile: profile.data,
+        sessions: sessions.data ?? [],
+        food: food.data ?? [],
+        weighIns: weighIns.data ?? [],
+        whoop: whoop.data ?? [],
+        diaryDays: (diary.data ?? []).map((d) => d.date),
+        dayTypes: dayTypes.data ?? [],
+        assignments: assignments.data ?? [],
+        plan: plan.data ?? [],
+      });
+    }
+    default:
+      return json({ error: 'Unknown action' }, 400);
+  }
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+  if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+  let body: Record<string, unknown>;
+  try {
+    body = await req.json();
+  } catch {
+    return json({ error: 'Invalid JSON' }, 400);
+  }
+  if (body.action === 'join') return join(body);
+  const user = await signedInUser(req);
+  if (!user) return json({ error: 'Not signed in' }, 401);
+  return signedIn(user, body);
+});

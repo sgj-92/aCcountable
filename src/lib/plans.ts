@@ -57,7 +57,7 @@ const NUMERIC: (keyof PlanItem)[] = [
   'fixed_g',
 ];
 
-function normalise(row: PlanItem): PlanItem {
+export function normalisePlanItem(row: PlanItem): PlanItem {
   const out = { ...row } as Record<string, unknown>;
   for (const k of NUMERIC) out[k] = row[k] == null ? null : Number(row[k]);
   return out as unknown as PlanItem;
@@ -98,13 +98,13 @@ export async function listPlanItems(date: string): Promise<PlanItem[]> {
     .order('position')
     .order('created_at');
   if (error) throw new Error(error.message);
-  return (data as unknown as PlanItem[]).map(normalise);
+  return (data as unknown as PlanItem[]).map(normalisePlanItem);
 }
 
 export async function getPlanItem(id: string): Promise<PlanItem> {
   const { data, error } = await supabase.from('plan_items').select(COLUMNS).eq('id', id).single();
   if (error) throw new Error(error.message);
-  return normalise(data as unknown as PlanItem);
+  return normalisePlanItem(data as unknown as PlanItem);
 }
 
 export async function updatePlanItem(id: string, patch: Partial<Omit<PlanItem, 'id' | 'date'>>): Promise<void> {
