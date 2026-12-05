@@ -51,9 +51,12 @@ export function MealCard({
   variant = 'card',
   timeGroup,
   readOnly,
+  onComment,
 }: {
   /** Looking, not editing (a coach viewing a client's diary): no add, edit, move or log. */
   readOnly?: boolean;
+  /** Read-only: tapping the meal or one of its foods starts a message about it. */
+  onComment?: (label: string) => void;
   /** By-time meals: this group's time (no meal name shown); its entries are moved/timed together. */
   timeGroup?: { minutes: number | null };
   /** "timeline": a time pill on the dashed line, the meal's totals beside it, and each food as its own card. */
@@ -103,7 +106,15 @@ export function MealCard({
   const rows = (
     <>
       {items.map((f) => (
-        <FoodRow key={f.id} entry={f} slots={slots} onChanged={onChanged} boxed={variant === 'timeline'} readOnly={readOnly} />
+        <FoodRow
+          key={f.id}
+          entry={f}
+          slots={slots}
+          onChanged={onChanged}
+          boxed={variant === 'timeline'}
+          readOnly={readOnly}
+          onComment={onComment ? () => onComment(`${label} · ${f.name} (${fmt(f.kcal)} kcal)`) : undefined}
+        />
       ))}
       {planned.map(({ item, grams }) => (
         <PlannedRow
@@ -135,8 +146,8 @@ export function MealCard({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${minutes != null ? `${timeGroup ? 'Eaten' : label} at ${formatClock(minutes)}` : label}. Set the time${timeGroup ? '' : ' or move this meal'}`}
-            onPress={editTime}
-            disabled={readOnly || (items.length === 0 && planned.length === 0)}
+            onPress={readOnly ? () => onComment?.(`${label}${items.length ? ` · ${fmt(total)} kcal` : ''}`) : editTime}
+            disabled={readOnly ? !onComment : items.length === 0 && planned.length === 0}
             style={({ pressed }) => ({
               opacity: pressed ? 0.6 : 1,
               minWidth: RAIL,
@@ -316,6 +327,7 @@ function FoodRow({
   onChanged,
   boxed,
   readOnly,
+  onComment,
 }: {
   entry: FoodEntry;
   slots: MealSlot[];
@@ -323,6 +335,8 @@ function FoodRow({
   /** Its own rounded card (timeline), rather than a row in the meal's card. */
   boxed?: boolean;
   readOnly?: boolean;
+  /** Read-only: tapping it starts a message about it. */
+  onComment?: () => void;
 }) {
   const c = useTheme();
 
@@ -386,10 +400,10 @@ function FoodRow({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${entry.name}, ${fmt(entry.kcal)} kcal. ${meta}`}
-        accessibilityHint={readOnly ? undefined : 'Opens the entry. Long-press for more.'}
-        disabled={readOnly}
-        onPress={() => router.push({ pathname: '/food', params: { id: entry.id } })}
-        onLongPress={longPress}
+        accessibilityHint={readOnly ? (onComment ? 'Message about this food' : undefined) : 'Opens the entry. Long-press for more.'}
+        disabled={readOnly && !onComment}
+        onPress={readOnly ? onComment : () => router.push({ pathname: '/food', params: { id: entry.id } })}
+        onLongPress={readOnly ? undefined : longPress}
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',

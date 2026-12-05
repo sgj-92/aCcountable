@@ -116,3 +116,10 @@ export async function loadClientWeek(clientId: string, date: string): Promise<{ 
     plan: r.plan.map(normalisePlanItem),
   };
 }
+
+/** Your coaches (fetched once per app session unless refreshed), for names in messages. */
+let coachesCache: Promise<Person[]> | null = null;
+export function myCoaches(refresh = false): Promise<Person[]> {
+  if (refresh || !coachesCache) coachesCache = getAccess().then((a) => a.coaches).catch(() => []);
+  return coachesCache;
+}

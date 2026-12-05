@@ -1,15 +1,16 @@
-import { Stack, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
-import { RefreshControl, View } from 'react-native';
+import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { Pressable, RefreshControl, View } from 'react-native';
 
 import { CRing } from '@/components/c-ring';
 import { MacroBars, TargetLedger, WeekStrip } from '@/components/hero';
 import { MealCard, MealTimeline } from '@/components/meal-card';
 import { Overline } from '@/components/sheet';
 import { TabHeader } from '@/components/tab-header';
-import { Card, Divider, ErrorText, fmt, Loading, Num, Row, Screen, T } from '@/components/ui';
+import { Button, Card, Divider, ErrorText, fmt, Loading, Num, Row, Screen, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useAsync } from '@/hooks/use-async';
+import { useAuth } from '@/hooks/use-auth';
 import { useTheme } from '@/hooks/use-theme';
 import { computeWeek } from '@/lib/adaptive';
 import { loadClientWeek } from '@/lib/coach';
@@ -17,6 +18,7 @@ import { addDays, formatDay, formatLongDay, today } from '@/lib/dates';
 import { planDay } from '@/lib/day-plan';
 import { formatClock } from '@/lib/fasting';
 import { resolveSlots, slotsForData } from '@/lib/meals';
+import { unreadForMe, type MessageContext } from '@/lib/messages';
 import { sumTotals } from '@/lib/nutrition';
 import { sessionKcalDetail, sessionLabel } from '@/lib/targets';
 import { weekSummary } from '@/lib/week-summary';
@@ -33,6 +35,24 @@ export default function ClientScreen() {
   const { data, error, refreshing, refresh } = useAsync(() => loadClientWeek(params.id, date), `client:${params.id}:${date}`);
   const name = params.name || 'Client';
   const isToday = date === today();
+  const { session } = useAuth();
+  const me = session?.user.id ?? '';
+  // Replies from the client you haven't read, refreshed whenever this screen is shown.
+  const [unread, setUnread] = useState(0);
+  useFocusEffect(
+    useCallback(() => {
+      if (!me) return;
+      unreadForMe(me)
+        .then((m) => setUnread(m.get(`${params.id}|${me}`)?.count ?? 0))
+        .catch(() => {});
+    }, [me, params.id]),
+  );
+  /** Opens the conversation, with what you tapped attached. */
+  const messageAbout = (context: MessageContext | null) =>
+    router.push({
+      pathname: '/messages',
+      params: { owner: params.id, coach: me, role: 'coach', name, ...(context ? { ctx: JSON.stringify(context) } : {}) },
+    });
 
   const header = (
     <TabHeader
@@ -116,6 +136,16 @@ export default function ClientScreen() {
         />
       </Card>
 
+      <Button
+        title={unread ? `Message ${name} · ${unread} new repl${unread === 1 ? 'y' : 'ies'}` : `Message ${name} about this day`}
+        variant="secondary"
+        icon="💬"
+        onPress={() => messageAbout({ type: 'day', date, label: formatDay(date) })}
+      />
+      <T variant="footnote" style={{ paddingHorizontal: 4, marginTop: -6 }}>
+        Tap a meal, food, session or the weight to message about it.
+      </T>
+
       <Row gap={Spacing.md} style={{ alignItems: 'stretch' }}>
         <Card style={{ flex: 1, gap: 6 }}>
           <Overline color={c.training}>Training</Overline>
@@ -125,7 +155,14 @@ export default function ClientScreen() {
             sessions.map((s) => {
               const burn = sessionKcalDetail(profile, s, view.rates);
               return (
-                <View key={s.id} style={{ gap: 1 }}>
+                <Pressable
+                  key={s.id}
+                  accessibilityRole="button"
+                  accessibilityHint="Message about this session"
+                  onPress={() =>
+                    messageAbout({ type: 'session', date, label: `${sessionLabel(s)} ${s.actual_duration_min ?? s.duration_min}′` })
+                  }
+                  style={({ pressed }) => ({ gap: 1, opacity: pressed ? 0.6 : 1 })}>
                   <T style={{ fontWeight: '600' }} numberOfLines={1}>
                     {sessionLabel(s)} · {s.actual_duration_min ?? s.duration_min}′
                   </T>
@@ -134,11 +171,19 @@ export default function ClientScreen() {
                     {burn ? `${s.actual_kcal != null ? '' : '≈ '}${fmt(burn.net)} kcal` : ''}
                     {s.actual_kcal != null ? ' · confirmed' : ''}
                   </T>
-                </View>
+                </Pressable>
               );
             })
           )}
         </Card>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityHint="Message about their weight"
+          disabled={!latest}
+          onPress={() =>
+            latest && messageAbout({ type: 'weight', date, label: `Weight trend ${latest.trend.toFixed(1)} kg` })
+          }
+          style={({ pressed }) => ({ flex: 1, opacity: pressed ? 0.7 : 1 })}>
         <Card style={{ flex: 1, gap: 6 }}>
           <Overline>Weight</Overline>
           {latest ? (
@@ -156,6 +201,7 @@ export default function ClientScreen() {
             <T variant="footnote">No weigh-ins yet</T>
           )}
         </Card>
+        </Pressable>
       </Row>
 
       <Row style={{ justifyContent: 'space-between', alignItems: 'baseline', paddingTop: Spacing.md, paddingHorizontal: 4 }}>
@@ -186,6 +232,7 @@ export default function ClientScreen() {
                 .map((item) => ({ item, grams: dayPlan.gramsFor(item) }))}
               slots={slots}
               onChanged={refresh}
+              onComment={(label) => messageAbout({ type: 'meal', date, label })}
             />
           ))}
         </MealTimeline>
