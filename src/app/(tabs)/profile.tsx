@@ -13,7 +13,7 @@ import { Button, Card, Chip, ErrorText, Field, fmt, Loading, Num, Row, Screen, S
 import { Radius, Spacing } from '@/constants/theme';
 import { useAsync } from '@/hooks/use-async';
 import { useCountUp } from '@/hooks/use-count-up';
-import { CoachAccessCard } from '@/components/coach-card';
+import { PeopleCard } from '@/components/coach-card';
 import { HealthRow } from '@/components/health-row';
 import { useProfile } from '@/hooks/use-profile';
 import { useTheme, useThemeMode } from '@/hooks/use-theme';
@@ -23,7 +23,7 @@ import { dmyToIso, formatDmyInput, isoToDmy, today } from '@/lib/dates';
 import { FASTING_PRESETS, formatClock, formatClockInput, parseClock } from '@/lib/fasting';
 import { addSlot, CLASSIC_SLOTS, MAX_MEALS, numberedSlots, resolveSlots, type MealSlot } from '@/lib/meals';
 import { LIFESTYLE_LABELS, type Goal, type Lifestyle, type Sex } from '@/lib/nutrition';
-import { supabase } from '@/lib/supabase';
+import { signOut as endSession } from '@/lib/push';
 import { targetFor } from '@/lib/targets';
 
 type Form = {
@@ -176,7 +176,7 @@ export default function ProfileScreen() {
   const signOut = () =>
     Alert.alert('Sign out?', 'Your data stays in your account.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Sign out', style: 'destructive', onPress: () => supabase.auth.signOut() },
+      { text: 'Sign out', style: 'destructive', onPress: () => endSession() },
     ]);
 
   return (
@@ -444,7 +444,7 @@ export default function ProfileScreen() {
           <HealthRow profile={profile} />
         </Card>
 
-        <CoachAccessCard />
+        <PeopleCard />
 
         <Overline>App</Overline>
         <Card style={{ gap: Spacing.md }}>

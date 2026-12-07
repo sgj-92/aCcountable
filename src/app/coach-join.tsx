@@ -1,17 +1,19 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
 import { BrandMark } from '@/components/brand-mark';
 import { Button, Card, ErrorText, Field, Screen, Segmented, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
-import { acceptInvite, joinAsCoach, myClients, prettyCode, type Joined } from '@/lib/coach';
+import { acceptInvite, joinAsCoach, myClients, myCoaches, peekInvite, prettyCode, type Joined, type Kind } from '@/lib/coach';
+import { registerForPush, signOut } from '@/lib/push';
 import { supabase } from '@/lib/supabase';
 
 /**
- * Where a coach invite link opens (…/coach-join?code=…). New to aCcountable: create a login here.
- * Already have one: sign in, then accept. Either way the client's diary opens next.
+ * Where an invite link opens (…/coach-join?code=…), from a client to their coach or between
+ * friends. New to aCcountable: create a login here. Already have one: sign in, then accept.
+ * Either way the inviter's diary opens next.
  */
 export default function CoachJoinScreen() {
   const params = useLocalSearchParams<{ code?: string }>();
@@ -22,9 +24,20 @@ export default function CoachJoinScreen() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Who it's from and what it grants, once the code is complete.
+  const [invite, setInvite] = useState<{ name: string; mutual: boolean; kind: Kind } | null>(null);
+  useEffect(() => {
+    const clean = code.toUpperCase().replace(/[\s-]/g, '');
+    if (clean.length < 10) return;
+    peekInvite(clean)
+      .then((i) => setInvite({ name: i.name || i.email || 'Someone', mutual: i.mutual, kind: i.kind }))
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+  }, [code]);
 
   const open = (j: Joined) => {
     myClients(true);
+    myCoaches(true);
+    registerForPush(true);
     router.replace({ pathname: '/client', params: { id: j.ownerId, name: j.name || j.email || 'Client' } });
   };
 
@@ -70,15 +83,20 @@ export default function CoachJoinScreen() {
 
   return (
     <Screen>
-      <Stack.Screen options={{ title: 'Coach access', headerShown: false }} />
+      <Stack.Screen options={{ title: 'Invite', headerShown: false }} />
       <View style={{ alignItems: 'center', gap: Spacing.sm, paddingVertical: Spacing.lg }}>
         <BrandMark />
         <T variant="title" style={{ textAlign: 'center' }}>
-          You’ve been invited as a coach
+          {invite
+            ? invite.kind === 'coach'
+              ? `${invite.name} invited you as their coach`
+              : `${invite.name} invited you to connect`
+            : 'You’ve been invited to aCcountable'}
         </T>
         <T variant="footnote" style={{ textAlign: 'center' }}>
-          You’ll see their diary, training and weight in aCcountable. Read-only: you can’t change anything, and they can
-          remove your access at any time.
+          {invite?.mutual
+            ? 'You’ll see each other’s diaries, training and weight, and can message each other. Read-only: neither of you can change the other’s, and either can disconnect at any time.'
+            : 'You’ll see their diary, training and weight, and can message them. Read-only: you can’t change anything, and they can remove your access at any time.'}
         </T>
       </View>
 
@@ -97,7 +115,7 @@ export default function CoachJoinScreen() {
             <Button
               title="Use a different login"
               variant="ghost"
-              onPress={() => supabase.auth.signOut()}
+              onPress={() => signOut()}
               disabled={busy}
               style={{ alignSelf: 'center' }}
             />

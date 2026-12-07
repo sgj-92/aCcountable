@@ -25,85 +25,104 @@ export interface CoachMessage {
   read_at: string | null;
 }
 
-/** A thread: the person whose diary it is, and their coach. */
-export interface Thread {
-  ownerId: string;
-  coachId: string;
-}
-
+/**
+ * A conversation between you and one other person. Underneath it's up to two threads: one about
+ * your diary (you're its owner) and one about theirs (you're its viewer); they read as one.
+ */
 const COLUMNS = 'id,owner_id,coach_id,sender,body,context,created_at,read_at';
+const pair = (me: string, other: string) =>
+  `and(owner_id.eq.${me},coach_id.eq.${other}),and(owner_id.eq.${other},coach_id.eq.${me})`;
+/** The other person in a message, from your side. */
+export const otherIn = (m: CoachMessage, me: string) => (m.owner_id === me ? m.coach_id : m.owner_id);
+/** Whether a message was sent by you. */
+export const fromMe = (m: CoachMessage, me: string) =>
+  (m.sender === 'coach' && m.coach_id === me) || (m.sender === 'client' && m.owner_id === me);
 
-export async function listThread(t: Thread): Promise<CoachMessage[]> {
+export async function listConversation(me: string, other: string): Promise<CoachMessage[]> {
   const res = await supabase
     .from('coach_messages')
     .select(COLUMNS)
-    .eq('owner_id', t.ownerId)
-    .eq('coach_id', t.coachId)
+    .or(pair(me, other))
     .order('created_at', { ascending: false })
     .limit(200);
   if (res.error) throw new Error(res.error.message);
   return (res.data as CoachMessage[]).reverse();
 }
 
-export async function sendMessage(t: Thread, sender: Role, body: string, context: MessageContext | null): Promise<CoachMessage> {
-  const res = await supabase
-    .from('coach_messages')
-    .insert({ owner_id: t.ownerId, coach_id: t.coachId, sender, body: body.trim().slice(0, 2000), context })
-    .select(COLUMNS)
-    .single();
-  if (res.error) throw new Error(res.error.message);
-  return res.data as CoachMessage;
+/**
+ * Sends a message. About someone's diary (`about`): in the thread for that diary. Otherwise in
+ * whichever thread your connection allows (yours if they can see your diary, else theirs).
+ */
+export async function sendMessage(
+  me: string,
+  other: string,
+  body: string,
+  context: MessageContext | null,
+  about?: string,
+): Promise<CoachMessage> {
+  const asOwner = { owner_id: me, coach_id: other, sender: 'client' as const };
+  const asViewer = { owner_id: other, coach_id: me, sender: 'coach' as const };
+  const tries = about === other ? [asViewer] : about === me ? [asOwner] : [asOwner, asViewer];
+  let last: string | null = null;
+  for (const t of tries) {
+    const res = await supabase
+      .from('coach_messages')
+      .insert({ ...t, body: body.trim().slice(0, 2000), context })
+      .select(COLUMNS)
+      .single();
+    if (!res.error) {
+      const m = res.data as CoachMessage;
+      // Their phone gets a notification (quietly skipped if they haven't turned them on).
+      supabase.functions.invoke('coach', { body: { action: 'notify', messageId: m.id } }).catch(() => {});
+      return m;
+    }
+    last = res.error.message;
+  }
+  throw new Error(last ?? 'Couldn’t send');
 }
 
-/** Marks what the other side sent as read. */
-export async function markThreadRead(t: Thread, me: Role): Promise<void> {
-  await supabase
-    .from('coach_messages')
-    .update({ read_at: new Date().toISOString() })
-    .eq('owner_id', t.ownerId)
-    .eq('coach_id', t.coachId)
-    .neq('sender', me)
-    .is('read_at', null);
+/** Marks what the other person sent you as read. */
+export async function markConversationRead(me: string, other: string): Promise<void> {
+  const now = new Date().toISOString();
+  await Promise.all([
+    supabase.from('coach_messages').update({ read_at: now }).eq('owner_id', me).eq('coach_id', other).eq('sender', 'coach').is('read_at', null),
+    supabase.from('coach_messages').update({ read_at: now }).eq('owner_id', other).eq('coach_id', me).eq('sender', 'client').is('read_at', null),
+  ]);
 }
 
-/** Unread messages to you, per thread ("ownerId|coachId" → count), with the latest of each. */
-export async function unreadForMe(userId: string): Promise<Map<string, { count: number; latest: CoachMessage }>> {
+/** Unread messages to you, per person (their id → count and the latest). */
+export async function unreadForMe(me: string): Promise<Map<string, { count: number; latest: CoachMessage }>> {
   const res = await supabase.from('coach_messages').select(COLUMNS).is('read_at', null).order('created_at');
   const out = new Map<string, { count: number; latest: CoachMessage }>();
   for (const m of (res.data ?? []) as CoachMessage[]) {
-    const mine = (m.sender === 'coach' && m.owner_id === userId) || (m.sender === 'client' && m.coach_id === userId);
-    if (!mine) continue;
-    const key = `${m.owner_id}|${m.coach_id}`;
+    if (fromMe(m, me)) continue;
+    const key = otherIn(m, me);
     const prev = out.get(key);
     out.set(key, { count: (prev?.count ?? 0) + 1, latest: m });
   }
   return out;
 }
 
-/** The latest message in each of your threads as the person being coached. */
-export async function latestFromCoaches(userId: string): Promise<CoachMessage[]> {
-  const res = await supabase
-    .from('coach_messages')
-    .select(COLUMNS)
-    .eq('owner_id', userId)
-    .order('created_at', { ascending: false })
-    .limit(50);
+/** The latest message in each of your conversations, newest first. */
+export async function latestConversations(me: string): Promise<CoachMessage[]> {
+  const res = await supabase.from('coach_messages').select(COLUMNS).order('created_at', { ascending: false }).limit(100);
   const seen = new Set<string>();
-  return ((res.data ?? []) as CoachMessage[]).filter((m) => (seen.has(m.coach_id) ? false : (seen.add(m.coach_id), true)));
+  return ((res.data ?? []) as CoachMessage[]).filter((m) => {
+    const o = otherIn(m, me);
+    if (seen.has(o)) return false;
+    seen.add(o);
+    return true;
+  });
 }
 
-/** New messages in a thread as they arrive. Returns a function that stops listening. */
-export function onNewMessage(t: Thread, cb: (m: CoachMessage) => void): () => void {
+/** New messages in a conversation as they arrive. Returns a function that stops listening. */
+export function onNewMessage(me: string, other: string, cb: (m: CoachMessage) => void): () => void {
   const channel = supabase
-    .channel(`coach-thread-${t.ownerId}-${t.coachId}`)
-    .on(
-      'postgres_changes',
-      { event: 'INSERT', schema: 'public', table: 'coach_messages', filter: `owner_id=eq.${t.ownerId}` },
-      (payload) => {
-        const m = payload.new as CoachMessage;
-        if (m.coach_id === t.coachId) cb(m);
-      },
-    )
+    .channel(`conversation-${[me, other].sort().join('-')}`)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'coach_messages' }, (payload) => {
+      const m = payload.new as CoachMessage;
+      if (otherIn(m, me) === other && (m.owner_id === me || m.coach_id === me)) cb(m);
+    })
     .subscribe();
   return () => {
     supabase.removeChannel(channel);

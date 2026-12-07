@@ -108,6 +108,13 @@
             "minSdkVersion": 26
           }
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#4169E1",
+          "defaultChannel": "messages"
+        }
       ]
     ],
     "experiments": {

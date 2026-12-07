@@ -12,6 +12,8 @@ import { SheetClose } from '@/components/sheet';
 import { AuthProvider, useAuth } from '@/hooks/use-auth';
 import { ProfileProvider } from '@/hooks/use-profile';
 import { AppThemeProvider, useTheme, useThemeMode } from '@/hooks/use-theme';
+import { getAccess } from '@/lib/coach';
+import { registerForPush, useNotificationTaps } from '@/lib/push';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -32,6 +34,17 @@ function RootNavigator() {
   useEffect(() => {
     if (ready) SplashScreen.hideAsync();
   }, [ready]);
+
+  // Message notifications: ask once you're connected to someone; otherwise only refresh this
+  // phone's registration if they're already allowed.
+  const userId = session?.user.id;
+  useNotificationTaps(ready && !!userId);
+  useEffect(() => {
+    if (!userId) return;
+    getAccess()
+      .then((a) => registerForPush(a.coaches.length + a.clients.length > 0))
+      .catch(() => registerForPush(false));
+  }, [userId]);
 
   if (!ready) return null;
 

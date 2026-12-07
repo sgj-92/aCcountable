@@ -37,11 +37,50 @@ async function call<T>(body: Record<string, unknown>): Promise<T> {
   return data as T;
 }
 
+export type Kind = 'coach' | 'support';
+
 export interface Person {
   id: string;
   name: string | null;
   email: string | null;
   since: string;
+  /** A coach / PT, or a supporter (friend, support group). */
+  kind?: Kind;
+}
+
+/** Someone you're connected with, from both directions. */
+export interface Connection {
+  id: string;
+  name: string | null;
+  email: string | null;
+  kind: Kind;
+  /** They can see your diary. */
+  seesYours: boolean;
+  /** You can see theirs. */
+  youSeeTheirs: boolean;
+  since: string;
+}
+
+/** Everyone you're connected with, one row per person. */
+export function connections(a: CoachAccess): Connection[] {
+  const byId = new Map<string, Connection>();
+  const add = (p: Person, side: 'seesYours' | 'youSeeTheirs') => {
+    const prev = byId.get(p.id);
+    byId.set(p.id, {
+      id: p.id,
+      name: p.name,
+      email: p.email,
+      // A coach in either direction is shown as your coach.
+      kind: prev?.kind === 'coach' || (p.kind ?? 'coach') === 'coach' ? 'coach' : 'support',
+      seesYours: prev?.seesYours ?? false,
+      youSeeTheirs: prev?.youSeeTheirs ?? false,
+      since: prev && prev.since < p.since ? prev.since : p.since,
+      [side]: true,
+    } as Connection);
+  };
+  a.coaches.forEach((p) => add(p, 'seesYours'));
+  a.clients.forEach((p) => add(p, 'youSeeTheirs'));
+  return [...byId.values()].sort((x, y) => (x.name ?? x.email ?? '').localeCompare(y.name ?? y.email ?? ''));
 }
 
 export interface CoachAccess {
@@ -54,7 +93,12 @@ export interface CoachAccess {
 }
 
 export const getAccess = () => call<CoachAccess>({ action: 'access' });
-export const createInvite = () => call<{ code: string; expiresAt: string }>({ action: 'invite' });
+/** `mutual`: you'll see each other's diaries; otherwise they see yours. */
+export const createInvite = (opts: { mutual: boolean; kind: Kind }) =>
+  call<{ code: string; expiresAt: string }>({ action: 'invite', ...opts });
+/** Who an invite is from and what it grants (before accepting it). */
+export const peekInvite = (code: string) =>
+  call<{ name: string | null; email: string | null; mutual: boolean; kind: Kind }>({ action: 'peek', code });
 export const removeCoach = (coachId: string) => call({ action: 'revoke', coachId });
 export const cancelInvite = (code: string) => call({ action: 'revoke', code });
 export const stopCoaching = (ownerId: string) => call({ action: 'leave', ownerId });

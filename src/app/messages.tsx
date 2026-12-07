@@ -6,17 +6,19 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/components/icon';
 import { ErrorText, Loading, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
+import { useAuth } from '@/hooks/use-auth';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDay } from '@/lib/dates';
+import { setOpenConversation } from '@/lib/push';
 import {
   contextLabel,
-  listThread,
-  markThreadRead,
+  fromMe,
+  listConversation,
+  markConversationRead,
   onNewMessage,
   sendMessage,
   type CoachMessage,
   type MessageContext,
-  type Role,
 } from '@/lib/messages';
 
 const time = (iso: string) => {
@@ -25,15 +27,15 @@ const time = (iso: string) => {
 };
 
 /**
- * A conversation between a person and their coach. Opened by the coach from something in the
- * client's diary (`ctx`: that meal, food, session, weight or day), or from the coach card.
+ * A conversation with one of your people. Opened from something in their diary (`ctx`, with
+ * `about` = whose diary it is: that meal, food, session, weight or day), a notification, or a list.
  */
 export default function MessagesScreen() {
   const c = useTheme();
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ owner: string; coach: string; role: Role; name?: string; ctx?: string }>();
-  const thread = { ownerId: params.owner, coachId: params.coach };
-  const me: Role = params.role === 'coach' ? 'coach' : 'client';
+  const params = useLocalSearchParams<{ other: string; name?: string; ctx?: string; about?: string }>();
+  const me = useAuth().session?.user.id ?? '';
+  const other = params.other;
   const [messages, setMessages] = useState<CoachMessage[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [text, setText] = useState('');
@@ -47,33 +49,38 @@ export default function MessagesScreen() {
   const [sending, setSending] = useState(false);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
+  // While it's open, messages here don't also pop up as notifications.
   useEffect(() => {
+    setOpenConversation(other ?? null);
+    return () => setOpenConversation(null);
+  }, [other]);
+
+  useEffect(() => {
+    if (!me || !other) return;
     let live = true;
-    listThread(thread)
+    listConversation(me, other)
       .then((m) => {
         if (!live) return;
         setMessages(m);
-        markThreadRead(thread, me).catch(() => {});
+        markConversationRead(me, other).catch(() => {});
       })
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
-    const stop = onNewMessage(thread, (m) => {
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    const stop = onNewMessage(me, other, (m: CoachMessage) => {
       setMessages((all) => (all && !all.some((x) => x.id === m.id) ? [...all, m] : all));
-      if (m.sender !== me) markThreadRead(thread, me).catch(() => {});
+      if (!fromMe(m, me)) markConversationRead(me, other).catch(() => {});
     });
     return () => {
       live = false;
       stop();
     };
-    // The thread is fixed for this screen.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params.owner, params.coach]);
+  }, [me, other]);
 
   async function send() {
     if (!text.trim() || sending) return;
     setSending(true);
     setError(null);
     try {
-      const m = await sendMessage(thread, me, text, context);
+      const m = await sendMessage(me, other, text, context, context ? params.about : undefined);
       setMessages((all) => (all && !all.some((x) => x.id === m.id) ? [...all, m] : all));
       setText('');
       setContext(null);
@@ -84,14 +91,16 @@ export default function MessagesScreen() {
     }
   }
 
-  // The client can open the day a message is about.
-  const openContext = (ctx: MessageContext) => {
-    if (me === 'client') router.navigate({ pathname: '/', params: { date: ctx.date } });
+  // A message's tag opens the day it's about, in your diary or theirs.
+  const openContext = (m: CoachMessage) => {
+    if (!m.context) return;
+    if (m.owner_id === me) router.navigate({ pathname: '/', params: { date: m.context.date } });
+    else router.push({ pathname: '/client', params: { id: m.owner_id, name: params.name ?? '', date: m.context.date } });
   };
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <Stack.Screen options={{ title: params.name || (me === 'coach' ? 'Client' : 'Your coach') }} />
+      <Stack.Screen options={{ title: params.name || 'Messages' }} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={100}>
         <ScrollView
           ref={scroll}
@@ -103,20 +112,18 @@ export default function MessagesScreen() {
             error ? <ErrorText message={error} /> : <Loading />
           ) : messages.length === 0 ? (
             <T variant="footnote" style={{ textAlign: 'center', paddingVertical: Spacing.xl }}>
-              {me === 'coach'
-                ? 'Send a note about what you see. Tap a meal, food, session or their weight in the diary to message about it.'
-                : 'Messages from your coach appear here.'}
+              Say something encouraging, ask a question, or tap a meal, food, session or weight in their diary to message
+              about it.
             </T>
           ) : (
             messages.map((m) => {
-              const mine = m.sender === me;
+              const mine = fromMe(m, me);
               return (
                 <View key={m.id} style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '84%', gap: 3 }}>
                   {m.context ? (
                     <Pressable
-                      accessibilityRole={me === 'client' ? 'link' : undefined}
-                      onPress={() => openContext(m.context!)}
-                      disabled={me !== 'client'}
+                      accessibilityRole="link"
+                      onPress={() => openContext(m)}
                       style={{ alignSelf: mine ? 'flex-end' : 'flex-start' }}>
                       <T variant="caption" color={c.accentText} style={{ fontWeight: '600' }}>
                         {contextLabel(m.context, formatDay)}
@@ -169,7 +176,7 @@ export default function MessagesScreen() {
             <TextInput
               value={text}
               onChangeText={setText}
-              placeholder={me === 'coach' ? 'Message…' : 'Reply…'}
+              placeholder="Message…"
               placeholderTextColor={c.text3}
               selectionColor={c.accentLine}
               multiline

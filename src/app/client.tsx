@@ -30,8 +30,8 @@ import { weekSummary } from '@/lib/week-summary';
  */
 export default function ClientScreen() {
   const c = useTheme();
-  const params = useLocalSearchParams<{ id: string; name?: string }>();
-  const [date, setDate] = useState(today());
+  const params = useLocalSearchParams<{ id: string; name?: string; date?: string }>();
+  const [date, setDate] = useState(params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date) ? params.date : today());
   const { data, error, refreshing, refresh } = useAsync(() => loadClientWeek(params.id, date), `client:${params.id}:${date}`);
   const name = params.name || 'Client';
   const isToday = date === today();
@@ -43,7 +43,7 @@ export default function ClientScreen() {
     useCallback(() => {
       if (!me) return;
       unreadForMe(me)
-        .then((m) => setUnread(m.get(`${params.id}|${me}`)?.count ?? 0))
+        .then((m) => setUnread(m.get(params.id)?.count ?? 0))
         .catch(() => {});
     }, [me, params.id]),
   );
@@ -51,7 +51,7 @@ export default function ClientScreen() {
   const messageAbout = (context: MessageContext | null) =>
     router.push({
       pathname: '/messages',
-      params: { owner: params.id, coach: me, role: 'coach', name, ...(context ? { ctx: JSON.stringify(context) } : {}) },
+      params: { other: params.id, name, ...(context ? { ctx: JSON.stringify(context), about: params.id } : {}) },
     });
 
   const header = (

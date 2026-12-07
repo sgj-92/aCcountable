@@ -1,11 +1,16 @@
 // Supabase Edge Function: coach / PT access to a person's diary (read-only).
 //
+// People who keep you accountable: coaches and supporters. A link lets one person (the viewer,
+// "coach_id") see another's diary ("owner_id"); a mutual connection is two links.
+//
 // Not signed in:
-//   { action: "join", code, email, password }  → creates the coach's login and links it, using a
-//     one-off invite from the person (an email that already has a login signs in, then "accept"s).
+//   { action: "peek", code }                    → who the invite is from, and what it grants
+//   { action: "join", code, email, password }  → creates the invitee's login and links it, using a
+//     one-off invite (an email that already has a login signs in, then "accept"s).
 // Signed in (Authorization: Bearer <user JWT>):
-//   { action: "invite" }                        → a new invite code (7 days, one use)
-//   { action: "access" }                        → your coaches and open invites, and your clients
+//   { action: "invite", mutual?, kind? }        → a new invite code (7 days, one use)
+//   { action: "access" }                        → who sees your diary, open invites, whose you see
+//   { action: "notify", messageId }             → push the message you just sent to the other person
 //   { action: "revoke", coachId? , code? }       → remove a coach, or cancel an invite
 //   { action: "leave", ownerId }                → stop coaching someone
 //   { action: "accept", code }                  → link the signed-in account as coach
@@ -29,6 +34,9 @@ const URL_ = Deno.env.get('SUPABASE_URL')!;
 const admin = () => createClient(URL_, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
 const anon = () => createClient(URL_, Deno.env.get('SUPABASE_ANON_KEY')!, { auth: { persistSession: false } });
 
+type Kind = 'coach' | 'support';
+const kindOf = (k: unknown): Kind => (k === 'support' ? 'support' : 'coach');
+
 async function signedInUser(req: Request): Promise<{ id: string; email: string | null } | null> {
   const header = req.headers.get('Authorization');
   if (!header) return null;
@@ -37,16 +45,21 @@ async function signedInUser(req: Request): Promise<{ id: string; email: string |
   return { id: data.user.id, email: data.user.email ?? null };
 }
 
-async function getInvite(db: SupabaseClient, code: string): Promise<Invite | null> {
-  const r = await db.from('coach_invites').select('code,owner_id,expires_at,used_by').eq('code', code).maybeSingle();
-  return (r.data as Invite | null) ?? null;
+type FullInvite = Invite & { mutual: boolean; kind: Kind };
+
+async function getInvite(db: SupabaseClient, code: string): Promise<FullInvite | null> {
+  const r = await db.from('coach_invites').select('code,owner_id,expires_at,used_by,mutual,kind').eq('code', code).maybeSingle();
+  return (r.data as FullInvite | null) ?? null;
 }
 
-async function link(db: SupabaseClient, invite: Invite, coachId: string): Promise<string | null> {
-  if (invite.owner_id === coachId) return 'That’s your own invite: send it to your coach.';
-  const l = await db.from('coach_links').upsert({ owner_id: invite.owner_id, coach_id: coachId }, { onConflict: 'owner_id,coach_id' });
+async function link(db: SupabaseClient, invite: FullInvite, joinerId: string): Promise<string | null> {
+  if (invite.owner_id === joinerId) return 'That’s your own invite: send it to the person you want to connect with.';
+  // They see the inviter's diary; with a mutual invite, the inviter sees theirs too.
+  const rows = [{ owner_id: invite.owner_id, coach_id: joinerId, kind: invite.kind }];
+  if (invite.mutual) rows.push({ owner_id: joinerId, coach_id: invite.owner_id, kind: invite.kind });
+  const l = await db.from('coach_links').upsert(rows, { onConflict: 'owner_id,coach_id' });
   if (l.error) return l.error.message;
-  await db.from('coach_invites').update({ used_by: coachId, used_at: new Date().toISOString() }).eq('code', invite.code);
+  await db.from('coach_invites').update({ used_by: joinerId, used_at: new Date().toISOString() }).eq('code', invite.code);
   return null;
 }
 
@@ -59,6 +72,16 @@ async function nameOf(db: SupabaseClient, id: string): Promise<{ name: string | 
 }
 
 // ───────────── not signed in: join with an invite ─────────────
+
+async function peek(body: Record<string, unknown>) {
+  const code = cleanCode(body.code);
+  if (!code) return json({ error: 'That invite code isn’t valid.' }, 400);
+  const db = admin();
+  const invite = await getInvite(db, code);
+  const problem = inviteProblem(invite);
+  if (problem) return json({ error: problem }, 400);
+  return json({ ...(await nameOf(db, invite!.owner_id)), mutual: invite!.mutual, kind: invite!.kind });
+}
 
 async function join(body: Record<string, unknown>) {
   const code = cleanCode(body.code);
@@ -103,13 +126,17 @@ async function signedIn(user: { id: string; email: string | null }, body: Record
         .gt('expires_at', new Date().toISOString());
       if ((open.count ?? 0) >= 5) return json({ error: 'You have 5 open invites. Cancel one first.' }, 400);
       const code = newCode();
-      const r = await db.from('coach_invites').insert({ code, owner_id: user.id }).select('code,expires_at').single();
+      const r = await db
+        .from('coach_invites')
+        .insert({ code, owner_id: user.id, mutual: body.mutual === true, kind: kindOf(body.kind) })
+        .select('code,expires_at')
+        .single();
       if (r.error) return json({ error: r.error.message }, 500);
       return json({ code: r.data.code, expiresAt: r.data.expires_at });
     }
     case 'access': {
       const [coaches, invites, clients] = await Promise.all([
-        db.from('coach_links').select('coach_id,created_at').eq('owner_id', user.id),
+        db.from('coach_links').select('coach_id,created_at,kind').eq('owner_id', user.id),
         db
           .from('coach_invites')
           .select('code,expires_at')
@@ -117,15 +144,15 @@ async function signedIn(user: { id: string; email: string | null }, body: Record
           .is('used_by', null)
           .gt('expires_at', new Date().toISOString())
           .order('created_at'),
-        db.from('coach_links').select('owner_id,created_at').eq('coach_id', user.id),
+        db.from('coach_links').select('owner_id,created_at,kind').eq('coach_id', user.id),
       ]);
       return json({
         coaches: await Promise.all(
-          (coaches.data ?? []).map(async (c) => ({ id: c.coach_id, since: c.created_at, ...(await nameOf(db, c.coach_id)) })),
+          (coaches.data ?? []).map(async (c) => ({ id: c.coach_id, since: c.created_at, kind: c.kind, ...(await nameOf(db, c.coach_id)) })),
         ),
         invites: (invites.data ?? []).map((i) => ({ code: i.code, expiresAt: i.expires_at })),
         clients: await Promise.all(
-          (clients.data ?? []).map(async (c) => ({ id: c.owner_id, since: c.created_at, ...(await nameOf(db, c.owner_id)) })),
+          (clients.data ?? []).map(async (c) => ({ id: c.owner_id, since: c.created_at, kind: c.kind, ...(await nameOf(db, c.owner_id)) })),
         ),
       });
     }
@@ -152,6 +179,41 @@ async function signedIn(user: { id: string; email: string | null }, body: Record
       const err = await link(db, invite!, user.id);
       if (err) return json({ error: err }, 400);
       return json({ ok: true, ownerId: invite!.owner_id, ...(await nameOf(db, invite!.owner_id)) });
+    }
+    case 'notify': {
+      // Push a message to the other person in the conversation; only its sender can ask.
+      const id = typeof body.messageId === 'string' ? body.messageId : '';
+      const m = await db.from('coach_messages').select('owner_id,coach_id,sender,body').eq('id', id).maybeSingle();
+      if (!m.data) return json({ error: 'Message not found' }, 404);
+      const senderId = m.data.sender === 'coach' ? m.data.coach_id : m.data.owner_id;
+      if (senderId !== user.id) return json({ error: 'Not your message' }, 403);
+      const to = m.data.sender === 'coach' ? m.data.owner_id : m.data.coach_id;
+      const tokens = await db.from('push_tokens').select('token').eq('user_id', to);
+      const list = (tokens.data ?? []).map((t) => t.token as string);
+      if (!list.length) return json({ ok: true, sent: 0 });
+      const from = await nameOf(db, user.id);
+      const res = await fetch('https://exp.host/--/api/v2/push/send', {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+          list.map((t) => ({
+            to: t,
+            title: from.name || from.email || 'aCcountable',
+            body: String(m.data!.body).slice(0, 180),
+            sound: 'default',
+            channelId: 'messages',
+            data: { type: 'message', other: user.id, name: from.name || from.email || '' },
+          })),
+        ),
+      }).catch((e) => {
+        console.error('push failed', e instanceof Error ? e.message : e);
+        return null;
+      });
+      // Forget phones Expo says are gone.
+      const tickets = res && res.ok ? ((await res.json()) as { data?: { status: string; details?: { error?: string } }[] }).data ?? [] : [];
+      const gone = list.filter((_, i) => tickets[i]?.details?.error === 'DeviceNotRegistered');
+      if (gone.length) await db.from('push_tokens').delete().in('token', gone);
+      return json({ ok: true, sent: list.length - gone.length });
     }
     case 'view': {
       const clientId = typeof body.clientId === 'string' ? body.clientId : '';
@@ -200,6 +262,7 @@ Deno.serve(async (req) => {
     return json({ error: 'Invalid JSON' }, 400);
   }
   if (body.action === 'join') return join(body);
+  if (body.action === 'peek') return peek(body);
   const user = await signedInUser(req);
   if (!user) return json({ error: 'Not signed in' }, 401);
   return signedIn(user, body);
