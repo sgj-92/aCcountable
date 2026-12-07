@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import Svg, { Line } from 'react-native-svg';
@@ -16,6 +16,17 @@ import { formatClock } from '@/lib/fasting';
 import type { MealTime } from '@/lib/meal-times';
 import { eatenMinutes, type MealSlot } from '@/lib/meals';
 import { amountLabel, deletePlanItems, type PlanItem } from '@/lib/plans';
+
+/** Picking several foods on Today (to set their time or move them together). */
+export interface FoodSelection {
+  active: boolean;
+  ids: ReadonlySet<string>;
+  toggle: (id: string) => void;
+  /** Starts selecting, with this food picked. */
+  start: (id: string) => void;
+  stop: () => void;
+}
+export const FoodSelectionContext = createContext<FoodSelection | null>(null);
 
 /** Timeline layout: how far the food cards sit in from the dashed line's side. */
 const RAIL = 72;
@@ -339,6 +350,9 @@ function FoodRow({
   onComment?: () => void;
 }) {
   const c = useTheme();
+  const selection = useContext(FoodSelectionContext);
+  const selecting = !readOnly && !!selection?.active;
+  const checked = !!selection?.ids.has(entry.id);
 
   const run = async (what: string, fn: () => Promise<unknown>) => {
     try {
@@ -370,6 +384,7 @@ function FoodRow({
     showMenu(
       [
         { label: 'Edit', onPress: () => router.push({ pathname: '/food', params: { id: entry.id } }) },
+        ...(selection ? [{ label: 'Select several…', onPress: () => selection.start(entry.id) }] : []),
         { label: 'Move to meal', onPress: moveMenu },
         { label: 'Log again today', onPress: logAgain },
         { label: 'Delete', onPress: confirmDelete, destructive: true },
@@ -381,7 +396,7 @@ function FoodRow({
 
   const row = (
     <ReanimatedSwipeable
-      enabled={!readOnly}
+      enabled={!readOnly && !selecting}
       friction={2}
       rightThreshold={40}
       overshootRight={false}
@@ -398,12 +413,21 @@ function FoodRow({
         </Pressable>
       )}>
       <Pressable
-        accessibilityRole="button"
+        accessibilityRole={selecting ? 'checkbox' : 'button'}
+        accessibilityState={selecting ? { checked } : undefined}
         accessibilityLabel={`${entry.name}, ${fmt(entry.kcal)} kcal. ${meta}`}
-        accessibilityHint={readOnly ? (onComment ? 'Message about this food' : undefined) : 'Opens the entry. Long-press for more.'}
+        accessibilityHint={
+          selecting ? undefined : readOnly ? (onComment ? 'Message about this food' : undefined) : 'Opens the entry. Long-press for more.'
+        }
         disabled={readOnly && !onComment}
-        onPress={readOnly ? onComment : () => router.push({ pathname: '/food', params: { id: entry.id } })}
-        onLongPress={readOnly ? undefined : longPress}
+        onPress={
+          selecting
+            ? () => selection!.toggle(entry.id)
+            : readOnly
+              ? onComment
+              : () => router.push({ pathname: '/food', params: { id: entry.id } })
+        }
+        onLongPress={readOnly ? undefined : selecting ? () => selection!.toggle(entry.id) : longPress}
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',
@@ -412,8 +436,23 @@ function FoodRow({
           paddingVertical: 10,
           paddingRight: Spacing.sm,
           ...(boxed ? { paddingLeft: Spacing.lg, paddingRight: Spacing.lg, minHeight: 60 } : { borderTopWidth: 1, borderTopColor: c.line }),
-          backgroundColor: pressed ? c.raised : c.surface,
+          backgroundColor: pressed || checked ? c.raised : c.surface,
         })}>
+        {selecting ? (
+          <View
+            style={{
+              width: 24,
+              height: 24,
+              borderRadius: 12,
+              borderWidth: 2,
+              borderColor: checked ? c.accent : c.text3,
+              backgroundColor: checked ? c.accent : 'transparent',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}>
+            {checked ? <Icon name="check" size={14} color={c.onAccent} strokeWidth={3} /> : null}
+          </View>
+        ) : null}
         <View style={{ flex: 1, gap: 2 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             {entry.source === 'photo' ? <Icon name="camera" size={14} color={c.text2} strokeWidth={2.2} /> : null}

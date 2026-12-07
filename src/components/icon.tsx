@@ -21,7 +21,8 @@ export type IconName =
   | 'ring'
   | 'list'
   | 'calendar'
-  | 'person';
+  | 'person'
+  | 'flame';
 
 export function Icon({
   name,
@@ -37,6 +38,9 @@ export function Icon({
   const p = { stroke: color, strokeWidth, fill: 'none', strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
+      {name === 'flame' ? (
+        <Path d="M12 3.5c.6 3 4.8 5 4.8 9.7a4.8 4.8 0 0 1-9.6 0c0-2.3 1.2-3.7 2.3-4.9.2 1.5.9 2.4 1.9 2.8.4-2.8-.6-5 .6-7.6z" {...p} />
+      ) : null}
       {name === 'chevron-left' ? <Path d="M14.5 6l-6 6 6 6" {...p} /> : null}
       {name === 'chevron-right' ? <Path d="M9.5 6l6 6-6 6" {...p} /> : null}
       {name === 'close' ? <Path d="M6 6l12 12M18 6L6 18" {...p} /> : null}

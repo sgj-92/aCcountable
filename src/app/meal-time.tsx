@@ -46,7 +46,9 @@ export default function MealTimeSheet() {
   const timeText = time ?? (first != null ? formatClock(first) : '');
   const minutes = minutesOf(timeText);
   const invalid = timeText.trim() !== '' && minutes == null;
-  const moveTo = target ?? fromMeal ?? data.entries[0]?.meal ?? 'snack';
+  const meals = [...new Set(data.entries.map((f) => f.meal))];
+  // Foods from several meals: none highlighted until you pick where they all go.
+  const moveTo = target ?? fromMeal ?? (meals.length === 1 ? meals[0] : meals.length ? null : 'snack');
   const kcal = data.entries.reduce((t, f) => t + f.kcal, 0);
 
   async function save() {
@@ -69,7 +71,7 @@ export default function MealTimeSheet() {
 
   return (
     <Screen padTop={false}>
-      <Stack.Screen options={{ title: timeMode ? 'Time eaten' : label }} />
+      <Stack.Screen options={{ title: timeMode ? 'Time eaten' : ids.length > 1 ? `${ids.length} foods` : label }} />
       <T variant="footnote">
         {data.entries.length
           ? `${data.entries.length} food${data.entries.length === 1 ? '' : 's'} · ${fmt(kcal)} kcal`
@@ -84,6 +86,11 @@ export default function MealTimeSheet() {
         <>
           <Overline>Move to</Overline>
           <MealPicker value={moveTo} onChange={setTarget} />
+          {meals.length > 1 && !target ? (
+            <T variant="footnote">
+              From {meals.map((m) => slots.find((s) => s.key === m)?.label ?? m).join(', ')}. Pick one to put them all there.
+            </T>
+          ) : null}
           {target && target !== fromMeal && data.planned.length ? (
             <T variant="footnote">Its planned foods move too.</T>
           ) : null}

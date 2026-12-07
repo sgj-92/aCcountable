@@ -5,10 +5,13 @@ import { Spacing } from '@/constants/theme';
 import { useMealSlots } from '@/hooks/use-profile';
 import { slotsForData, type MealKey } from '@/lib/meals';
 
-/** Pick which meal something belongs to: a row of chips that scrolls and bleeds off the right edge. */
-export function MealPicker({ value, onChange }: { value: MealKey; onChange: (m: MealKey) => void }) {
+/**
+ * Pick which meal something belongs to: a row of chips that scrolls and bleeds off the right edge.
+ * `value` null: nothing highlighted (foods from several meals).
+ */
+export function MealPicker({ value, onChange }: { value: MealKey | null; onChange: (m: MealKey) => void }) {
   // Include the current value even if that meal is no longer configured.
-  const slots = slotsForData(useMealSlots(), [value]);
+  const slots = slotsForData(useMealSlots(), value ? [value] : []);
   return (
     <ScrollView
       horizontal

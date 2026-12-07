@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import * as Haptics from 'expo-haptics';
 import { Alert, Platform, RefreshControl, Switch, View } from 'react-native';
 
@@ -8,8 +8,11 @@ import { DayTypePicker } from '@/components/day-type-picker';
 import { FastingBar } from '@/components/fasting-card';
 import { MacroBars, TargetLedger } from '@/components/hero';
 import { MessagesCard, PeopleYouSeeCard } from '@/components/coach-card';
-import { MealCard, MealTimeline } from '@/components/meal-card';
+import { FoodSelectionContext, MealCard, MealTimeline, type FoodSelection } from '@/components/meal-card';
+import { DayCount } from '@/components/day-count';
+import { SelectionBar } from '@/components/selection-bar';
 import { showMenu } from '@/components/menu';
+import { PressableScale } from '@/components/pressable-scale';
 import { QuickDock } from '@/components/quick-dock';
 import { Skeleton } from '@/components/skeleton';
 import { TabHeader } from '@/components/tab-header';
@@ -26,7 +29,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { computeWeek, loadWeek, type WeekData, type WeekView } from '@/lib/adaptive';
 import { planDay } from '@/lib/day-plan';
 import { listPlanItems, logPlanItem, type PlanItem } from '@/lib/plans';
-import { isProfileComplete, setDiaryDay, type Profile, type TrainingSession } from '@/lib/api';
+import { deleteFood, isProfileComplete, setDiaryDay, type Profile, type TrainingSession } from '@/lib/api';
 import { addDays, formatDay, formatLongDay, isValidISODate, startOfWeek, today } from '@/lib/dates';
 import { parseClock } from '@/lib/fasting';
 import { buildLedgerSnapshot, snapshotKey } from '@/lib/ledger';
@@ -44,15 +47,42 @@ const BOTTOM_PAD = 200;
 export default function TodayScreen() {
   const c = useTheme();
   const params = useLocalSearchParams<{ date?: string }>();
-  const [date, setDate] = useState(() =>
+  const [date, setDay] = useState(() =>
     params.date && isValidISODate(params.date) ? params.date : today(),
   );
+  // Foods picked to retime, move or delete together (cleared on changing day).
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const stopSelecting = () => {
+    setSelecting(false);
+    setSelected(new Set());
+  };
+  const setDate = (d: string) => {
+    setDay(d);
+    stopSelecting();
+  };
+  const selection: FoodSelection = {
+    active: selecting,
+    ids: selected,
+    toggle: (id) =>
+      setSelected((s) => {
+        const n = new Set(s);
+        if (n.has(id)) n.delete(id);
+        else n.add(id);
+        return n;
+      }),
+    start: (id) => {
+      setSelecting(true);
+      setSelected(new Set(id ? [id] : []));
+    },
+    stop: stopSelecting,
+  };
 
   // The Week screen links here with ?date=...; follow it when it changes.
   const [linkedDate, setLinkedDate] = useState(params.date);
   if (params.date !== linkedDate) {
     setLinkedDate(params.date);
-    if (params.date && isValidISODate(params.date)) setDate(params.date);
+    if (params.date && isValidISODate(params.date)) setDay(params.date);
   }
 
   const { data, error, reload, refreshing, refresh } = useAsync(async () => {
@@ -87,7 +117,35 @@ export default function TodayScreen() {
     />
   );
 
-  const dock = (
+  const deleteSelected = () =>
+    Alert.alert(`Delete ${selected.size} food${selected.size === 1 ? '' : 's'}?`, undefined, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await Promise.all([...selected].map((id) => deleteFood(id)));
+          } catch (e) {
+            Alert.alert('Couldn’t delete them all', e instanceof Error ? e.message : String(e));
+          }
+          stopSelecting();
+          reload();
+        },
+      },
+    ]);
+
+  const dock = selecting ? (
+    <SelectionBar
+      count={selected.size}
+      onCancel={stopSelecting}
+      onDelete={deleteSelected}
+      onTime={() => {
+        router.push({ pathname: '/meal-time', params: { date, ids: [...selected].join(',') } });
+        stopSelecting();
+      }}
+    />
+  ) : (
     <QuickDock
       hidden={dockScroll.hidden}
       onScan={() => router.push({ pathname: '/scan', params: { date, meal: defaultMeal } })}
@@ -143,7 +201,9 @@ export default function TodayScreen() {
             <Button title="Go to profile" onPress={() => router.navigate('/profile')} />
           </Card>
         ) : (
-          <TodayBody key={date} data={fresh} view={view} date={date} isToday={isToday} slots={slots} fastingWindow={fastingWindow} onChanged={reload} />
+          <FoodSelectionContext value={selection}>
+            <TodayBody key={date} data={fresh} view={view} date={date} isToday={isToday} slots={slots} fastingWindow={fastingWindow} onChanged={reload} />
+          </FoodSelectionContext>
         )}
       </Screen>
       {dock}
@@ -177,6 +237,8 @@ function TodayBody({
   const target = day.adjusted;
   const [diaryOverride, setDiaryOverride] = useState<boolean | null>(null);
   const [mealsLayout, setMealsLayout] = useMealsLayout();
+  const [breakdown, setBreakdown] = useState(false);
+  const selection = useContext(FoodSelectionContext);
   const diary = diaryOverride ?? view.diary.has(date);
   const closedUnder = !diary && date < today() && food.length > 0 && eaten.kcal < target;
 
@@ -288,80 +350,105 @@ function TodayBody({
     }
   }
 
+  const tiles = (
+    <Row gap={Spacing.md} style={{ alignItems: 'stretch' }}>
+      <TrainingTile profile={profile} sessions={sessions} date={date} isToday={isToday} view={view} />
+      <WeightTile view={view} date={date} isToday={isToday} />
+    </Row>
+  );
+  const diaryCard = (
+    <Card style={{ gap: 2, paddingVertical: 12 }}>
+      <Row style={{ justifyContent: 'space-between', minHeight: 36 }}>
+        <T style={{ fontWeight: '600' }}>Diary only</T>
+        <Switch
+          value={diary}
+          onValueChange={toggleDiary}
+          trackColor={{ true: c.switchOn, false: c.track }}
+          thumbColor="#FFFFFF"
+          accessibilityLabel="Diary only for this day"
+        />
+      </Row>
+      <T variant="footnote">
+        {diary
+          ? 'Log food for the record, with or without calories. This day is left out of your week balance and burn estimate.'
+          : 'Not tracking properly today? Turn this on and the day won’t skew your week or your burn estimate.'}
+      </T>
+    </Card>
+  );
+
   return (
     <>
-      {isToday ? <MessagesCard /> : null}
-      {isToday ? <PeopleYouSeeCard /> : null}
+      {isToday ? <MessagesCard show="unread" /> : null}
+      {/* The day's count, quietly; tap for how the target is made up. */}
+      <DayCount
+        kcal={{ value: eaten.kcal, target }}
+        protein={{ value: eaten.proteinG, target: day.proteinG }}
+        fat={{ value: eaten.fatG, target: day.fatG }}
+        carbs={{ value: eaten.carbsG, target: day.carbsG }}
+        expanded={breakdown}
+        onPress={() => setBreakdown((b) => !b)}
+      />
+      {diary ? (
+        <T variant="footnote" style={{ paddingHorizontal: 4, marginTop: -Spacing.sm }}>
+          Diary only · not counted
+        </T>
+      ) : null}
+      {breakdown ? (
+        <Card hero style={{ alignItems: 'center', gap: Spacing.md, paddingBottom: 14 }}>
+          <CRing
+            eaten={eaten.kcal}
+            target={target}
+            training={day.raw.training}
+            closedUnder={closedUnder}
+            note={diary ? 'Diary only · not counted' : undefined}
+          />
+          <TargetLedger
+            baseLabel={day.raw.dayType ?? 'base'}
+            dayType={!!day.raw.dayType}
+            base={day.raw.base}
+            training={day.raw.training}
+            trainingLabel={trainingLabel}
+            weekBalance={day.adjustment}
+            target={target}
+          />
+          <View style={{ alignSelf: 'stretch' }}>
+            <Divider />
+          </View>
+          <MacroBars
+            macros={[
+              { label: 'Protein', value: eaten.proteinG, target: day.proteinG, color: c.protein },
+              { label: 'Carbs', value: eaten.carbsG, target: day.carbsG, color: c.carbs },
+              { label: 'Fat', value: eaten.fatG, target: day.fatG, color: c.fat },
+            ]}
+          />
+          {fuelNote ? (
+            <T variant="footnote" style={{ alignSelf: 'stretch' }}>
+              {fuelNote}
+            </T>
+          ) : null}
+        </Card>
+      ) : null}
       <DayTypePicker date={date} dayTypes={data.dayTypes} selectedIds={data.assignments[date] ?? []} onChanged={onChanged} />
-      {/* Hero: today's target and how it's made up (the week lives on Plan) */}
-      <Card hero style={{ alignItems: 'center', gap: Spacing.md, paddingBottom: 14 }}>
-        <CRing
-          eaten={eaten.kcal}
-          target={target}
-          training={day.raw.training}
-          closedUnder={closedUnder}
-          note={diary ? 'Diary only · not counted' : undefined}
-        />
-        <TargetLedger
-          baseLabel={day.raw.dayType ?? 'base'}
-          dayType={!!day.raw.dayType}
-          base={day.raw.base}
-          training={day.raw.training}
-          trainingLabel={trainingLabel}
-          weekBalance={day.adjustment}
-          target={target}
-        />
-        <View style={{ alignSelf: 'stretch' }}>
-          <Divider />
-        </View>
-        <MacroBars
-          macros={[
-            { label: 'Protein', value: eaten.proteinG, target: day.proteinG, color: c.protein },
-            { label: 'Carbs', value: eaten.carbsG, target: day.carbsG, color: c.carbs },
-            { label: 'Fat', value: eaten.fatG, target: day.fatG, color: c.fat },
-          ]}
-        />
-        {fuelNote ? (
-          <T variant="footnote" style={{ alignSelf: 'stretch' }}>
-            {fuelNote}
-          </T>
-        ) : null}
-      </Card>
 
       {isToday && fastingWindow ? <FastingBar {...fastingWindow} /> : null}
 
-      <Row gap={Spacing.md} style={{ alignItems: 'stretch' }}>
-        <TrainingTile profile={profile} sessions={sessions} date={date} isToday={isToday} view={view} />
-        <WeightTile view={view} date={date} isToday={isToday} />
-      </Row>
-
-      <Card style={{ gap: 2, paddingVertical: 12 }}>
-        <Row style={{ justifyContent: 'space-between', minHeight: 36 }}>
-          <T style={{ fontWeight: '600' }}>Diary only</T>
-          <Switch
-            value={diary}
-            onValueChange={toggleDiary}
-            trackColor={{ true: c.switchOn, false: c.track }}
-            thumbColor="#FFFFFF"
-            accessibilityLabel="Diary only for this day"
-          />
-        </Row>
-        <T variant="footnote">
-          {diary
-            ? 'Log food for the record, with or without calories. This day is left out of your week balance and burn estimate.'
-            : 'Not tracking properly today? Turn this on and the day won’t skew your week or your burn estimate.'}
-        </T>
-      </Card>
-
       <Row style={{ justifyContent: 'space-between', alignItems: 'center', paddingTop: Spacing.md, paddingHorizontal: 4 }}>
-        <View>
+        <Row gap={Spacing.md} style={{ alignItems: 'center' }}>
           <T variant="title" style={{ fontSize: 20, lineHeight: 25 }}>
             Meals
           </T>
-          <T variant="footnote" style={{ fontVariant: ['tabular-nums'] }}>
-            {fmt(eaten.kcal)} kcal eaten
-          </T>
-        </View>
+          {food.length && selection ? (
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel={selection.active ? 'Stop selecting' : 'Select foods to set their time or move them together'}
+              hitSlop={8}
+              onPress={() => (selection.active ? selection.stop() : selection.start(''))}>
+              <T variant="footnote" color={c.accentText} style={{ fontWeight: '700' }}>
+                {selection.active ? 'Done' : 'Select'}
+              </T>
+            </PressableScale>
+          ) : null}
+        </Row>
         {profile.meal_mode === 'time' ? null : (
         <View style={{ width: 172 }}>
           <Segmented
@@ -415,6 +502,12 @@ function TodayBody({
         ));
         return mealsLayout === 'timeline' ? <MealTimeline>{cards}</MealTimeline> : cards;
       })()}
+
+      <View style={{ height: Spacing.sm }} />
+      {tiles}
+      {diaryCard}
+      {isToday ? <MessagesCard show="read" /> : null}
+      {isToday ? <PeopleYouSeeCard /> : null}
     </>
   );
 }
@@ -531,20 +624,12 @@ function WeightTile({ view, date, isToday }: { view: WeekView; date: string; isT
 function TodaySkeleton() {
   return (
     <>
-      <Card hero style={{ alignItems: 'center', gap: Spacing.md, paddingBottom: 14 }} >
-        <Skeleton width={208} height={208} radius={104} />
-        <Row gap={Spacing.md} style={{ alignSelf: 'stretch' }}>
-          {[0, 1, 2, 3].map((i) => (
-            <Skeleton key={i} height={34} style={{ flex: 1 }} width={undefined} />
-          ))}
-        </Row>
-        <Row gap={14} style={{ alignSelf: 'stretch' }}>
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} height={40} style={{ flex: 1 }} width={undefined} />
-          ))}
-        </Row>
-        <Skeleton height={62} radius={10} />
-      </Card>
+      <Row gap={Spacing.md} style={{ paddingHorizontal: 4, paddingVertical: 4 }}>
+        {[0, 1, 2, 3].map((i) => (
+          <Skeleton key={i} height={26} radius={6} style={{ flex: 1 }} width={undefined} />
+        ))}
+      </Row>
+      <Skeleton height={44} radius={22} />
       <Card hero style={{ gap: 14 }}>
         <Skeleton width={96} height={14} radius={7} />
         <Row gap={Spacing.md}>

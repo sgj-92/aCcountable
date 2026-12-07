@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Platform, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, View } from 'react-native';
 
 import { PressableScale } from '@/components/pressable-scale';
 import { Card, fmt, Row, T } from '@/components/ui';
@@ -14,6 +14,7 @@ import { activityName } from '@/lib/whoop';
  * "What's today?": pick the day type for a date, or build the day from several
  * ("HIIT + Padel"): tap one, tap more to add them, tap again to take one off. The day's
  * target, meals and training follow (see combineDayTypes). A rest day stands alone.
+ * Once the day has one, it folds down to a single line with an Edit button.
  */
 export function DayTypePicker({
   date,
@@ -31,6 +32,7 @@ export function DayTypePicker({
 }) {
   const c = useTheme();
   const [busy, setBusy] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
   const chosen = selectedIds.map((id) => dayTypes.find((d) => d.id === id)).filter((d): d is DayType => !!d);
   const selected = combineDayTypes(chosen, restKcalOf(dayTypes));
 
@@ -68,6 +70,8 @@ export function DayTypePicker({
     setBusy(dt?.id ?? 'none');
     try {
       await assignDayTypes(date, to, dayTypes);
+      // A training day can be combined with another, so stay open; a rest day (or clearing) is final.
+      setEditing(!!dt && dt.sessions.length > 0 && to.length > 0);
       if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
       onChanged();
     } catch (e) {
@@ -81,15 +85,53 @@ export function DayTypePicker({
     ? selected.sessions.map((s) => `${activityName(s.whoop_activity, s.activity)} ${s.duration_min}′`).join(' + ')
     : 'no training';
 
+  if (selected && !editing) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${selected.name}, ${fmt(selected.kcal)} kcal, ${training}. Change the day type`}
+        onPress={() => setEditing(true)}
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: Spacing.sm,
+          minHeight: 44,
+          paddingLeft: Spacing.lg,
+          paddingRight: 6,
+          borderRadius: 22,
+          backgroundColor: pressed ? c.raised : c.surface,
+        })}>
+        <T numberOfLines={1} style={{ flex: 1, fontVariant: ['tabular-nums'] }}>
+          <T style={{ fontWeight: '600' }}>{selected.name}</T>
+          <T variant="footnote"> · {fmt(selected.kcal)} kcal</T>
+        </T>
+        <View style={{ height: 32, paddingHorizontal: 14, borderRadius: 16, backgroundColor: c.raised, justifyContent: 'center' }}>
+          <T variant="footnote" color={c.accentText} style={{ fontWeight: '700' }}>
+            Edit
+          </T>
+        </View>
+      </Pressable>
+    );
+  }
+
   return (
     <Card hero style={{ gap: Spacing.sm, paddingVertical: 14 }}>
-      <Row style={{ justifyContent: 'space-between' }}>
-        <T variant="headline">{title}</T>
+      <Row style={{ justifyContent: 'space-between', gap: Spacing.md }}>
+        <T variant="headline" style={{ flex: 1 }}>
+          {title}
+        </T>
         <PressableScale accessibilityRole="button" onPress={() => router.push('/day-types')} hitSlop={8}>
           <T variant="footnote" color={c.accentText} style={{ fontWeight: '600' }}>
             Edit day types
           </T>
         </PressableScale>
+        {selected ? (
+          <PressableScale accessibilityRole="button" onPress={() => setEditing(false)} hitSlop={8}>
+            <T variant="footnote" color={c.accentText} style={{ fontWeight: '800' }}>
+              Done
+            </T>
+          </PressableScale>
+        ) : null}
       </Row>
       <ScrollView
         horizontal

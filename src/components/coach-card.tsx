@@ -230,7 +230,8 @@ export function PeopleYouSeeCard() {
 }
 
 /** Today: your conversations, newest first, with unread counts. Hidden until someone has written. */
-export function MessagesCard() {
+/** `show`: only conversations with something unread (top of Today), only the rest, or all. */
+export function MessagesCard({ show = 'all' }: { show?: 'unread' | 'read' | 'all' }) {
   const c = useTheme();
   const me = useAuth().session?.user.id ?? '';
   const [latest, setLatest] = useState<CoachMessage[]>([]);
@@ -244,13 +245,17 @@ export function MessagesCard() {
       Promise.all([myCoaches(), myClients()]).then(([a, b]) => setPeople([...a, ...b]));
     }, [me]),
   );
-  if (latest.length === 0) return null;
+  const shown = latest.filter((m) => {
+    const n = unread.get(otherIn(m, me))?.count ?? 0;
+    return show === 'all' || (show === 'unread' ? n > 0 : n === 0);
+  });
+  if (shown.length === 0) return null;
   return (
     <Card style={{ gap: 0, paddingVertical: 4 }}>
       <View style={{ paddingTop: Spacing.sm }}>
-        <Overline>Messages</Overline>
+        <Overline>{show === 'unread' ? 'New messages' : 'Messages'}</Overline>
       </View>
-      {latest.slice(0, 4).map((m, i) => {
+      {shown.slice(0, 4).map((m, i) => {
         const other = otherIn(m, me);
         const person = people.find((p) => p.id === other);
         const name = person ? who(person) : 'Someone';
