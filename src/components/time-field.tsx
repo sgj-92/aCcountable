@@ -13,11 +13,15 @@ export function TimeField({
   onChange,
   label = 'Time eaten',
   emptyLabel = 'Now',
+  onFocus,
+  onBlur,
 }: {
   value: string;
   onChange: (text: string) => void;
   label?: string;
   emptyLabel?: string;
+  onFocus?: () => void;
+  onBlur?: () => void;
 }) {
   const now = new Date();
   const nowText = formatClock(now.getHours() * 60 + now.getMinutes());
@@ -34,6 +38,9 @@ export function TimeField({
           keyboardType="number-pad"
           maxLength={5}
           invalid={invalid}
+          onFocus={onFocus}
+          onBlur={onBlur}
+          returnKeyType="done"
           error={invalid ? 'Use HH:MM, e.g. 13:30' : undefined}
         />
         <Chip label="Now" active={value.trim() === ''} onPress={() => onChange('')} />

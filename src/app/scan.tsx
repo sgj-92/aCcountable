@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
 import { MealPicker } from '@/components/meal-picker';
+import { minutesOf, TimeField } from '@/components/time-field';
 import { PressableScale } from '@/components/pressable-scale';
 import { ConfidenceDot, FOOTER_SPACE, Overline, SheetFooter } from '@/components/sheet';
 import { Button, Card, ErrorText, Field, fmt, Num, Row, Segmented, T } from '@/components/ui';
@@ -27,7 +28,8 @@ import { useTheme } from '@/hooks/use-theme';
 import { addFood, type Meal, type NewFoodEntry } from '@/lib/api';
 import { deletePlanItems } from '@/lib/plans';
 import { isValidISODate, today } from '@/lib/dates';
-import { SLOT_KEYS } from '@/lib/meals';
+import { formatClock, parseClock } from '@/lib/fasting';
+import { SLOT_KEYS, slotForMinutes } from '@/lib/meals';
 import { analyzeFood, prepareImage, type ScanResult, type ScanTurn } from '@/lib/scan';
 
 interface EditableItem {
@@ -119,13 +121,25 @@ export default function ScanScreen() {
   // The note box before estimating: like the reply box, the footer button would sit on top of it
   // above the keyboard, so it steps aside while you type (Done brings it back).
   const [noteFocused, setNoteFocused] = useState(false);
-  const typing = replyFocused || noteFocused;
   const [refining, setRefining] = useState(false);
   const [items, setItems] = useState<EditableItem[]>([]);
   const [editing, setEditing] = useState<number | null>(null);
-  const [meal, setMeal] = useState<Meal>(
-    (SLOT_KEYS as readonly string[]).includes(params.meal ?? '') ? (params.meal as Meal) : 'snack',
-  );
+  // When it was eaten (empty = now) and, unless you pick one, the meal follows that time.
+  const [timeText, setTimeText] = useState(eatenAt != null ? formatClock(eatenAt) : '');
+  const [timeFocused, setTimeFocused] = useState(false);
+  const typing = replyFocused || noteFocused || timeFocused;
+  const [pickedMeal, setPickedMeal] = useState<Meal | null>(null);
+  const [showMeals, setShowMeals] = useState(false);
+  const typedMinutes = minutesOf(timeText);
+  const timeInvalid = timeText.trim() !== '' && typedMinutes == null;
+  const windowStart = parseClock(profile?.eating_window_start);
+  const windowEnd = parseClock(profile?.eating_window_end);
+  const fastingWindow = windowStart != null && windowEnd != null ? { startMin: windowStart, endMin: windowEnd } : null;
+  const startMeal: Meal = (SLOT_KEYS as readonly string[]).includes(params.meal ?? '') ? (params.meal as Meal) : 'snack';
+  const byTime = typedMinutes != null && typedMinutes !== eatenAt;
+  const meal: Meal =
+    pickedMeal ??
+    (byTime ? (slotForMinutes(slots, typedMinutes!, fastingWindow) as Meal) : startMeal);
   const [portion, setPortion] = useState(1);
   const [combine, setCombine] = useState<'items' | 'one'>('items');
   const [saving, setSaving] = useState(false);
@@ -259,7 +273,7 @@ export default function ScanScreen() {
             {
               date,
               meal,
-              eaten_at: eatenAt,
+              eaten_at: typedMinutes,
               name: result.meal_name || 'Meal',
               serving: `${included.length} items${portionNote}`,
               kcal: Math.round(totals.kcal),
@@ -275,7 +289,7 @@ export default function ScanScreen() {
         : included.map((i) => ({
             date,
             meal,
-            eaten_at: eatenAt,
+            eaten_at: typedMinutes,
             name: i.name.trim(),
             serving: `${i.portion}${portionNote}`.trim() || null,
             kcal: Math.round(n(i.kcal) * portion),
@@ -311,11 +325,11 @@ export default function ScanScreen() {
     />
   ) : (
     <Button
-      title={`Add ${fmt(totals.kcal)} kcal to ${mealLabel}`}
+      title={`Add ${fmt(totals.kcal)} kcal ${timeMode ? (typedMinutes != null ? `at ${formatClock(typedMinutes)}` : 'now') : `to ${mealLabel}`}`}
       size="L"
       onPress={save}
       loading={saving}
-      disabled={included.length === 0}
+      disabled={included.length === 0 || timeInvalid}
     />
   );
 
@@ -529,8 +543,27 @@ export default function ScanScreen() {
               })}
             </Row>
 
-            <Overline>Meal</Overline>
-            {timeMode ? null : <MealPicker value={meal} onChange={setMeal} />}
+            <Overline>When</Overline>
+            <TimeField
+              value={timeText}
+              onChange={setTimeText}
+              onFocus={() => setTimeFocused(true)}
+              onBlur={() => setTimeFocused(false)}
+            />
+            {timeMode ? null : showMeals ? (
+              <MealPicker value={meal} onChange={setPickedMeal} />
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Goes in ${mealLabel}. Change the meal`}
+                onPress={() => setShowMeals(true)}
+                hitSlop={6}>
+                <T variant="footnote">
+                  Goes in {mealLabel}
+                  {!pickedMeal && byTime ? ' (by time)' : ''} · <T variant="footnote" color={c.accentText} style={{ fontWeight: '600' }}>Change</T>
+                </T>
+              </Pressable>
+            )}
             {replaceIds.length ? (
               <T variant="footnote">
                 {meal === params.meal
