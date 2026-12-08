@@ -116,6 +116,10 @@ export default function ScanScreen() {
   const [reply, setReply] = useState('');
   // While typing a correction, the Add bar is hidden so it can't sit over the text box.
   const [replyFocused, setReplyFocused] = useState(false);
+  // The note box before estimating: like the reply box, the footer button would sit on top of it
+  // above the keyboard, so it steps aside while you type (Done brings it back).
+  const [noteFocused, setNoteFocused] = useState(false);
+  const typing = replyFocused || noteFocused;
   const [refining, setRefining] = useState(false);
   const [items, setItems] = useState<EditableItem[]>([]);
   const [editing, setEditing] = useState<number | null>(null);
@@ -323,7 +327,7 @@ export default function ScanScreen() {
         contentContainerStyle={{
           padding: Spacing.lg,
           paddingTop: Spacing.sm,
-          paddingBottom: footer && !replyFocused ? FOOTER_SPACE + Spacing.lg : insets.bottom + Spacing.xl,
+          paddingBottom: footer && !typing ? FOOTER_SPACE + Spacing.lg : insets.bottom + Spacing.xl,
           gap: Spacing.md,
         }}
         keyboardShouldPersistTaps="handled"
@@ -371,6 +375,10 @@ export default function ScanScreen() {
             value={note}
             onChangeText={setNote}
             multiline
+            onFocus={() => setNoteFocused(true)}
+            onBlur={() => setNoteFocused(false)}
+            returnKeyType="done"
+            submitBehavior="blurAndSubmit"
           />
         ) : null}
 
@@ -541,7 +549,7 @@ export default function ScanScreen() {
           </>
         ) : null}
       </ScrollView>
-      {footer && !replyFocused ? <SheetFooter>{footer}</SheetFooter> : null}
+      {footer && !typing ? <SheetFooter>{footer}</SheetFooter> : null}
     </View>
   );
 }
