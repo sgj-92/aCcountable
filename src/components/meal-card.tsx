@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { createContext, useContext, type ReactNode } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
+import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import Svg, { Line } from 'react-native-svg';
 
 import { Icon } from '@/components/icon';
@@ -29,6 +30,52 @@ export interface FoodSelection {
   /** Starts selecting, with this one picked (or none). */
   start: (p?: Picked) => void;
   stop: () => void;
+}
+
+/** Swipe left to show a red button (Delete, or Remove for a planned food); tap it to do it. */
+function SwipeToDelete({
+  enabled,
+  label,
+  name,
+  onDelete,
+  children,
+}: {
+  enabled: boolean;
+  label: string;
+  name: string;
+  onDelete: () => void;
+  children: ReactNode;
+}) {
+  const c = useTheme();
+  return (
+    <ReanimatedSwipeable
+      enabled={enabled}
+      friction={2}
+      rightThreshold={40}
+      overshootRight={false}
+      renderRightActions={(progress, _t, methods) => (
+        <SwipeAction progress={progress}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${label} ${name}`}
+            onPress={() => {
+              methods.close();
+              onDelete();
+            }}
+            style={{ flex: 1, backgroundColor: c.alert, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ color: c.onAlert, fontSize: 15, fontWeight: '700' }}>{label}</Text>
+          </Pressable>
+        </SwipeAction>
+      )}>
+      {children}
+    </ReanimatedSwipeable>
+  );
+}
+
+/** The red button, invisible until you start swiping (so no red shows at a card's rounded corners). */
+function SwipeAction({ progress, children }: { progress: SharedValue<number>; children: ReactNode }) {
+  const style = useAnimatedStyle(() => ({ opacity: progress.get() > 0.01 ? 1 : 0 }));
+  return <Animated.View style={[{ width: 88 }, style]}>{children}</Animated.View>;
 }
 
 /** The round tick shown on each food while selecting. */
@@ -419,23 +466,7 @@ function FoodRow({
   const meta = `${entry.serving ? `${entry.serving} · ` : ''}P ${fmt(entry.protein_g)} · C ${fmt(entry.carbs_g)} · F ${fmt(entry.fat_g)}`;
 
   const row = (
-    <ReanimatedSwipeable
-      enabled={!readOnly && !selecting}
-      friction={2}
-      rightThreshold={40}
-      overshootRight={false}
-      renderRightActions={(_p, _t, methods) => (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Delete ${entry.name}`}
-          onPress={() => {
-            methods.close();
-            remove();
-          }}
-          style={{ width: 88, backgroundColor: c.alert, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ color: c.onAlert, fontSize: 15, fontWeight: '700' }}>Delete</Text>
-        </Pressable>
-      )}>
+    <SwipeToDelete enabled={!readOnly && !selecting} label="Delete" name={entry.name} onDelete={remove}>
       <Pressable
         accessibilityRole={selecting ? 'checkbox' : 'button'}
         accessibilityState={selecting ? { checked } : undefined}
@@ -486,7 +517,7 @@ function FoodRow({
         </View>
         <Num size="xs">{fmt(entry.kcal)}</Num>
       </Pressable>
-    </ReanimatedSwipeable>
+    </SwipeToDelete>
   );
   return boxed ? (
     <View style={{ borderRadius: 16, overflow: 'hidden', boxShadow: c.e1 === 'none' ? undefined : c.e1 }}>{row}</View>
@@ -537,7 +568,7 @@ function PlannedRow({
       ],
       item.name,
     );
-  return (
+  const row = (
     <Pressable
       accessibilityRole={selecting ? 'checkbox' : 'button'}
       accessibilityState={selecting ? { checked } : undefined}
@@ -562,10 +593,10 @@ function PlannedRow({
               borderWidth: 1.5,
               borderStyle: 'dashed' as const,
               borderColor: checked ? c.accentLine : c.line,
-              backgroundColor: checked ? c.raised : c.surface,
             }
           : { borderTopWidth: 1, borderTopColor: c.line }),
-        opacity: pressed ? 0.6 : 1,
+        // Solid, so the swipe's red button stays hidden behind it until you swipe.
+        backgroundColor: pressed || checked ? c.raised : c.surface,
       })}>
       {selecting ? <SelectTick checked={checked} /> : null}
       <View style={{ flex: 1, gap: 2 }}>
@@ -600,4 +631,11 @@ function PlannedRow({
       ) : null}
     </Pressable>
   );
+  // Swipe left to take it off the plan (ate something else).
+  const swipe = (
+    <SwipeToDelete enabled={!readOnly && !selecting} label="Remove" name={item.name} onDelete={remove}>
+      {row}
+    </SwipeToDelete>
+  );
+  return boxed ? <View style={{ borderRadius: 16, overflow: 'hidden' }}>{swipe}</View> : swipe;
 }
