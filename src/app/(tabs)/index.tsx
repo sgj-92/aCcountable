@@ -8,7 +8,7 @@ import { DayTypePicker } from '@/components/day-type-picker';
 import { FastingBar } from '@/components/fasting-card';
 import { MacroBars, TargetLedger } from '@/components/hero';
 import { MessagesCard, PeopleYouSeeCard } from '@/components/coach-card';
-import { FoodSelectionContext, MealCard, MealTimeline, type FoodSelection } from '@/components/meal-card';
+import { FoodSelectionContext, MealCard, MealTimeline, pickedId, type FoodSelection, type Picked } from '@/components/meal-card';
 import { DayCount } from '@/components/day-count';
 import { SelectionBar } from '@/components/selection-bar';
 import { showMenu } from '@/components/menu';
@@ -29,7 +29,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { computeWeek, loadWeek, type WeekData, type WeekView } from '@/lib/adaptive';
 import { planDay } from '@/lib/day-plan';
 import { listPlanItems, logPlanItem, type PlanItem } from '@/lib/plans';
-import { deleteFood, isProfileComplete, setDiaryDay, type Profile, type TrainingSession } from '@/lib/api';
+import { isProfileComplete, setDiaryDay, type Profile, type TrainingSession } from '@/lib/api';
 import { addDays, formatDay, formatLongDay, isValidISODate, startOfWeek, today } from '@/lib/dates';
 import { parseClock } from '@/lib/fasting';
 import { buildLedgerSnapshot, snapshotKey } from '@/lib/ledger';
@@ -50,12 +50,12 @@ export default function TodayScreen() {
   const [date, setDay] = useState(() =>
     params.date && isValidISODate(params.date) ? params.date : today(),
   );
-  // Foods picked to retime, move or delete together (cleared on changing day).
+  // Foods (logged or planned) picked to log, retime, move or delete together (cleared on changing day).
   const [selecting, setSelecting] = useState(false);
-  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [picked, setPicked] = useState<ReadonlyMap<string, Picked>>(new Map());
   const stopSelecting = () => {
     setSelecting(false);
-    setSelected(new Set());
+    setPicked(new Map());
   };
   const setDate = (d: string) => {
     setDay(d);
@@ -63,17 +63,19 @@ export default function TodayScreen() {
   };
   const selection: FoodSelection = {
     active: selecting,
-    ids: selected,
-    toggle: (id) =>
-      setSelected((s) => {
-        const n = new Set(s);
+    picked,
+    toggle: (p) =>
+      setPicked((m) => {
+        const n = new Map(m);
+        const id = pickedId(p);
         if (n.has(id)) n.delete(id);
-        else n.add(id);
+        else n.set(id, p);
         return n;
       }),
-    start: (id) => {
+    start: (p) => {
+      if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
       setSelecting(true);
-      setSelected(new Set(id ? [id] : []));
+      setPicked(new Map(p ? [[pickedId(p), p]] : []));
     },
     stop: stopSelecting,
   };
@@ -117,34 +119,8 @@ export default function TodayScreen() {
     />
   );
 
-  const deleteSelected = () =>
-    Alert.alert(`Delete ${selected.size} food${selected.size === 1 ? '' : 's'}?`, undefined, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await Promise.all([...selected].map((id) => deleteFood(id)));
-          } catch (e) {
-            Alert.alert('Couldn’t delete them all', e instanceof Error ? e.message : String(e));
-          }
-          stopSelecting();
-          reload();
-        },
-      },
-    ]);
-
   const dock = selecting ? (
-    <SelectionBar
-      count={selected.size}
-      onCancel={stopSelecting}
-      onDelete={deleteSelected}
-      onTime={() => {
-        router.push({ pathname: '/meal-time', params: { date, ids: [...selected].join(',') } });
-        stopSelecting();
-      }}
-    />
+    <SelectionBar selection={selection} date={date} slots={slots} timeMode={profile?.meal_mode === 'time'} onChanged={reload} />
   ) : (
     <QuickDock
       hidden={dockScroll.hidden}
@@ -437,12 +413,12 @@ function TodayBody({
           <T variant="title" style={{ fontSize: 20, lineHeight: 25 }}>
             Meals
           </T>
-          {food.length && selection ? (
+          {(food.length || data.plan.length) && selection ? (
             <PressableScale
               accessibilityRole="button"
-              accessibilityLabel={selection.active ? 'Stop selecting' : 'Select foods to set their time or move them together'}
+              accessibilityLabel={selection.active ? 'Stop selecting' : 'Select foods to log, time, move or delete together'}
               hitSlop={8}
-              onPress={() => (selection.active ? selection.stop() : selection.start(''))}>
+              onPress={() => (selection.active ? selection.stop() : selection.start())}>
               <T variant="footnote" color={c.accentText} style={{ fontWeight: '700' }}>
                 {selection.active ? 'Done' : 'Select'}
               </T>

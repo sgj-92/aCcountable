@@ -17,14 +17,38 @@ import type { MealTime } from '@/lib/meal-times';
 import { eatenMinutes, type MealSlot } from '@/lib/meals';
 import { amountLabel, deletePlanItems, type PlanItem } from '@/lib/plans';
 
-/** Picking several foods on Today (to set their time or move them together). */
+/** Something picked on Today: a food you logged, or a planned food (with the plan's amount). */
+export type Picked = { kind: 'food'; entry: FoodEntry } | { kind: 'plan'; item: PlanItem; grams: number };
+export const pickedId = (p: Picked) => (p.kind === 'food' ? p.entry.id : p.item.id);
+
+/** Picking several foods on Today, to log, retime, move or delete them together. */
 export interface FoodSelection {
   active: boolean;
-  ids: ReadonlySet<string>;
-  toggle: (id: string) => void;
-  /** Starts selecting, with this food picked. */
-  start: (id: string) => void;
+  picked: ReadonlyMap<string, Picked>;
+  toggle: (p: Picked) => void;
+  /** Starts selecting, with this one picked (or none). */
+  start: (p?: Picked) => void;
   stop: () => void;
+}
+
+/** The round tick shown on each food while selecting. */
+function SelectTick({ checked }: { checked: boolean }) {
+  const c = useTheme();
+  return (
+    <View
+      style={{
+        width: 24,
+        height: 24,
+        borderRadius: 12,
+        borderWidth: 2,
+        borderColor: checked ? c.accent : c.text3,
+        backgroundColor: checked ? c.accent : 'transparent',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}>
+      {checked ? <Icon name="check" size={14} color={c.onAccent} strokeWidth={3} /> : null}
+    </View>
+  );
 }
 export const FoodSelectionContext = createContext<FoodSelection | null>(null);
 
@@ -352,7 +376,8 @@ function FoodRow({
   const c = useTheme();
   const selection = useContext(FoodSelectionContext);
   const selecting = !readOnly && !!selection?.active;
-  const checked = !!selection?.ids.has(entry.id);
+  const checked = !!selection?.picked.has(entry.id);
+  const pick = { kind: 'food' as const, entry };
 
   const run = async (what: string, fn: () => Promise<unknown>) => {
     try {
@@ -384,7 +409,6 @@ function FoodRow({
     showMenu(
       [
         { label: 'Edit', onPress: () => router.push({ pathname: '/food', params: { id: entry.id } }) },
-        ...(selection ? [{ label: 'Select several…', onPress: () => selection.start(entry.id) }] : []),
         { label: 'Move to meal', onPress: moveMenu },
         { label: 'Log again today', onPress: logAgain },
         { label: 'Delete', onPress: confirmDelete, destructive: true },
@@ -417,17 +441,27 @@ function FoodRow({
         accessibilityState={selecting ? { checked } : undefined}
         accessibilityLabel={`${entry.name}, ${fmt(entry.kcal)} kcal. ${meta}`}
         accessibilityHint={
-          selecting ? undefined : readOnly ? (onComment ? 'Message about this food' : undefined) : 'Opens the entry. Long-press for more.'
+          selecting
+            ? undefined
+            : readOnly
+              ? onComment
+                ? 'Message about this food'
+                : undefined
+              : selection
+                ? 'Opens the entry. Long-press to select several.'
+                : 'Opens the entry. Long-press for more.'
         }
         disabled={readOnly && !onComment}
         onPress={
           selecting
-            ? () => selection!.toggle(entry.id)
+            ? () => selection!.toggle(pick)
             : readOnly
               ? onComment
               : () => router.push({ pathname: '/food', params: { id: entry.id } })
         }
-        onLongPress={readOnly ? undefined : selecting ? () => selection!.toggle(entry.id) : longPress}
+        onLongPress={
+          readOnly ? undefined : selecting ? () => selection!.toggle(pick) : selection ? () => selection.start(pick) : longPress
+        }
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',
@@ -438,21 +472,7 @@ function FoodRow({
           ...(boxed ? { paddingLeft: Spacing.lg, paddingRight: Spacing.lg, minHeight: 60 } : { borderTopWidth: 1, borderTopColor: c.line }),
           backgroundColor: pressed || checked ? c.raised : c.surface,
         })}>
-        {selecting ? (
-          <View
-            style={{
-              width: 24,
-              height: 24,
-              borderRadius: 12,
-              borderWidth: 2,
-              borderColor: checked ? c.accent : c.text3,
-              backgroundColor: checked ? c.accent : 'transparent',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}>
-            {checked ? <Icon name="check" size={14} color={c.onAccent} strokeWidth={3} /> : null}
-          </View>
-        ) : null}
+        {selecting ? <SelectTick checked={checked} /> : null}
         <View style={{ flex: 1, gap: 2 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             {entry.source === 'photo' ? <Icon name="camera" size={14} color={c.text2} strokeWidth={2.2} /> : null}
@@ -493,6 +513,10 @@ function PlannedRow({
   readOnly?: boolean;
 }) {
   const c = useTheme();
+  const selection = useContext(FoodSelectionContext);
+  const selecting = !readOnly && !!selection?.active;
+  const checked = !!selection?.picked.has(item.id);
+  const pick = { kind: 'plan' as const, item, grams };
   const kcal = Math.round((item.kcal_100g * grams) / 100);
   const changeAmount = () => router.push({ pathname: '/plan-item', params: { id: item.id, planned: String(grams) } });
   // Ate something else instead: take it off today's plan so the rest isn't shrunk to make room for it.
@@ -515,12 +539,13 @@ function PlannedRow({
     );
   return (
     <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Planned: ${item.name}, ${amountLabel(item, grams)}, ${kcal} kcal. Change amount`}
-      accessibilityHint="Long-press for more, such as removing it from the plan."
+      accessibilityRole={selecting ? 'checkbox' : 'button'}
+      accessibilityState={selecting ? { checked } : undefined}
+      accessibilityLabel={`Planned: ${item.name}, ${amountLabel(item, grams)}, ${kcal} kcal${selecting ? '' : '. Change amount'}`}
+      accessibilityHint={selecting ? undefined : selection ? 'Long-press to select several.' : 'Long-press for more, such as removing it from the plan.'}
       disabled={readOnly}
-      onPress={changeAmount}
-      onLongPress={longPress}
+      onPress={selecting ? () => selection!.toggle(pick) : changeAmount}
+      onLongPress={selecting ? () => selection!.toggle(pick) : selection ? () => selection.start(pick) : longPress}
       style={({ pressed }) => ({
         flexDirection: 'row',
         alignItems: 'center',
@@ -536,12 +561,13 @@ function PlannedRow({
               borderRadius: 16,
               borderWidth: 1.5,
               borderStyle: 'dashed' as const,
-              borderColor: c.line,
-              backgroundColor: c.surface,
+              borderColor: checked ? c.accentLine : c.line,
+              backgroundColor: checked ? c.raised : c.surface,
             }
           : { borderTopWidth: 1, borderTopColor: c.line }),
         opacity: pressed ? 0.6 : 1,
       })}>
+      {selecting ? <SelectTick checked={checked} /> : null}
       <View style={{ flex: 1, gap: 2 }}>
         <T numberOfLines={1} color={c.text2}>
           {item.name}
@@ -553,7 +579,7 @@ function PlannedRow({
       <Num size="xs" color={c.text2}>
         {fmt(kcal)}
       </Num>
-      {onLog ? (
+      {onLog && !selecting ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Log ${item.name}, ${amountLabel(item, grams)}`}

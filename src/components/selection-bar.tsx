@@ -1,32 +1,130 @@
-import { Platform, Text, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
+import { router } from 'expo-router';
+import { useState } from 'react';
+import { ActivityIndicator, Alert, Platform, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
+import type { FoodSelection } from '@/components/meal-card';
+import { showMenu } from '@/components/menu';
 import { PressableScale } from '@/components/pressable-scale';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { addFood, deleteFood, updateFoods, type Meal } from '@/lib/api';
+import { today } from '@/lib/dates';
+import type { MealSlot } from '@/lib/meals';
+import { deletePlanItems, logPlanItem, updatePlanItem } from '@/lib/plans';
 
 const ABOVE_TAB_BAR = Platform.OS === 'web' ? 16 : 62 + 12;
 
-/** Replaces the quick-log bar while foods are selected on Today: set their time / move them, or delete. */
+/**
+ * Replaces the quick-log bar while foods are selected on Today. The main button logs the
+ * selected planned foods, or sets the time of the logged ones; ••• has the rest (move to a meal,
+ * log again today, delete).
+ */
 export function SelectionBar({
-  count,
-  onCancel,
-  onTime,
-  onDelete,
+  selection,
+  date,
+  slots,
+  timeMode,
+  onChanged,
 }: {
-  count: number;
-  onCancel: () => void;
-  onTime: () => void;
-  onDelete: () => void;
+  selection: FoodSelection;
+  date: string;
+  slots: MealSlot[];
+  /** Meals by time only: no meals to move to. */
+  timeMode: boolean;
+  onChanged: () => void;
 }) {
   const c = useTheme();
   const insets = useSafeAreaInsets();
-  const none = count === 0;
+  const [busy, setBusy] = useState(false);
+  const all = [...selection.picked.values()];
+  const foods = all.flatMap((p) => (p.kind === 'food' ? [p.entry] : []));
+  const planned = all.flatMap((p) => (p.kind === 'plan' ? [p] : []));
+  const none = all.length === 0;
+  const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+  async function run(what: string, fn: () => Promise<unknown>) {
+    setBusy(true);
+    try {
+      await fn();
+      if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    } catch (e) {
+      Alert.alert(`Couldn’t ${what}`, e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+    selection.stop();
+    onChanged();
+  }
+
+  const logPlanned = () =>
+    run('log them', async () => {
+      for (const p of planned) await logPlanItem(p.item, p.grams);
+    });
+  const setTime = () => {
+    router.push({ pathname: '/meal-time', params: { date, ids: foods.map((f) => f.id).join(',') } });
+    selection.stop();
+  };
+  const moveTo = (meal: Meal) =>
+    run('move them', async () => {
+      if (foods.length) await updateFoods(foods.map((f) => f.id), { meal });
+      await Promise.all(planned.map((p) => updatePlanItem(p.item.id, { meal })));
+    });
+  const logAgain = () =>
+    run('log them again', () =>
+      addFood(foods.map(({ id: _id, created_at: _created, eaten_at: _at, ...rest }) => ({ ...rest, date: today(), eaten_at: null }))),
+    );
+  const remove = () =>
+    Alert.alert(
+      foods.length && planned.length
+        ? `Delete ${plural(foods.length, 'food')} and take ${plural(planned.length, 'planned food')} off the plan?`
+        : foods.length
+          ? `Delete ${plural(foods.length, 'food')}?`
+          : `Take ${plural(planned.length, 'planned food')} off the plan?`,
+      undefined,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () =>
+            run('delete them', async () => {
+              await Promise.all(foods.map((f) => deleteFood(f.id)));
+              if (planned.length) await deletePlanItems(planned.map((p) => p.item.id));
+            }),
+        },
+      ],
+    );
+
+  const more = () =>
+    showMenu(
+      [
+        ...(planned.length && foods.length ? [{ label: `Log ${plural(planned.length, 'planned food')}`, onPress: logPlanned }] : []),
+        ...(foods.length ? [{ label: 'Set the time', onPress: setTime }] : []),
+        ...(timeMode
+          ? []
+          : [
+              {
+                label: 'Move to meal…',
+                onPress: () => showMenu(slots.map((s) => ({ label: s.label, onPress: () => moveTo(s.key as Meal) })), 'Move to'),
+              },
+            ]),
+        ...(foods.length ? [{ label: date === today() ? 'Log again (copy)' : 'Log again today', onPress: logAgain }] : []),
+        { label: planned.length && !foods.length ? 'Remove from plan' : 'Delete', onPress: remove, destructive: true },
+      ],
+      `${all.length} selected`,
+    );
+
+  // The main action: log planned foods if that's all that's picked; otherwise set the time.
+  const primary = planned.length && !foods.length
+    ? { label: `Log ${planned.length}`, icon: 'check' as const, onPress: logPlanned }
+    : { label: 'Time', icon: 'clock' as const, onPress: setTime };
+
   return (
     <View
       accessibilityRole="toolbar"
-      accessibilityLabel={`${count} selected`}
+      accessibilityLabel={`${all.length} selected`}
       style={{
         position: 'absolute',
         left: Spacing.lg,
@@ -47,26 +145,30 @@ export function SelectionBar({
       <PressableScale
         accessibilityRole="button"
         accessibilityLabel="Cancel selecting"
-        onPress={onCancel}
+        onPress={selection.stop}
         style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: c.raised, alignItems: 'center', justifyContent: 'center' }}>
         <Icon name="close" size={20} color={c.text} strokeWidth={2.4} />
       </PressableScale>
       <Text style={{ flex: 1, textAlign: 'center', color: c.text, fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] }}>
-        {none ? 'Tap foods' : `${count} selected`}
+        {none ? 'Tap foods' : `${all.length} selected`}
       </Text>
       <PressableScale
         accessibilityRole="button"
-        accessibilityLabel={`Delete ${count} selected`}
-        onPress={onDelete}
-        disabled={none}
-        style={{ height: 52, paddingHorizontal: 16, borderRadius: 26, backgroundColor: c.raised, justifyContent: 'center', opacity: none ? 0.4 : 1 }}>
-        <Text style={{ color: c.alert, fontSize: 15, fontWeight: '700' }}>Delete</Text>
+        accessibilityLabel="More actions"
+        onPress={more}
+        disabled={none || busy}
+        style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: c.raised, alignItems: 'center', justifyContent: 'center', opacity: none ? 0.4 : 1 }}>
+        <View style={{ flexDirection: 'row', gap: 4 }}>
+          {[0, 1, 2].map((i) => (
+            <View key={i} style={{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: c.text }} />
+          ))}
+        </View>
       </PressableScale>
       <PressableScale
         accessibilityRole="button"
-        accessibilityLabel={`Set the time or move ${count} selected`}
-        onPress={onTime}
-        disabled={none}
+        accessibilityLabel={primary.label === 'Time' ? `Set the time of ${plural(foods.length, 'food')}` : `Log ${plural(planned.length, 'planned food')}`}
+        onPress={primary.onPress}
+        disabled={none || busy}
         style={({ pressed }) => ({
           height: 52,
           paddingHorizontal: 18,
@@ -77,8 +179,14 @@ export function SelectionBar({
           gap: 6,
           opacity: none ? 0.4 : 1,
         })}>
-        <Icon name="clock" size={18} color={c.onAccent} strokeWidth={2.2} />
-        <Text style={{ color: c.onAccent, fontSize: 15, fontWeight: '700' }}>Time</Text>
+        {busy ? (
+          <ActivityIndicator color={c.onAccent} />
+        ) : (
+          <>
+            <Icon name={primary.icon} size={18} color={c.onAccent} strokeWidth={2.4} />
+            <Text style={{ color: c.onAccent, fontSize: 15, fontWeight: '700' }}>{primary.label}</Text>
+          </>
+        )}
       </PressableScale>
     </View>
   );
