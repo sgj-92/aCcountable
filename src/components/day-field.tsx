@@ -20,10 +20,16 @@ export function DayField({
   value,
   onChange,
   label = 'Day eaten',
+  chips = true,
+  max,
 }: {
   value: string;
   onChange: (date: string) => void;
   label?: string;
+  /** The Yesterday / Today chips under it. */
+  chips?: boolean;
+  /** The latest day it can go to. */
+  max?: string;
 }) {
   const c = useTheme();
   const t = today();
@@ -32,13 +38,14 @@ export function DayField({
       accessibilityRole="button"
       accessibilityLabel={dir < 0 ? 'Day before' : 'Day after'}
       onPress={() => onChange(addDays(value, dir))}
+      disabled={dir > 0 && !!max && value >= max}
       hitSlop={4}
       style={({ pressed }) => ({
         width: 44,
         height: 52,
         alignItems: 'center',
         justifyContent: 'center',
-        opacity: pressed ? 0.5 : 1,
+        opacity: pressed || (dir > 0 && !!max && value >= max) ? 0.35 : 1,
       })}>
       <Icon name={dir < 0 ? 'chevron-left' : 'chevron-right'} size={20} color={c.accentText} strokeWidth={2.4} />
     </Pressable>
@@ -72,10 +79,12 @@ export function DayField({
         </Text>
         {step(1)}
       </View>
-      <Row gap={Spacing.sm}>
-        <Chip label="Yesterday" active={value === addDays(t, -1)} onPress={() => onChange(addDays(t, -1))} />
-        <Chip label="Today" active={value === t} onPress={() => onChange(t)} />
-      </Row>
+      {chips ? (
+        <Row gap={Spacing.sm}>
+          <Chip label="Yesterday" active={value === addDays(t, -1)} onPress={() => onChange(addDays(t, -1))} />
+          <Chip label="Today" active={value === t} onPress={() => onChange(t)} />
+        </Row>
+      ) : null}
     </View>
   );
 }

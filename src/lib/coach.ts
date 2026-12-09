@@ -46,6 +46,8 @@ export interface Person {
   since: string;
   /** A coach / PT, or a supporter (friend, support group). */
   kind?: Kind;
+  /** The diary is shared from this date ('YYYY-MM-DD'); null or missing: all of it. */
+  visibleFrom?: string | null;
 }
 
 /** Someone you're connected with, from both directions. */
@@ -59,6 +61,8 @@ export interface Connection {
   /** You can see theirs. */
   youSeeTheirs: boolean;
   since: string;
+  /** They see your diary from this date (null: all of it). */
+  sharesFrom: string | null;
 }
 
 /** Everyone you're connected with, one row per person. */
@@ -75,6 +79,7 @@ export function connections(a: CoachAccess): Connection[] {
       seesYours: prev?.seesYours ?? false,
       youSeeTheirs: prev?.youSeeTheirs ?? false,
       since: prev && prev.since < p.since ? prev.since : p.since,
+      sharesFrom: side === 'seesYours' ? (p.visibleFrom ?? null) : (prev?.sharesFrom ?? null),
       [side]: true,
     } as Connection);
   };
@@ -87,18 +92,23 @@ export interface CoachAccess {
   /** Coaches who can see your diary. */
   coaches: Person[];
   /** Invites not used yet. */
-  invites: { code: string; expiresAt: string }[];
+  invites: { code: string; expiresAt: string; visibleFrom?: string | null }[];
   /** People whose diary you can see. */
   clients: Person[];
 }
 
 export const getAccess = () => call<CoachAccess>({ action: 'access' });
-/** `mutual`: you'll see each other's diaries; otherwise they see yours. */
-export const createInvite = (opts: { mutual: boolean; kind: Kind }) =>
+/** `mutual`: you'll see each other's diaries; otherwise they see yours. `from`: they see it from that date (null: all of it). */
+export const createInvite = (opts: { mutual: boolean; kind: Kind; from: string | null }) =>
   call<{ code: string; expiresAt: string }>({ action: 'invite', ...opts });
+/** Change from when someone who sees your diary can see it (null: all of it). */
+export const setShareFrom = (coachId: string, from: string | null) => call({ action: 'share-from', coachId, from });
 /** Who an invite is from and what it grants (before accepting it). */
 export const peekInvite = (code: string) =>
-  call<{ name: string | null; email: string | null; mutual: boolean; kind: Kind }>({ action: 'peek', code });
+  call<{ name: string | null; email: string | null; mutual: boolean; kind: Kind; visibleFrom?: string | null }>({
+    action: 'peek',
+    code,
+  });
 export const removeCoach = (coachId: string) => call({ action: 'revoke', coachId });
 export const cancelInvite = (code: string) => call({ action: 'revoke', code });
 export const stopCoaching = (ownerId: string) => call({ action: 'leave', ownerId });
@@ -121,6 +131,8 @@ export function myClients(refresh = false): Promise<Person[]> {
 }
 
 interface ViewResponse {
+  /** They share their diary from this date: nothing earlier comes back. */
+  visibleFrom?: string | null;
   profile: Profile;
   sessions: TrainingSession[];
   food: FoodEntry[];
@@ -133,7 +145,10 @@ interface ViewResponse {
 }
 
 /** A client's week (same shape as your own, so the numbers match what they see) and the day's plan. */
-export async function loadClientWeek(clientId: string, date: string): Promise<{ week: WeekData; plan: PlanItem[] }> {
+export async function loadClientWeek(
+  clientId: string,
+  date: string,
+): Promise<{ week: WeekData; plan: PlanItem[]; visibleFrom: string | null }> {
   const weekStart = startOfWeek(date);
   const weekEnd = addDays(weekStart, 6);
   const windowStart = addDays(today(), -28);
@@ -158,6 +173,7 @@ export async function loadClientWeek(clientId: string, date: string): Promise<{ 
       whoopNamed: rates.byName,
     },
     plan: r.plan.map(normalisePlanItem),
+    visibleFrom: r.visibleFrom ?? null,
   };
 }
 

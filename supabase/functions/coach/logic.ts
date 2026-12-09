@@ -45,3 +45,15 @@ export function viewRange(from: unknown, to: unknown): { from: string; to: strin
   const days = (Date.parse(to) - Date.parse(from)) / 86_400_000;
   return days <= 120 ? { from, to } : null;
 }
+
+/** A "share from" date as sent by the app: 'YYYY-MM-DD' (not after `today`), or null for everything. */
+export function shareFrom(input: unknown, today = new Date().toISOString().slice(0, 10)): string | null | undefined {
+  if (input == null || input === '') return null;
+  if (typeof input !== 'string' || !ISO.test(input) || Number.isNaN(Date.parse(input))) return undefined;
+  return input > today ? today : input;
+}
+
+/** The dates a viewer may read: the request's range, starting no earlier than the owner shares from. */
+export function visibleRange(range: { from: string; to: string }, visibleFrom: string | null): { from: string; to: string } {
+  return visibleFrom && visibleFrom > range.from ? { from: visibleFrom, to: range.to } : range;
+}

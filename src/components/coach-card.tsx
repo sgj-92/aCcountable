@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import { Alert, Platform, Pressable, Share, View } from 'react-native';
+import { useCallback, useState } from 'react';
+import { Pressable, View } from 'react-native';
 
 import { Icon } from '@/components/icon';
 import { showMenu } from '@/components/menu';
@@ -12,9 +12,7 @@ import { useTheme } from '@/hooks/use-theme';
 import {
   cancelInvite,
   connections,
-  createInvite,
   getAccess,
-  inviteLink,
   myClients,
   myCoaches,
   prettyCode,
@@ -22,11 +20,10 @@ import {
   stopCoaching,
   type CoachAccess,
   type Connection,
-  type Kind,
   type Person,
 } from '@/lib/coach';
 import { formatDay } from '@/lib/dates';
-import { registerForPush } from '@/lib/push';
+import { shareInvite } from '@/lib/invite-share';
 import { contextLabel, fromMe, latestConversations, otherIn, unreadForMe, type CoachMessage } from '@/lib/messages';
 
 const who = (p: { name: string | null; email: string | null }) => p.name || p.email || 'Someone';
@@ -39,29 +36,11 @@ export function openConversation(otherId: string, name: string) {
   router.push({ pathname: '/messages', params: { other: otherId, name } });
 }
 
-const INVITES: { label: string; mutual: boolean; kind: Kind; note: string }[] = [
-  { label: 'A coach or PT (they see my diary)', mutual: false, kind: 'coach', note: 'see my food, training and weight' },
-  { label: 'A friend or support group (we see each other’s)', mutual: true, kind: 'support', note: 'connect so we can see each other’s food and training' },
-  { label: 'Someone to keep me accountable (they see mine)', mutual: false, kind: 'support', note: 'see my food and training, to keep me accountable' },
-];
-
-async function shareInvite(code: string, note: string) {
-  const link = inviteLink(code);
-  const message = `I’d like you to ${note} in aCcountable. Open this link to connect (it works once, for 7 days): ${link}\n\nInvite code: ${prettyCode(code)}`;
-  try {
-    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && !('share' in navigator)) throw new Error('no share');
-    await Share.share({ message });
-  } catch {
-    Alert.alert('Send this link', `${link}\n\nInvite code: ${prettyCode(code)}`);
-  }
-}
-
 /** Profile: everyone you're connected with (coaches and supporters), invites, and inviting more. */
 export function PeopleCard() {
   const c = useTheme();
   const [access, setAccess] = useState<CoachAccess | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
 
   const load = () =>
     getAccess()
@@ -72,36 +51,27 @@ export function PeopleCard() {
         myCoaches(true);
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
-  useEffect(() => {
-    load();
-  }, []);
+  // Again on coming back from inviting or changing what someone sees.
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, []),
+  );
 
-  function invite() {
-    showMenu(
-      INVITES.map((i) => ({
-        label: i.label,
-        onPress: async () => {
-          setBusy(true);
-          setError(null);
-          try {
-            const { code } = await createInvite({ mutual: i.mutual, kind: i.kind });
-            registerForPush(true);
-            await load();
-            await shareInvite(code, i.note);
-          } catch (e) {
-            setError(e instanceof Error ? e.message : String(e));
-          } finally {
-            setBusy(false);
-          }
-        },
-      })),
-      'Who are you inviting?',
-    );
-  }
+  const invite = () => router.push('/invite');
 
   function remove(p: Connection) {
     const run = (fn: () => Promise<unknown>) => () => fn().then(load).catch(() => {});
     const options = [
+      ...(p.seesYours
+        ? [
+            {
+              label: 'Change what they see…',
+              onPress: () =>
+                router.push({ pathname: '/invite', params: { coachId: p.id, name: who(p), from: p.sharesFrom ?? '' } }),
+            },
+          ]
+        : []),
       ...(p.seesYours ? [{ label: 'Stop sharing my diary', onPress: run(() => removeCoach(p.id)), destructive: true }] : []),
       ...(p.youSeeTheirs ? [{ label: 'Stop seeing their diary', onPress: run(() => stopCoaching(p.id)), destructive: true }] : []),
       ...(p.seesYours && p.youSeeTheirs
@@ -134,7 +104,8 @@ export function PeopleCard() {
                   </T>
                 </T>
                 <T variant="footnote">
-                  {sharing(p)} · since {formatDay(p.since.slice(0, 10))}
+                  {sharing(p)}
+                  {p.seesYours && p.sharesFrom ? ` from ${formatDay(p.sharesFrom)}` : ''} · since {formatDay(p.since.slice(0, 10))}
                 </T>
               </View>
             </Row>
@@ -149,7 +120,7 @@ export function PeopleCard() {
                   style={{ flex: 1 }}
                 />
               ) : null}
-              <Button title="Remove" variant="ghost" size="S" onPress={() => remove(p)} />
+              <Button title={p.seesYours ? 'Manage' : 'Remove'} variant="ghost" size="S" onPress={() => remove(p)} />
             </Row>
           </View>
         ))}
@@ -158,7 +129,9 @@ export function PeopleCard() {
             <Icon name="clock" size={20} color={c.text3} />
             <View style={{ flex: 1 }}>
               <T style={{ fontWeight: '600', fontVariant: ['tabular-nums'] }}>{prettyCode(i.code)}</T>
-              <T variant="footnote">Invite not used yet · until {formatDay(i.expiresAt.slice(0, 10))}</T>
+              <T variant="footnote">
+                Not used yet{i.visibleFrom ? ` · shares from ${formatDay(i.visibleFrom)}` : ''} · until {formatDay(i.expiresAt.slice(0, 10))}
+              </T>
             </View>
             <Button title="Share" variant="secondary" size="S" onPress={() => shareInvite(i.code, 'connect with me')} />
             <Pressable
@@ -170,7 +143,7 @@ export function PeopleCard() {
             </Pressable>
           </Row>
         ))}
-        <Button title="Invite someone" icon="＋" onPress={invite} loading={busy} />
+        <Button title="Invite someone" icon="＋" onPress={invite} />
         <ErrorText message={error} />
       </Card>
     </>

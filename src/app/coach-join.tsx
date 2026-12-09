@@ -8,6 +8,7 @@ import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
 import { acceptInvite, joinAsCoach, myClients, myCoaches, peekInvite, prettyCode, type Joined, type Kind } from '@/lib/coach';
 import { registerForPush, signOut } from '@/lib/push';
+import { formatDay } from '@/lib/dates';
 import { supabase } from '@/lib/supabase';
 
 /**
@@ -25,12 +26,14 @@ export default function CoachJoinScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Who it's from and what it grants, once the code is complete.
-  const [invite, setInvite] = useState<{ name: string; mutual: boolean; kind: Kind } | null>(null);
+  const [invite, setInvite] = useState<{ name: string; mutual: boolean; kind: Kind; from: string | null } | null>(null);
   useEffect(() => {
     const clean = code.toUpperCase().replace(/[\s-]/g, '');
     if (clean.length < 10) return;
     peekInvite(clean)
-      .then((i) => setInvite({ name: i.name || i.email || 'Someone', mutual: i.mutual, kind: i.kind }))
+      .then((i) =>
+        setInvite({ name: i.name || i.email || 'Someone', mutual: i.mutual, kind: i.kind, from: i.visibleFrom ?? null }),
+      )
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
   }, [code]);
 
@@ -98,6 +101,13 @@ export default function CoachJoinScreen() {
             ? 'You’ll see each other’s diaries, training and weight, and can message each other. Read-only: neither of you can change the other’s, and either can disconnect at any time.'
             : 'You’ll see their diary, training and weight, and can message them. Read-only: you can’t change anything, and they can remove your access at any time.'}
         </T>
+        {invite?.from ? (
+          <T variant="footnote" style={{ textAlign: 'center', fontWeight: '600' }}>
+            {invite.mutual
+              ? `You’ll both share from ${formatDay(invite.from)} on: nothing earlier, from either of you.`
+              : `${invite.name} shares from ${formatDay(invite.from)} on.`}
+          </T>
+        ) : null}
       </View>
 
       <Card style={{ gap: Spacing.md }}>

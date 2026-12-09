@@ -1,6 +1,6 @@
 import { assertEquals } from 'jsr:@std/assert@1';
 
-import { cleanCode, inviteProblem, newCode, validEmail, viewRange } from '../coach/logic.ts';
+import { cleanCode, inviteProblem, newCode, shareFrom, validEmail, viewRange, visibleRange } from '../coach/logic.ts';
 
 Deno.test('coach: invite codes are 10 unambiguous characters, and typed codes are cleaned', () => {
   const c = newCode();
@@ -28,4 +28,19 @@ Deno.test('coach: emails and view ranges are checked', () => {
   assertEquals(viewRange('2026-01-01', '2026-12-06'), null);
   assertEquals(viewRange('2026-12-06', '2026-12-01'), null);
   assertEquals(viewRange('x', '2026-12-01'), null);
+});
+
+Deno.test('coach: share-from dates are checked, and nothing before them is in view', () => {
+  assertEquals(shareFrom(undefined), null);
+  assertEquals(shareFrom(''), null);
+  assertEquals(shareFrom('2026-12-01', '2026-12-09'), '2026-12-01');
+  assertEquals(shareFrom('2027-01-01', '2026-12-09'), '2026-12-09');
+  assertEquals(shareFrom('1 Dec'), undefined);
+  assertEquals(shareFrom(5), undefined);
+  const r = { from: '2026-11-01', to: '2026-12-13' };
+  assertEquals(visibleRange(r, null), r);
+  assertEquals(visibleRange(r, '2026-10-01'), r);
+  assertEquals(visibleRange(r, '2026-12-01'), { from: '2026-12-01', to: '2026-12-13' });
+  // After the range: an empty one (from > to), so every dated query returns nothing.
+  assertEquals(visibleRange(r, '2026-12-20'), { from: '2026-12-20', to: '2026-12-13' });
 });

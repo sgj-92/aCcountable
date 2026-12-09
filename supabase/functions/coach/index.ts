@@ -8,7 +8,9 @@
 //   { action: "join", code, email, password }  → creates the invitee's login and links it, using a
 //     one-off invite (an email that already has a login signs in, then "accept"s).
 // Signed in (Authorization: Bearer <user JWT>):
-//   { action: "invite", mutual?, kind? }        → a new invite code (7 days, one use)
+//   { action: "invite", mutual?, kind?, from? } → a new invite code (7 days, one use); `from`: they see
+//     your diary from that date (omit for everything)
+//   { action: "share-from", coachId, from }     → change from when someone sees your diary
 //   { action: "access" }                        → who sees your diary, open invites, whose you see
 //   { action: "notify", messageId }             → push the message you just sent to the other person
 //   { action: "revoke", coachId? , code? }       → remove a coach, or cancel an invite
@@ -20,7 +22,7 @@
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-import { cleanCode, inviteProblem, MIN_PASSWORD, newCode, validEmail, viewRange, type Invite } from './logic.ts';
+import { cleanCode, inviteProblem, MIN_PASSWORD, newCode, shareFrom, validEmail, viewRange, visibleRange, type Invite } from './logic.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -45,18 +47,20 @@ async function signedInUser(req: Request): Promise<{ id: string; email: string |
   return { id: data.user.id, email: data.user.email ?? null };
 }
 
-type FullInvite = Invite & { mutual: boolean; kind: Kind };
+type FullInvite = Invite & { mutual: boolean; kind: Kind; visible_from: string | null };
 
 async function getInvite(db: SupabaseClient, code: string): Promise<FullInvite | null> {
-  const r = await db.from('coach_invites').select('code,owner_id,expires_at,used_by,mutual,kind').eq('code', code).maybeSingle();
+  const r = await db.from('coach_invites').select('code,owner_id,expires_at,used_by,mutual,kind,visible_from').eq('code', code).maybeSingle();
   return (r.data as FullInvite | null) ?? null;
 }
 
 async function link(db: SupabaseClient, invite: FullInvite, joinerId: string): Promise<string | null> {
   if (invite.owner_id === joinerId) return 'That’s your own invite: send it to the person you want to connect with.';
-  // They see the inviter's diary; with a mutual invite, the inviter sees theirs too.
-  const rows = [{ owner_id: invite.owner_id, coach_id: joinerId, kind: invite.kind }];
-  if (invite.mutual) rows.push({ owner_id: joinerId, coach_id: invite.owner_id, kind: invite.kind });
+  // They see the inviter's diary (from the invite's date); with a mutual invite, the inviter sees
+  // theirs too, from the same date (the join screen says so before they accept).
+  const from = invite.visible_from;
+  const rows = [{ owner_id: invite.owner_id, coach_id: joinerId, kind: invite.kind, visible_from: from }];
+  if (invite.mutual) rows.push({ owner_id: joinerId, coach_id: invite.owner_id, kind: invite.kind, visible_from: from });
   const l = await db.from('coach_links').upsert(rows, { onConflict: 'owner_id,coach_id' });
   if (l.error) return l.error.message;
   await db.from('coach_invites').update({ used_by: joinerId, used_at: new Date().toISOString() }).eq('code', invite.code);
@@ -80,7 +84,12 @@ async function peek(body: Record<string, unknown>) {
   const invite = await getInvite(db, code);
   const problem = inviteProblem(invite);
   if (problem) return json({ error: problem }, 400);
-  return json({ ...(await nameOf(db, invite!.owner_id)), mutual: invite!.mutual, kind: invite!.kind });
+  return json({
+    ...(await nameOf(db, invite!.owner_id)),
+    mutual: invite!.mutual,
+    kind: invite!.kind,
+    visibleFrom: invite!.visible_from,
+  });
 }
 
 async function join(body: Record<string, unknown>) {
@@ -125,34 +134,58 @@ async function signedIn(user: { id: string; email: string | null }, body: Record
         .is('used_by', null)
         .gt('expires_at', new Date().toISOString());
       if ((open.count ?? 0) >= 5) return json({ error: 'You have 5 open invites. Cancel one first.' }, 400);
+      const from = shareFrom(body.from);
+      if (from === undefined) return json({ error: 'That date isn’t valid.' }, 400);
       const code = newCode();
       const r = await db
         .from('coach_invites')
-        .insert({ code, owner_id: user.id, mutual: body.mutual === true, kind: kindOf(body.kind) })
-        .select('code,expires_at')
+        .insert({ code, owner_id: user.id, mutual: body.mutual === true, kind: kindOf(body.kind), visible_from: from })
+        .select('code,expires_at,visible_from')
         .single();
       if (r.error) return json({ error: r.error.message }, 500);
-      return json({ code: r.data.code, expiresAt: r.data.expires_at });
+      return json({ code: r.data.code, expiresAt: r.data.expires_at, visibleFrom: r.data.visible_from });
+    }
+    case 'share-from': {
+      // Only the diary's owner changes this, for someone who sees it.
+      const coachId = typeof body.coachId === 'string' ? body.coachId : '';
+      const from = shareFrom(body.from);
+      if (!coachId || from === undefined) return json({ error: 'Invalid request' }, 400);
+      const r = await db.from('coach_links').update({ visible_from: from }).eq('owner_id', user.id).eq('coach_id', coachId).select('coach_id');
+      if (r.error) return json({ error: r.error.message }, 500);
+      if (!r.data?.length) return json({ error: 'They don’t see your diary.' }, 404);
+      return json({ ok: true, visibleFrom: from });
     }
     case 'access': {
       const [coaches, invites, clients] = await Promise.all([
-        db.from('coach_links').select('coach_id,created_at,kind').eq('owner_id', user.id),
+        db.from('coach_links').select('coach_id,created_at,kind,visible_from').eq('owner_id', user.id),
         db
           .from('coach_invites')
-          .select('code,expires_at')
+          .select('code,expires_at,visible_from')
           .eq('owner_id', user.id)
           .is('used_by', null)
           .gt('expires_at', new Date().toISOString())
           .order('created_at'),
-        db.from('coach_links').select('owner_id,created_at,kind').eq('coach_id', user.id),
+        db.from('coach_links').select('owner_id,created_at,kind,visible_from').eq('coach_id', user.id),
       ]);
       return json({
         coaches: await Promise.all(
-          (coaches.data ?? []).map(async (c) => ({ id: c.coach_id, since: c.created_at, kind: c.kind, ...(await nameOf(db, c.coach_id)) })),
+          (coaches.data ?? []).map(async (c) => ({
+            id: c.coach_id,
+            since: c.created_at,
+            kind: c.kind,
+            visibleFrom: c.visible_from,
+            ...(await nameOf(db, c.coach_id)),
+          })),
         ),
-        invites: (invites.data ?? []).map((i) => ({ code: i.code, expiresAt: i.expires_at })),
+        invites: (invites.data ?? []).map((i) => ({ code: i.code, expiresAt: i.expires_at, visibleFrom: i.visible_from })),
         clients: await Promise.all(
-          (clients.data ?? []).map(async (c) => ({ id: c.owner_id, since: c.created_at, kind: c.kind, ...(await nameOf(db, c.owner_id)) })),
+          (clients.data ?? []).map(async (c) => ({
+            id: c.owner_id,
+            since: c.created_at,
+            kind: c.kind,
+            visibleFrom: c.visible_from,
+            ...(await nameOf(db, c.owner_id)),
+          })),
         ),
       });
     }
@@ -217,25 +250,39 @@ async function signedIn(user: { id: string; email: string | null }, body: Record
     }
     case 'view': {
       const clientId = typeof body.clientId === 'string' ? body.clientId : '';
-      const range = viewRange(body.from, body.to);
-      if (!clientId || !range) return json({ error: 'Invalid request' }, 400);
-      const linked = await db.from('coach_links').select('owner_id').eq('owner_id', clientId).eq('coach_id', user.id).maybeSingle();
+      const asked = viewRange(body.from, body.to);
+      if (!clientId || !asked) return json({ error: 'Invalid request' }, 400);
+      const linked = await db
+        .from('coach_links')
+        .select('owner_id,visible_from')
+        .eq('owner_id', clientId)
+        .eq('coach_id', user.id)
+        .maybeSingle();
       if (!linked.data) return json({ error: 'You don’t have access to this diary.' }, 403);
+      // Nothing from before the date they share from (an empty range if it's after `to`).
+      const visibleFrom = (linked.data.visible_from as string | null) ?? null;
+      const range = visibleRange(asked, visibleFrom);
       const planDate = typeof body.planDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.planDate) ? body.planDate : range.to;
-      const weighFrom = new Date(Date.parse(range.to) - 120 * 86_400_000).toISOString().slice(0, 10);
+      const weighBack = new Date(Date.parse(range.to) - 120 * 86_400_000).toISOString().slice(0, 10);
+      const weighFrom = visibleFrom && visibleFrom > weighBack ? visibleFrom : weighBack;
+      const whoopFrom = visibleFrom ?? '0001-01-01';
+      const planShown = !visibleFrom || planDate >= visibleFrom;
       const [profile, sessions, food, weighIns, whoop, diary, dayTypes, assignments, plan] = await Promise.all([
         db.from('profiles').select('*').eq('id', clientId).single(),
         db.from('training_sessions').select('*').eq('user_id', clientId).gte('date', range.from).lte('date', range.to).order('date').order('created_at'),
         db.from('food_entries').select('*').eq('user_id', clientId).gte('date', range.from).lte('date', range.to).order('created_at'),
         db.from('weigh_ins').select('id,date,weight_kg').eq('user_id', clientId).gte('date', weighFrom).order('date'),
-        db.from('whoop_workouts').select('started_at,date,activity_name,activity,duration_min,kcal').eq('user_id', clientId).order('started_at', { ascending: false }).limit(400),
+        db.from('whoop_workouts').select('started_at,date,activity_name,activity,duration_min,kcal').eq('user_id', clientId).gte('date', whoopFrom).order('started_at', { ascending: false }).limit(400),
         db.from('diary_days').select('date').eq('user_id', clientId).gte('date', range.from).lte('date', range.to),
         db.from('day_types').select('id,name,position,kcal,protein_g,carbs_g,fat_g,sessions,meals,notes').eq('user_id', clientId).order('position'),
         db.from('day_assignments').select('*').eq('user_id', clientId).gte('date', range.from).lte('date', range.to),
-        db.from('plan_items').select('*').eq('user_id', clientId).eq('date', planDate).order('position'),
+        planShown
+          ? db.from('plan_items').select('*').eq('user_id', clientId).eq('date', planDate).order('position')
+          : Promise.resolve({ data: [] }),
       ]);
       if (profile.error) return json({ error: profile.error.message }, 500);
       return json({
+        visibleFrom,
         profile: profile.data,
         sessions: sessions.data ?? [],
         food: food.data ?? [],

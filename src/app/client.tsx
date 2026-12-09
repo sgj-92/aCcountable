@@ -106,6 +106,13 @@ export default function ClientScreen() {
     <Screen padTop={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}>
       <Stack.Screen options={{ title: name }} />
       {header}
+      {data.visibleFrom && date < data.visibleFrom ? (
+        <Card>
+          <T variant="footnote">
+            {name} shares their diary from {formatDay(data.visibleFrom)}, so nothing before then is shown.
+          </T>
+        </Card>
+      ) : null}
 
       <Card hero style={{ alignItems: 'center', gap: Spacing.md, paddingBottom: 14 }}>
         <CRing
