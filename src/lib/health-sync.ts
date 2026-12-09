@@ -22,7 +22,7 @@ import {
 } from './api';
 import { addDays, today } from './dates';
 import { health, type HealthDay } from './health';
-import { localDate, sessionsToAdd, toWorkoutRows, weighInsToAdd } from './health-sync-logic';
+import { localDate, sessionsToAdd, toWorkoutRows, unusedWorkouts, weighInsToAdd } from './health-sync-logic';
 import { bmr } from './nutrition';
 import { statsFor } from './targets';
 import { weightTrend } from './weight';
@@ -86,7 +86,9 @@ async function run(profile: Profile, force: boolean): Promise<HealthSyncResult |
 
   // ── workouts ──
   const stats = statsFor(profile, day);
-  const rows = toWorkoutRows(await health.workouts(from, now), stats ? bmr(stats) : 1800);
+  // Always at least the last week, so sessions still waiting to be confirmed find their workout.
+  const weekAgo = new Date(now.getTime() - 7 * 86_400_000);
+  const rows = toWorkoutRows(await health.workouts(from < weekAgo ? from : weekAgo, now), stats ? bmr(stats) : 1800);
   const processed = new Set<string>(JSON.parse((await AsyncStorage.getItem(PROCESSED).catch(() => null)) ?? '[]'));
   const fresh = rows.filter((r) => !processed.has(r.healthId));
   if (rows.length) {
@@ -104,16 +106,25 @@ async function run(profile: Profile, force: boolean): Promise<HealthSyncResult |
     );
     result.workouts = fresh.length;
   }
-  if (fresh.length) {
-    const dates = fresh.map((r) => r.date).sort();
-    // Planned sessions get the actual burn of the workout that matches them.
-    const unconfirmed = await listUnconfirmedSessions(dates[0], dates[dates.length - 1]);
-    const matches = matchToSessions(fresh, unconfirmed, { anyName: true });
-    // …and its real start time, so the meals around it move to fit.
-    for (const m of matches) {
-      await confirmSession(m.sessionId, m.workout.kcal, Math.round(m.workout.durationMin), m.workout.startedAt.slice(11, 16));
+  // Every session of the last week still waiting to be confirmed gets the actual burn of the
+  // workout that matches it (not just newly arrived ones: a session planned after its workout
+  // synced, or one a workout couldn't match before, is picked up too)…
+  let matches: { sessionId: string; workout: { startedAt: string } }[] = [];
+  if (rows.length) {
+    const since = localDate(weekAgo);
+    const unconfirmed = await listUnconfirmedSessions(since, day);
+    if (unconfirmed.length) {
+      const confirmed = (await listSessions(since, day)).filter((s) => s.actual_kcal != null);
+      const found = matchToSessions(unusedWorkouts(rows, confirmed), unconfirmed, { anyName: true });
+      // …and its real start time, so the meals around it move to fit.
+      for (const m of found) {
+        await confirmSession(m.sessionId, m.workout.kcal, Math.round(m.workout.durationMin), m.workout.startedAt.slice(11, 16));
+      }
+      matches = found;
+      result.confirmed = found.length;
     }
-    result.confirmed = matches.length;
+  }
+  if (fresh.length) {
     // Recent workouts with nothing planned become sessions (unless the day has that activity already).
     const matched = new Set(matches.map((m) => m.workout.startedAt));
     const existing = await listSessions(addDays(day, -2), day);

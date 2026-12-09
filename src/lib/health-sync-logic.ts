@@ -81,6 +81,23 @@ export function sessionsToAdd(
   return out;
 }
 
+/**
+ * Workouts not already behind a confirmed session (same day and the same calories), so one workout
+ * never confirms two sessions.
+ */
+export function unusedWorkouts<W extends { date: string; kcal: number }>(
+  rows: W[],
+  confirmed: Pick<TrainingSession, 'date' | 'actual_kcal'>[],
+): W[] {
+  const taken = confirmed.map((s) => `${s.date}|${s.actual_kcal}`);
+  return rows.filter((r) => {
+    const i = taken.indexOf(`${r.date}|${Math.round(r.kcal)}`);
+    if (i === -1) return true;
+    taken.splice(i, 1);
+    return false;
+  });
+}
+
 /** "High Intensity Interval Training" from "highIntensityIntervalTraining" or "HIGH_INTENSITY_INTERVAL_TRAINING". */
 export function humanize(key: string): string {
   const words = key

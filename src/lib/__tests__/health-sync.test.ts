@@ -1,6 +1,6 @@
 import { describe, expect, it, jest } from '@jest/globals';
 
-import { humanize, sessionsToAdd, toWorkoutRows, weighInsToAdd } from '../health-sync-logic';
+import { humanize, sessionsToAdd, toWorkoutRows, unusedWorkouts, weighInsToAdd } from '../health-sync-logic';
 
 jest.mock('../supabase', () => ({ supabase: {} }));
 
@@ -54,5 +54,17 @@ describe('linking with Health', () => {
     expect(humanize('highIntensityIntervalTraining')).toBe('High Intensity Interval Training');
     expect(humanize('HIGH_INTENSITY_INTERVAL_TRAINING')).toBe('High Intensity Interval Training');
     expect(humanize('paddleSports')).toBe('Paddle Sports');
+  });
+});
+
+describe('unusedWorkouts', () => {
+  it('leaves out a workout already behind a confirmed session, once', () => {
+    const rows = [
+      { date: '2026-12-08', kcal: 640, id: 'a' },
+      { date: '2026-12-08', kcal: 640, id: 'b' },
+      { date: '2026-12-08', kcal: 910, id: 'c' },
+    ];
+    const left = unusedWorkouts(rows, [{ date: '2026-12-08', actual_kcal: 640 }]);
+    expect(left.map((r) => r.id)).toEqual(['b', 'c']);
   });
 });
