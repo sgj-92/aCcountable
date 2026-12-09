@@ -10,6 +10,8 @@ import { Button, Card, ErrorText, Field, fmt, IconButton, Loading, Num, Row, Scr
 import { Radius, Spacing } from '@/constants/theme';
 import { useCountUp } from '@/hooks/use-count-up';
 import { useTheme } from '@/hooks/use-theme';
+import { healthName } from '@/lib/health-sync';
+import { useWhoopEnabled } from '@/lib/whoop-pref';
 import { deleteSession, getProfile, getSession, listWhoopWorkouts, saveSession, type Profile } from '@/lib/api';
 import { addDays, formatDay, isValidISODate, today } from '@/lib/dates';
 import { formatClock, formatClockInput, parseClock } from '@/lib/fasting';
@@ -23,6 +25,8 @@ const parseOptional = (s: string) => (s.trim() === '' ? null : Number(s.replace(
 
 export default function TrainingEditor() {
   const c = useTheme();
+  // WHOOP hidden: the same history (from Apple Health / Health Connect) without WHOOP's name on it.
+  const whoopShown = useWhoopEnabled();
   const params = useLocalSearchParams<{ id?: string; date?: string }>();
   const id = params.id;
 
@@ -138,12 +142,16 @@ export default function TrainingEditor() {
   const sourceText = !detail
     ? null
     : detail.source === 'actual'
-      ? 'Confirmed from WHOOP'
+      ? whoopShown
+        ? 'Confirmed from WHOOP'
+        : 'Confirmed'
       : detail.source === 'manual'
         ? 'Your own number'
         : detail.source === 'history'
-          ? `Estimated from your ${detail.samples} WHOOP “${rate?.label ?? ''}” session${detail.samples === 1 ? '' : 's'}`
-          : 'Typical estimate for this activity. Import WHOOP history for your own rates';
+          ? `Estimated from your ${detail.samples} ${whoopShown ? 'WHOOP ' : ''}“${rate?.label ?? ''}” session${detail.samples === 1 ? '' : 's'}`
+          : whoopShown
+            ? 'Typical estimate for this activity. Import WHOOP history for your own rates'
+            : `Typical estimate for this activity${healthName ? `. Your ${healthName} workouts will give your own rates` : ''}`;
 
   async function save() {
     if (invalid) return;
@@ -235,6 +243,7 @@ export default function TrainingEditor() {
         </Row>
 
         <ActivityPicker
+          source={whoopShown ? 'WHOOP' : 'History'}
           whoop={whoopChoices}
           selected={whoopActivity ? { kind: 'whoop', label: whoopActivity } : { kind: 'generic', activity }}
           onPick={(choice) => {
@@ -332,7 +341,7 @@ export default function TrainingEditor() {
             )}
             {confirmed ? (
               <View style={{ marginTop: 4 }}>
-                <StatusPill label="✓ Confirmed from WHOOP" tone="good" />
+                <StatusPill label={whoopShown ? '✓ Confirmed from WHOOP' : '✓ Confirmed'} tone="good" />
               </View>
             ) : (
               <T variant="caption" style={{ fontWeight: '400' }}>
@@ -346,11 +355,12 @@ export default function TrainingEditor() {
           <Card hero style={{ gap: Spacing.md, borderRadius: 22 }}>
             <T variant="headline">How did it go?</T>
             <T variant="footnote">
-              Enter what WHOOP recorded; the day and the rest of the week re-balance on the real number. Re-importing your WHOOP
-              export fills this in for you.
+              {whoopShown
+                ? 'Enter what WHOOP recorded; the day and the rest of the week re-balance on the real number. Re-importing your WHOOP export fills this in for you.'
+                : `Enter what your watch recorded; the day and the rest of the week re-balance on the real number.${healthName ? ` ${healthName} fills this in when the workout syncs.` : ''}`}
             </T>
             <Row gap={Spacing.md} style={{ alignItems: 'flex-start' }}>
-              <Field style={{ flex: 1 }} label="WHOOP calories" placeholder="e.g. 820" value={actualKcal} onChangeText={setActualKcal} keyboardType="number-pad" />
+              <Field style={{ flex: 1 }} label={whoopShown ? 'WHOOP calories' : 'Calories burned'} placeholder="e.g. 820" value={actualKcal} onChangeText={setActualKcal} keyboardType="number-pad" />
               <Field style={{ flex: 1 }} label="Actual minutes" placeholder={duration} value={actualDuration} onChangeText={setActualDuration} keyboardType="number-pad" />
             </Row>
             {confirmed && estimateOnly && detail ? (
@@ -381,7 +391,7 @@ export default function TrainingEditor() {
             {showOverride ? (
               <>
                 <Field
-                  label="Total calories, as WHOOP would show them"
+                  label={whoopShown ? 'Total calories, as WHOOP would show them' : 'Total calories, as your watch shows them'}
                   placeholder="e.g. 700"
                   value={override}
                   onChangeText={setOverride}
@@ -421,10 +431,13 @@ type Choice = { kind: 'whoop'; rate: ActivityRate } | { kind: 'generic'; activit
 
 /** One field that opens a searchable, alphabetical list of your WHOOP activities and the generic ones. */
 function ActivityPicker({
+  source,
   whoop,
   selected,
   onPick,
 }: {
+  /** What history activities are labelled: "WHOOP", or "History" when WHOOP is hidden. */
+  source: string;
   whoop: ActivityRate[];
   selected: { kind: 'whoop'; label: string } | { kind: 'generic'; activity: Activity };
   onPick: (c: Choice) => void;
@@ -443,7 +456,7 @@ function ActivityPicker({
       key: `w:${r.label}`,
       label: name,
       search: `${name} ${r.label}`.toLowerCase(),
-      meta: `WHOOP${name === r.label ? '' : ` “${r.label}”`}${count}`,
+      meta: `${source}${name === r.label ? '' : ` “${r.label}”`}${count}`,
       choice: { kind: 'whoop', rate: r } as Choice,
       on: selected.kind === 'whoop' && selected.label.toLowerCase() === r.label.toLowerCase(),
     };
@@ -487,7 +500,7 @@ function ActivityPicker({
         <T style={{ flex: 1, fontSize: 17 }} numberOfLines={1}>
           {label}
         </T>
-        {selected.kind === 'whoop' ? <StatusPill label="WHOOP" tone="training" /> : null}
+        {selected.kind === 'whoop' ? <StatusPill label={source} tone="training" /> : null}
         <View style={{ transform: [{ rotate: open ? '-90deg' : '90deg' }] }}>
           <Icon name="chevron-right" size={18} color={c.text2} strokeWidth={2.2} />
         </View>
@@ -531,7 +544,7 @@ function ActivityPicker({
                   <T style={{ fontWeight: o.on ? '700' : '400' }} color={o.on ? c.accentText : c.text}>
                     {o.label}
                   </T>
-                  <T variant="caption" style={{ fontWeight: '400' }} color={o.meta.startsWith('WHOOP') ? c.training : c.text3}>
+                  <T variant="caption" style={{ fontWeight: '400' }} color={o.key.startsWith('w:') ? c.training : c.text3}>
                     {o.meta}
                   </T>
                 </View>

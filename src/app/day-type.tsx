@@ -9,6 +9,7 @@ import { Button, Card, ErrorText, Field, fmt, IconButton, Loading, Row, Screen, 
 import { Radius, Spacing } from '@/constants/theme';
 import { useMealSlots } from '@/hooks/use-profile';
 import { useTheme } from '@/hooks/use-theme';
+import { useWhoopEnabled } from '@/lib/whoop-pref';
 import { listWhoopWorkouts, type Meal } from '@/lib/api';
 import {
   deleteDayType,
@@ -29,6 +30,7 @@ const ACTIVITIES = Object.keys(ACTIVITY_LABELS) as Activity[];
 /** Create or edit a day type: name, targets, assumed training and meals from the pantry. */
 export default function DayTypeEditor() {
   const c = useTheme();
+  const whoopShown = useWhoopEnabled();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const slots = useMealSlots();
   const [loaded, setLoaded] = useState(!id);
@@ -134,7 +136,7 @@ export default function DayTypeEditor() {
     showMenu(
       [
         ...whoop.map((r) => ({
-          label: `${activityName(r.label, r.activity)}${activityName(r.label, r.activity) === r.label ? '' : ` (WHOOP “${r.label}”)`}`,
+          label: `${activityName(r.label, r.activity)}${activityName(r.label, r.activity) === r.label ? '' : ` (${whoopShown ? 'WHOOP' : 'history'} “${r.label}”)`}`,
           onPress: () => setSessions(sessions.map((s, j) => (j === i ? { ...s, activity: r.activity, whoop_activity: r.label } : s))),
         })),
         ...ACTIVITIES.map((a) => ({

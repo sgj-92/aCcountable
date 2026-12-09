@@ -7,7 +7,9 @@ import { Icon } from '@/components/icon';
 import { Button, Card, Row, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { healthName } from '@/lib/health-sync';
 import type { Insight, InsightLevel } from '@/lib/insights';
+import { useWhoopEnabled } from '@/lib/whoop-pref';
 
 const MAX = 5;
 
@@ -26,8 +28,19 @@ export function LevelIcon({ level, size = 32 }: { level: InsightLevel; size?: nu
 }
 
 /** "On track?": the day's warnings, nudges and good news, most important first. */
-export function InsightsCard({ insights }: { insights: Insight[] }) {
+export function InsightsCard({ insights: all }: { insights: Insight[] }) {
   const c = useTheme();
+  const whoop = useWhoopEnabled();
+  // WHOOP hidden: no "import your WHOOP history", and confirming asks for what your watch recorded.
+  const insights = whoop
+    ? all
+    : all
+        .filter((i) => i.id !== 'whoop')
+        .map((i) =>
+          i.id.startsWith('confirm-')
+            ? { ...i, detail: `Enter the calories your watch recorded${healthName ? ` (or let ${healthName} sync it)` : ''}, so the week balances on real numbers.` }
+            : i,
+        );
   const [expanded, setExpanded] = useState(false);
   if (insights.length === 0) return null;
   const shown = expanded ? insights : insights.slice(0, MAX);

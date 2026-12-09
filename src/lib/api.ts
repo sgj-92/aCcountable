@@ -346,10 +346,20 @@ export async function listUnconfirmedSessions(from: string, to: string): Promise
   return res.data as unknown as TrainingSession[];
 }
 
-export async function confirmSession(id: string, actualKcal: number, actualDurationMin: number | null): Promise<void> {
+/** Records what a session really burned (and, from a tracker, when it started: meals are timed around it). */
+export async function confirmSession(
+  id: string,
+  actualKcal: number,
+  actualDurationMin: number | null,
+  startTime?: string | null,
+): Promise<void> {
   const res = await supabase
     .from('training_sessions')
-    .update({ actual_kcal: Math.round(actualKcal), actual_duration_min: actualDurationMin })
+    .update({
+      actual_kcal: Math.round(actualKcal),
+      actual_duration_min: actualDurationMin,
+      ...(startTime ? { start_time: startTime } : {}),
+    })
     .eq('id', id);
   if (res.error) throw new Error(res.error.message);
 }

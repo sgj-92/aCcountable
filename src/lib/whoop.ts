@@ -290,18 +290,25 @@ export function ratesFromRows(
  */
 export function matchToSessions<
   S extends { id: string; date: string; activity: Activity; duration_min: number; whoop_activity?: string | null },
->(workouts: WhoopWorkout[], sessions: S[]): { sessionId: string; workout: WhoopWorkout }[] {
+>(
+  workouts: WhoopWorkout[],
+  sessions: S[],
+  /** Workouts from Apple Health / Health Connect: a session named after a WHOOP activity also matches by type. */
+  { anyName = false }: { anyName?: boolean } = {},
+): { sessionId: string; workout: WhoopWorkout }[] {
   const used = new Set<string>();
   const out: { sessionId: string; workout: WhoopWorkout }[] = [];
   for (const s of sessions) {
-    // A session picked from the WHOOP list matches that exact name; others match by type.
-    const same = (w: WhoopWorkout) =>
-      s.whoop_activity
-        ? w.activityName.trim().toLowerCase() === s.whoop_activity.trim().toLowerCase()
-        : w.activity === s.activity;
-    const candidates = workouts
-      .filter((w) => w.date === s.date && same(w) && !used.has(w.startedAt))
-      .sort((a, b) => Math.abs(a.durationMin - s.duration_min) - Math.abs(b.durationMin - s.duration_min));
+    // A session picked from the WHOOP list matches that exact name; others match by type. Health
+    // names activities its own way, so there a named session falls back to its type too.
+    const byName = (w: WhoopWorkout) =>
+      !!s.whoop_activity && w.activityName.trim().toLowerCase() === s.whoop_activity.trim().toLowerCase();
+    const open = workouts.filter((w) => w.date === s.date && !used.has(w.startedAt));
+    const named = s.whoop_activity ? open.filter(byName) : [];
+    const byType = !s.whoop_activity || (anyName && !named.length);
+    const candidates = (byType ? open.filter((w) => w.activity === s.activity) : named).sort(
+      (a, b) => Math.abs(a.durationMin - s.duration_min) - Math.abs(b.durationMin - s.duration_min),
+    );
     if (candidates[0]) {
       used.add(candidates[0].startedAt);
       out.push({ sessionId: s.id, workout: candidates[0] });

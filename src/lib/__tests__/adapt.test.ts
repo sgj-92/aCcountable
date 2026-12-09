@@ -134,6 +134,15 @@ describe('WHOOP activity names', () => {
     ]);
     expect(m.map((x) => x.sessionId)).toEqual(['b']); // no Cycling on the 1st, only Spin
   });
+
+  it('lets Health workouts confirm a WHOOP-named session by its type', () => {
+    const m = matchToSessions(
+      workouts,
+      [{ id: 'a', date: '2026-11-01', activity: 'cycle' as const, duration_min: 60, whoop_activity: 'Cycling' }],
+      { anyName: true },
+    );
+    expect(m.map((x) => x.sessionId)).toEqual(['a']);
+  });
 });
 
 describe('session burn sources', () => {

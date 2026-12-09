@@ -15,6 +15,8 @@ import { useAsync } from '@/hooks/use-async';
 import { useCountUp } from '@/hooks/use-count-up';
 import { PeopleCard } from '@/components/coach-card';
 import { HealthRow } from '@/components/health-row';
+import { healthName } from '@/lib/health-sync';
+import { setWhoopEnabled, useWhoopEnabled } from '@/lib/whoop-pref';
 import { useProfile } from '@/hooks/use-profile';
 import { useTheme, useThemeMode } from '@/hooks/use-theme';
 import { getProfile, updateProfile, type Profile } from '@/lib/api';
@@ -128,6 +130,7 @@ function toPatch(f: Form): Partial<Omit<Profile, 'id'>> {
 
 export default function ProfileScreen() {
   const c = useTheme();
+  const whoop = useWhoopEnabled();
   const { mode, setMode } = useThemeMode();
   const { reload: reloadSharedProfile } = useProfile();
   const { data: profile, error: loadError } = useAsync(getProfile, 'profile');
@@ -424,7 +427,29 @@ export default function ProfileScreen() {
         <Card style={{ gap: 0, paddingVertical: 4 }}>
           <NavRow icon="clock" title="Day types" meta="Agreed days: targets, training and meals" onPress={() => router.push('/day-types')} />
           <NavRow icon="file" title="Pantry" meta="Your foods and usual portions" onPress={() => router.push('/pantry')} divider />
-          <NavRow icon="stopwatch" title="WHOOP history" meta="Your own burn rates per activity" onPress={() => router.push('/whoop-import')} divider />
+          <Row gap={Spacing.md} style={{ minHeight: 56, borderTopWidth: 1, borderTopColor: c.line }}>
+            <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: c.raised, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name="stopwatch" size={18} color={c.text2} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <T style={{ fontWeight: '600' }}>WHOOP</T>
+              <T variant="footnote">
+                {whoop
+                  ? 'Shown: import your WHOOP export for your own burn rates'
+                  : `Hidden${healthName ? `: ${healthName} workouts give your burn rates` : ''}`}
+              </T>
+            </View>
+            <Switch
+              value={whoop}
+              onValueChange={setWhoopEnabled}
+              trackColor={{ true: c.switchOn, false: c.track }}
+              thumbColor="#FFFFFF"
+              accessibilityLabel="Show WHOOP"
+            />
+          </Row>
+          {whoop ? (
+            <NavRow icon="stopwatch" title="WHOOP history" meta="Your own burn rates per activity" onPress={() => router.push('/whoop-import')} divider />
+          ) : null}
           <NavRow icon="scale" title="Weight & trend" meta="Weigh-ins and the smoothed trend" onPress={() => router.push('/weigh-in')} divider />
           <Row gap={Spacing.md} style={{ minHeight: 56, borderTopWidth: 1, borderTopColor: c.line }}>
             <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: c.raised, alignItems: 'center', justifyContent: 'center' }}>

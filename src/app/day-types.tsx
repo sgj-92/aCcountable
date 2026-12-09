@@ -10,6 +10,7 @@ import { Spacing } from '@/constants/theme';
 import { useAsync } from '@/hooks/use-async';
 import { useMealSlots } from '@/hooks/use-profile';
 import { useTheme } from '@/hooks/use-theme';
+import { useWhoopEnabled } from '@/lib/whoop-pref';
 import { getProfile, isProfileComplete, listWhoopWorkouts } from '@/lib/api';
 import { today } from '@/lib/dates';
 import { buildDayTypes, dayTypeFor } from '@/lib/day-type-builder';
@@ -30,6 +31,7 @@ Same as rest day but 120 g rice and add a banana before padel`;
 /** Your day types: the kinds of day agreed with your coach, with their targets, training and meals. */
 export default function DayTypesScreen() {
   const c = useTheme();
+  const whoopShown = useWhoopEnabled();
   const slots = useMealSlots();
   const { data, error, reload } = useAsync(async () => {
     const [dayTypes, pantry, whoop, profile] = await Promise.all([
@@ -150,7 +152,7 @@ export default function DayTypesScreen() {
     const filed = data.pantry.filter((p) => p.meals.length > 0).length;
     setNotes(
       [
-        'Rest day is your goal’s rest-day target. Each training day adds what that session usually burns (from your WHOOP history), as carbs; protein and fat stay the same.',
+        `Rest day is your goal’s rest-day target. Each training day adds what that session usually burns (from your ${whoopShown ? 'WHOOP' : 'workout'} history), as carbs; protein and fat stay the same.`,
         filed === 0
           ? 'No meals yet: add foods to your pantry with the meals you usually have them at, then build again.'
           : 'Meals use your pantry foods filed under each meal, sized to hit each day’s target.',

@@ -22,7 +22,10 @@ export function DayTypePicker({
   selectedIds,
   onChanged,
   title = 'What’s today?',
+  half,
 }: {
+  /** Shares a row with the eating window: collapsed, it's a half-width box; open, it takes the whole row. */
+  half?: boolean;
   date: string;
   dayTypes: DayType[];
   /** The day types the date follows, in the order picked. */
@@ -36,9 +39,11 @@ export function DayTypePicker({
   const chosen = selectedIds.map((id) => dayTypes.find((d) => d.id === id)).filter((d): d is DayType => !!d);
   const selected = combineDayTypes(chosen, restKcalOf(dayTypes));
 
+  const full = half ? ({ width: '100%' } as const) : undefined;
+
   if (dayTypes.length === 0) {
     return (
-      <Card hero style={{ gap: 4 }}>
+      <Card hero style={{ gap: 4, ...full }}>
         <T variant="headline">Set up your day types</T>
         <T variant="footnote">
           Save the days you agreed with your coach (“Rest day”, “Padel day”…) with their targets and meals. Then each morning
@@ -85,6 +90,37 @@ export function DayTypePicker({
     ? selected.sessions.map((s) => `${activityName(s.whoop_activity, s.activity)} ${s.duration_min}′`).join(' + ')
     : 'no training';
 
+  if (selected && !editing && half) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${selected.name}, ${fmt(selected.kcal)} kcal, ${training}. Change the day type`}
+        onPress={() => setEditing(true)}
+        style={({ pressed }) => ({
+          flexGrow: 1,
+          flexBasis: 0,
+          minWidth: 150,
+          gap: 4,
+          paddingHorizontal: 14,
+          paddingVertical: 10,
+          borderRadius: 18,
+          backgroundColor: pressed ? c.raised : c.surface,
+        })}>
+        <T numberOfLines={1} style={{ fontWeight: '700', fontSize: 15 }}>
+          {selected.name}
+        </T>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+          <T variant="footnote" style={{ fontVariant: ['tabular-nums'] }}>
+            {fmt(selected.kcal)} kcal
+          </T>
+          <T variant="footnote" color={c.accentText} style={{ fontWeight: '700' }}>
+            Edit
+          </T>
+        </View>
+      </Pressable>
+    );
+  }
+
   if (selected && !editing) {
     return (
       <Pressable
@@ -115,7 +151,7 @@ export function DayTypePicker({
   }
 
   return (
-    <Card hero style={{ gap: Spacing.sm, paddingVertical: 14 }}>
+    <Card hero style={{ gap: Spacing.sm, paddingVertical: 14, ...full }}>
       <Row style={{ justifyContent: 'space-between', gap: Spacing.md }}>
         <T variant="headline" style={{ flex: 1 }}>
           {title}

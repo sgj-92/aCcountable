@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useState, type ReactNode } from 'react';
 import * as Haptics from 'expo-haptics';
 import { Alert, Platform, RefreshControl, Switch, View } from 'react-native';
 
@@ -13,18 +13,18 @@ import { DayCount } from '@/components/day-count';
 import { SelectionBar } from '@/components/selection-bar';
 import { showMenu } from '@/components/menu';
 import { PressableScale } from '@/components/pressable-scale';
-import { QuickDock } from '@/components/quick-dock';
+import { QuickActions } from '@/components/quick-dock';
 import { Skeleton } from '@/components/skeleton';
 import { TabHeader } from '@/components/tab-header';
 import { AddSlot, DotNote, Sparkline, Tile, TileValue } from '@/components/tiles';
 import { Button, Card, Divider, ErrorText, fmt, Num, Row, Screen, Segmented, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useAsync } from '@/hooks/use-async';
-import { useHideOnScroll } from '@/hooks/use-hide-on-scroll';
 import { useAutoCorrect } from '@/hooks/use-auto-correct';
 import { useHealthSync } from '@/hooks/use-health-sync';
 import { writeFoodToHealth } from '@/lib/health-sync';
 import { useMealsCollapsed, useMealsLayout } from '@/hooks/use-meals-layout';
+import { useWhoopEnabled } from '@/lib/whoop-pref';
 import { useTheme } from '@/hooks/use-theme';
 import { computeWeek, loadWeek, type WeekData, type WeekView } from '@/lib/adaptive';
 import { planDay } from '@/lib/day-plan';
@@ -41,8 +41,9 @@ import { nowMinutes, timeGroups } from '@/lib/time-groups';
 import { sumTotals } from '@/lib/nutrition';
 import { sessionKcalDetail, sessionLabel, targetFor } from '@/lib/targets';
 
-/** Clears the floating dock and the tab bar. */
-const BOTTOM_PAD = 200;
+/** Clears the tab bar (and the selection bar while selecting). */
+const BOTTOM_PAD = 48;
+const SELECTING_PAD = 150;
 
 export default function TodayScreen() {
   const c = useTheme();
@@ -105,8 +106,6 @@ export default function TodayScreen() {
 
   const diaryDay = !!fresh?.diaryDays.includes(date);
 
-  // The quick bar slides away while scrolling down; it comes back on scrolling up, near the top, or after a pause.
-  const dockScroll = useHideOnScroll();
 
   const header = (
     <TabHeader
@@ -120,11 +119,12 @@ export default function TodayScreen() {
     />
   );
 
+  // Only while selecting: the bar with what to do to the picked foods.
   const dock = selecting ? (
     <SelectionBar selection={selection} date={date} slots={slots} timeMode={profile?.meal_mode === 'time'} onChanged={reload} />
-  ) : (
-    <QuickDock
-      hidden={dockScroll.hidden}
+  ) : null;
+  const quickActions = (
+    <QuickActions
       onScan={() => router.push({ pathname: '/scan', params: { date, meal: defaultMeal } })}
       onAddFood={() =>
         router.push({ pathname: '/food', params: { date, meal: defaultMeal, ...(diaryDay ? { diary: '1' } : {}) } })
@@ -165,8 +165,7 @@ export default function TodayScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <Screen
-        padBottom={BOTTOM_PAD}
-        animatedOnScroll={dockScroll.onScroll}
+        padBottom={selecting ? SELECTING_PAD : BOTTOM_PAD}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}>
         {header}
         <ErrorText message={error} />
@@ -179,7 +178,17 @@ export default function TodayScreen() {
           </Card>
         ) : (
           <FoodSelectionContext value={selection}>
-            <TodayBody key={date} data={fresh} view={view} date={date} isToday={isToday} slots={slots} fastingWindow={fastingWindow} onChanged={reload} />
+            <TodayBody
+              key={date}
+              data={fresh}
+              view={view}
+              date={date}
+              isToday={isToday}
+              slots={slots}
+              fastingWindow={fastingWindow}
+              onChanged={reload}
+              quickActions={quickActions}
+            />
           </FoodSelectionContext>
         )}
       </Screen>
@@ -196,6 +205,7 @@ function TodayBody({
   slots,
   fastingWindow,
   onChanged,
+  quickActions,
 }: {
   data: WeekData & { plan: PlanItem[] };
   view: WeekView;
@@ -204,6 +214,8 @@ function TodayBody({
   slots: ReturnType<typeof resolveSlots>;
   fastingWindow: { startMin: number; endMin: number } | null;
   onChanged: () => void;
+  /** Scan meal, Add food, +: under the Meals heading. */
+  quickActions: ReactNode;
 }) {
   const c = useTheme();
   const { profile } = data;
@@ -416,9 +428,15 @@ function TodayBody({
           ) : null}
         </Card>
       ) : null}
-      <DayTypePicker date={date} dayTypes={data.dayTypes} selectedIds={data.assignments[date] ?? []} onChanged={onChanged} />
-
-      {isToday && fastingWindow ? <FastingBar {...fastingWindow} /> : null}
+      {isToday && fastingWindow ? (
+        // Day type and eating window side by side (the day type takes the row while it's being picked).
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.md }}>
+          <DayTypePicker half date={date} dayTypes={data.dayTypes} selectedIds={data.assignments[date] ?? []} onChanged={onChanged} />
+          <FastingBar half {...fastingWindow} />
+        </View>
+      ) : (
+        <DayTypePicker date={date} dayTypes={data.dayTypes} selectedIds={data.assignments[date] ?? []} onChanged={onChanged} />
+      )}
 
       <Row style={{ justifyContent: 'space-between', alignItems: 'center', paddingTop: Spacing.md, paddingHorizontal: 4 }}>
         <Row gap={Spacing.md} style={{ alignItems: 'center' }}>
@@ -462,6 +480,7 @@ function TodayBody({
         </View>
         )}
       </Row>
+      {selection?.active ? null : quickActions}
       {profile.meal_mode === 'time' ? (
         <MealTimeline>
           {timeGroups(food, data.plan.filter((i) => !dayPlan.isLogged(i)), times, isToday).map((g) => (
@@ -527,6 +546,7 @@ function TrainingTile({
   view: WeekView;
 }) {
   const c = useTheme();
+  const whoop = useWhoopEnabled();
   const add = () => router.push({ pathname: '/training', params: { date } });
   const open = (s: TrainingSession) => router.push({ pathname: '/training', params: { id: s.id, date } });
 
@@ -552,10 +572,10 @@ function TrainingTile({
   const canConfirm = date <= today();
   const fromHistory = details.some((d) => d.burn?.source === 'history');
   const note = allConfirmed
-    ? { label: '✓ WHOOP confirmed', color: c.good }
+    ? { label: whoop ? '✓ WHOOP confirmed' : '✓ Confirmed', color: c.good }
     : canConfirm
       ? { label: 'Estimate · tap to confirm', color: c.info }
-      : { label: fromHistory ? 'Estimate from your WHOOP history' : 'Estimate', color: c.text3 };
+      : { label: fromHistory ? `Estimate from your ${whoop ? 'WHOOP' : 'workout'} history` : 'Estimate', color: c.text3 };
 
   const onPress =
     sessions.length === 1

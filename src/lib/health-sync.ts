@@ -108,8 +108,11 @@ async function run(profile: Profile, force: boolean): Promise<HealthSyncResult |
     const dates = fresh.map((r) => r.date).sort();
     // Planned sessions get the actual burn of the workout that matches them.
     const unconfirmed = await listUnconfirmedSessions(dates[0], dates[dates.length - 1]);
-    const matches = matchToSessions(fresh, unconfirmed);
-    for (const m of matches) await confirmSession(m.sessionId, m.workout.kcal, Math.round(m.workout.durationMin));
+    const matches = matchToSessions(fresh, unconfirmed, { anyName: true });
+    // …and its real start time, so the meals around it move to fit.
+    for (const m of matches) {
+      await confirmSession(m.sessionId, m.workout.kcal, Math.round(m.workout.durationMin), m.workout.startedAt.slice(11, 16));
+    }
     result.confirmed = matches.length;
     // Recent workouts with nothing planned become sessions (unless the day has that activity already).
     const matched = new Set(matches.map((m) => m.workout.startedAt));
