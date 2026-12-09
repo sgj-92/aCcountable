@@ -24,7 +24,7 @@ import { useHideOnScroll } from '@/hooks/use-hide-on-scroll';
 import { useAutoCorrect } from '@/hooks/use-auto-correct';
 import { useHealthSync } from '@/hooks/use-health-sync';
 import { writeFoodToHealth } from '@/lib/health-sync';
-import { useMealsLayout } from '@/hooks/use-meals-layout';
+import { useMealsCollapsed, useMealsLayout } from '@/hooks/use-meals-layout';
 import { useTheme } from '@/hooks/use-theme';
 import { computeWeek, loadWeek, type WeekData, type WeekView } from '@/lib/adaptive';
 import { planDay } from '@/lib/day-plan';
@@ -213,8 +213,19 @@ function TodayBody({
   const target = day.adjusted;
   const [diaryOverride, setDiaryOverride] = useState<boolean | null>(null);
   const [mealsLayout, setMealsLayout] = useMealsLayout();
+  // Collapsed: each meal is one line naming its foods; tap one to open it. Selecting opens them all.
+  const [collapsedPref, setCollapsedPref] = useMealsCollapsed();
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const toggleCollapsed = () => {
+    setCollapsedPref(!collapsedPref);
+    setOpened(new Set());
+  };
   const [breakdown, setBreakdown] = useState(false);
   const selection = useContext(FoodSelectionContext);
+  const collapse = (key: string) =>
+    collapsedPref && !selection?.active && !opened.has(key)
+      ? { collapsed: true, onExpand: () => setOpened((o) => new Set(o).add(key)) }
+      : {};
   const diary = diaryOverride ?? view.diary.has(date);
   const closedUnder = !diary && date < today() && food.length > 0 && eaten.kcal < target;
 
@@ -424,9 +435,20 @@ function TodayBody({
               </T>
             </PressableScale>
           ) : null}
+          {(food.length || data.plan.length) && !selection?.active ? (
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel={collapsedPref ? 'Show every food' : 'Collapse meals to one line each'}
+              hitSlop={8}
+              onPress={toggleCollapsed}>
+              <T variant="footnote" color={c.accentText} style={{ fontWeight: '700' }}>
+                {collapsedPref ? 'Expand' : 'Collapse'}
+              </T>
+            </PressableScale>
+          ) : null}
         </Row>
         {profile.meal_mode === 'time' ? null : (
-        <View style={{ width: 172 }}>
+        <View style={{ width: 150 }}>
           <Segmented
             height={32}
             value={mealsLayout}
@@ -456,6 +478,7 @@ function TodayBody({
               slots={slots}
               diary={diary}
               onChanged={onChanged}
+              {...collapse(g.key)}
             />
           ))}
         </MealTimeline>
@@ -474,6 +497,7 @@ function TodayBody({
             slots={slots}
             diary={diary}
             onChanged={onChanged}
+            {...collapse(key)}
           />
         ));
         return mealsLayout === 'timeline' ? <MealTimeline>{cards}</MealTimeline> : cards;

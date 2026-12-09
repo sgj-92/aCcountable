@@ -20,3 +20,22 @@ export function useMealsLayout(): [MealsLayout, (l: MealsLayout) => void] {
   };
   return [layout, set];
 }
+
+const COLLAPSED_KEY = 'today-meals-collapsed';
+
+/** Today's meals collapsed to one line each (the day at a glance). Remembered on this device. */
+export function useMealsCollapsed(): [boolean, (on: boolean) => void] {
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => {
+    AsyncStorage.getItem(COLLAPSED_KEY)
+      .then((v) => {
+        if (v === '1') setCollapsed(true);
+      })
+      .catch(() => {});
+  }, []);
+  const set = (on: boolean) => {
+    setCollapsed(on);
+    AsyncStorage.setItem(COLLAPSED_KEY, on ? '1' : '0').catch(() => {});
+  };
+  return [collapsed, set];
+}

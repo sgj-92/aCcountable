@@ -7,6 +7,7 @@ import { FoodSearch } from '@/components/food-search';
 import { Icon } from '@/components/icon';
 import { MealPicker } from '@/components/meal-picker';
 import { PressableScale } from '@/components/pressable-scale';
+import { DayField } from '@/components/day-field';
 import { minutesOf, TimeField } from '@/components/time-field';
 import { CountStepper, GramsField, Overline, ServingChips, SourceBadge } from '@/components/sheet';
 import { Button, Card, ErrorText, Field, fmt, Loading, Num, Row, Screen, T } from '@/components/ui';
@@ -433,7 +434,8 @@ export default function FoodEditor() {
     <Screen padTop={false}>
       <Stack.Screen options={{ title: forPantry ? 'Add to pantry' : id ? 'Edit food' : isToday ? 'Add food' : `Add food · ${formatDay(date)}` }} />
       {timeMode ? null : <MealPicker value={meal} onChange={setMeal} />}
-      {forPantry ? null : <TimeField value={timeText} onChange={setTimeText} />}
+      {id ? <DayField value={date} onChange={setDate} /> : null}
+      {forPantry ? null : <TimeField value={timeText} onChange={setTimeText} {...(id ? { emptyLabel: 'When logged' } : {})} />}
 
       {logged ? (
         <Row

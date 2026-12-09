@@ -134,7 +134,12 @@ export function MealCard({
   timeGroup,
   readOnly,
   onComment,
+  collapsed,
+  onExpand,
 }: {
+  /** Collapsed day view: just the header and a line naming its foods; tap it to open (onExpand). */
+  collapsed?: boolean;
+  onExpand?: () => void;
   /** Looking, not editing (a coach viewing a client's diary): no add, edit, move or log. */
   readOnly?: boolean;
   /** Read-only: tapping the meal or one of its foods starts a message about it. */
@@ -185,7 +190,28 @@ export function MealCard({
       pathname: '/meal-time',
       params: timeGroup ? { date, ids: items.map((f) => f.id).join(',') } : { date, meal },
     });
-  const rows = (
+  // Collapsed: one line naming what was eaten (and what's still planned).
+  const summary = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${[...items.map((f) => f.name), ...planned.map((p) => `${p.item.name} (planned)`)].join(', ')}. Show the foods`}
+      onPress={onExpand}
+      disabled={!onExpand}
+      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, paddingTop: 2, paddingBottom: variant === 'card' ? 12 : 2 })}>
+      <T variant="footnote" numberOfLines={2}>
+        {items.length ? items.map((f) => shortName(f.name)).join(', ') : null}
+        {planned.length ? (
+          <Text style={{ color: c.text3 }}>
+            {items.length ? ' · planned: ' : 'Planned: '}
+            {planned.map((p) => shortName(p.item.name)).join(', ')}
+          </Text>
+        ) : null}
+      </T>
+    </Pressable>
+  );
+  const rows = collapsed ? (
+    items.length || planned.length ? summary : null
+  ) : (
     <>
       {items.map((f) => (
         <FoodRow
@@ -244,6 +270,12 @@ export function MealCard({
               {minutes != null ? formatClock(minutes) : timeGroup ? 'Planned' : label}
             </Text>
           </Pressable>
+          {readOnly ? null : (
+            <SmallRound icon="plus" label={`Add food to ${timeGroup ? `the ${minutes != null ? formatClock(minutes) : 'planned'} meal` : label}`} onPress={addFood} />
+          )}
+          {!readOnly && planned.length && onLogPlanned && !items.length ? (
+            <SmallRound icon="camera" label={`Scan what you're eating for ${label || 'this meal'} instead of the plan`} onPress={scanInstead} />
+          ) : null}
           <View style={{ flex: 1, minWidth: 0 }}>
             {minutes != null && !timeGroup ? (
               <T variant="footnote" numberOfLines={1}>
@@ -270,49 +302,6 @@ export function MealCard({
         </View>
         <View style={{ marginLeft: RAIL, gap: Spacing.sm }}>
           {rows}
-          {readOnly ? null : (
-          <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Add food to ${label}`}
-              onPress={addFood}
-              style={({ pressed }) => ({
-                flex: 1,
-                height: 44,
-                borderRadius: 14,
-                borderWidth: 1.5,
-                borderStyle: 'dashed',
-                borderColor: c.line,
-                backgroundColor: pressed ? c.raised : 'transparent',
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 6,
-              })}>
-              <Icon name="plus" size={16} color={c.accentText} strokeWidth={2.4} />
-              <Text style={{ color: c.accentText, fontSize: 15, fontWeight: '600' }}>Add food</Text>
-            </Pressable>
-            {planned.length && onLogPlanned ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Scan what you're eating for ${label} instead of the plan`}
-                onPress={scanInstead}
-                style={({ pressed }) => ({
-                  width: 52,
-                  height: 44,
-                  borderRadius: 14,
-                  borderWidth: 1.5,
-                  borderStyle: 'dashed',
-                  borderColor: c.line,
-                  backgroundColor: pressed ? c.raised : 'transparent',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                })}>
-                <Icon name="camera" size={18} color={c.accentText} strokeWidth={2.2} />
-              </Pressable>
-            ) : null}
-          </View>
-          )}
         </View>
       </View>
     );
@@ -386,6 +375,27 @@ export function MealCard({
       {rows}
     </View>
   );
+}
+
+/** A small round button beside a meal's time (add food, scan instead of the plan). */
+function SmallRound({ icon, label, onPress }: { icon: 'plus' | 'camera'; label: string; onPress: () => void }) {
+  const c = useTheme();
+  return (
+    <PressableScale
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      hitSlop={6}
+      style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: c.raised, alignItems: 'center', justifyContent: 'center' }}>
+      <Icon name={icon} size={icon === 'plus' ? 16 : 15} color={c.accentText} strokeWidth={2.4} />
+    </PressableScale>
+  );
+}
+
+/** "Espresso (double shot)" → "Espresso": names without their details, for the collapsed day. */
+export function shortName(name: string): string {
+  const cut = name.split(/\s*[(·]\s*/)[0].trim();
+  return cut || name;
 }
 
 /** "19 (P)": a meal's grams of one macro, with its letter in a small circle. */

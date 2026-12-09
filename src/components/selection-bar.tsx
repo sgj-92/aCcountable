@@ -19,7 +19,7 @@ const ABOVE_TAB_BAR = Platform.OS === 'web' ? 16 : 62 + 12;
 
 /**
  * Replaces the quick-log bar while foods are selected on Today. The main button logs the
- * selected planned foods, or sets the time of the logged ones; ••• has the rest (move to a meal,
+ * selected planned foods, or changes the day and time of the logged ones; ••• has the rest (move to a meal,
  * log again today, delete).
  */
 export function SelectionBar({
@@ -101,7 +101,7 @@ export function SelectionBar({
     showMenu(
       [
         ...(planned.length && foods.length ? [{ label: `Log ${plural(planned.length, 'planned food')}`, onPress: logPlanned }] : []),
-        ...(foods.length ? [{ label: 'Set the time', onPress: setTime }] : []),
+        ...(foods.length ? [{ label: 'Change day & time', onPress: setTime }] : []),
         ...(timeMode
           ? []
           : [
@@ -119,7 +119,7 @@ export function SelectionBar({
   // The main action: log planned foods if that's all that's picked; otherwise set the time.
   const primary = planned.length && !foods.length
     ? { label: `Log ${planned.length}`, icon: 'check' as const, onPress: logPlanned }
-    : { label: 'Time', icon: 'clock' as const, onPress: setTime };
+    : { label: 'When', icon: 'clock' as const, onPress: setTime };
 
   return (
     <View
@@ -166,7 +166,7 @@ export function SelectionBar({
       </PressableScale>
       <PressableScale
         accessibilityRole="button"
-        accessibilityLabel={primary.label === 'Time' ? `Set the time of ${plural(foods.length, 'food')}` : `Log ${plural(planned.length, 'planned food')}`}
+        accessibilityLabel={primary.label === 'When' ? `Change the day and time of ${plural(foods.length, 'food')}` : `Log ${plural(planned.length, 'planned food')}`}
         onPress={primary.onPress}
         disabled={none || busy}
         style={({ pressed }) => ({

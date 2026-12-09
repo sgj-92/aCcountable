@@ -1,6 +1,7 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 
+import { DayField, dayLabel } from '@/components/day-field';
 import { MealPicker } from '@/components/meal-picker';
 import { Overline } from '@/components/sheet';
 import { minutesOf, TimeField } from '@/components/time-field';
@@ -15,7 +16,7 @@ import { eatenMinutes, SLOT_KEYS } from '@/lib/meals';
 import { listPlanItems, updatePlanItem } from '@/lib/plans';
 
 /**
- * Set when a meal was eaten, or move it to another meal. Opened from a meal's time pill on Today:
+ * Set when a meal was eaten (day and time), or move it to another meal. Opened from a meal's time pill on Today:
  * with `meal`, the whole meal (and its planned foods); with `ids`, just those entries (a time group).
  */
 export default function MealTimeSheet() {
@@ -38,6 +39,9 @@ export default function MealTimeSheet() {
   const first = data?.entries.map(eatenMinutes).filter((m): m is number => m != null).sort((a, b) => a - b)[0];
   const [time, setTime] = useState<string | null>(null);
   const [target, setTarget] = useState<Meal | null>(null);
+  // Another day: the foods move to it (planned foods stay on this day's plan).
+  const [day, setDay] = useState(date);
+  const moveDay = day !== date;
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -57,7 +61,11 @@ export default function MealTimeSheet() {
     try {
       await updateFoods(
         data!.entries.map((f) => f.id),
-        { ...(minutes != null ? { eaten_at: minutes } : {}), ...(target ? { meal: target } : {}) },
+        {
+          ...(minutes != null ? { eaten_at: minutes } : {}),
+          ...(target ? { meal: target } : {}),
+          ...(moveDay ? { date: day } : {}),
+        },
       );
       if (target && target !== fromMeal) {
         await Promise.all(data!.planned.map((p) => updatePlanItem(p.id, { meal: target })));
@@ -71,7 +79,9 @@ export default function MealTimeSheet() {
 
   return (
     <Screen padTop={false}>
-      <Stack.Screen options={{ title: timeMode ? 'Time eaten' : ids.length > 1 ? `${ids.length} foods` : label }} />
+      <Stack.Screen
+        options={{ title: ids.length > 1 ? `${ids.length} foods` : timeMode || ids.length ? 'When eaten' : label }}
+      />
       <T variant="footnote">
         {data.entries.length
           ? `${data.entries.length} food${data.entries.length === 1 ? '' : 's'} · ${fmt(kcal)} kcal`
@@ -80,7 +90,16 @@ export default function MealTimeSheet() {
             : 'Nothing logged here yet'}
       </T>
       {data.entries.length ? (
-        <TimeField value={timeText} onChange={setTime} emptyLabel="When logged" />
+        <>
+          <DayField value={day} onChange={setDay} />
+          <TimeField value={timeText} onChange={setTime} emptyLabel="When logged" />
+          {moveDay ? (
+            <T variant="footnote">
+              {data.entries.length === 1 ? 'It moves' : 'They move'} to {['Today', 'Yesterday', 'Tomorrow'].includes(dayLabel(day)) ? dayLabel(day).toLowerCase() : dayLabel(day)}
+              {data.planned.length ? '. Planned foods stay on this day’s plan.' : '.'}
+            </T>
+          ) : null}
+        </>
       ) : null}
       {!timeMode ? (
         <>
@@ -102,7 +121,7 @@ export default function MealTimeSheet() {
         size="L"
         onPress={save}
         loading={busy}
-        disabled={invalid || (time == null && target == null) || (data.entries.length === 0 && data.planned.length === 0)}
+        disabled={invalid || (time == null && target == null && !moveDay) || (data.entries.length === 0 && data.planned.length === 0)}
         style={{ marginTop: Spacing.md }}
       />
     </Screen>

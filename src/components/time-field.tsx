@@ -32,7 +32,7 @@ export function TimeField({
         <Field
           style={{ flex: 1 }}
           label={label}
-          placeholder={`${emptyLabel} (${nowText})`}
+          placeholder={emptyLabel === 'Now' ? `Now (${nowText})` : emptyLabel}
           value={value}
           onChangeText={(t) => onChange(formatClockInput(t))}
           keyboardType="number-pad"
