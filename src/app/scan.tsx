@@ -93,7 +93,11 @@ export default function ScanScreen() {
     plannedKcal?: string;
     /** Minutes after midnight it was eaten (from a time group on Today). */
     time?: string;
+    /** Building a meal: what's scanned joins this group (id and name). */
+    group?: string;
+    groupName?: string;
   }>();
+  const groupFields = params.group ? { group_id: params.group, group_name: params.groupName || 'Meal' } : {};
   const eatenAt = params.time && Number.isFinite(Number(params.time)) ? Number(params.time) : null;
   const { profile } = useProfile();
   const timeMode = profile?.meal_mode === 'time';
@@ -284,6 +288,7 @@ export default function ScanScreen() {
               source: 'photo',
               source_ref: null,
               ai_confidence: worst,
+              ...groupFields,
             },
           ]
         : included.map((i) => ({
@@ -300,6 +305,7 @@ export default function ScanScreen() {
             source: 'photo',
             source_ref: null,
             ai_confidence: i.confidence,
+            ...groupFields,
           }));
     try {
       await addFood(entries);

@@ -664,11 +664,21 @@ function GroupRow({
             <FoodRow key={e.id} entry={e} slots={slots} onChanged={onChanged} boxed={boxed} readOnly={readOnly} onComment={onComment} />
           ))}
           {readOnly ? null : (
-            <Pressable accessibilityRole="button" onPress={edit} hitSlop={6} style={{ paddingVertical: 8, paddingLeft: 4 }}>
-              <T variant="footnote" color={c.accentText} style={{ fontWeight: '700' }}>
-                Rename or ungroup
-              </T>
-            </Pressable>
+            <View style={{ flexDirection: 'row', gap: Spacing.lg, paddingVertical: 8, paddingLeft: 4 }}>
+              <Pressable
+                accessibilityRole="button"
+                hitSlop={6}
+                onPress={() => router.push({ pathname: '/build-meal', params: { date, group: id, name } })}>
+                <T variant="footnote" color={c.accentText} style={{ fontWeight: '700' }}>
+                  + Add a food
+                </T>
+              </Pressable>
+              <Pressable accessibilityRole="button" onPress={edit} hitSlop={6}>
+                <T variant="footnote" color={c.accentText} style={{ fontWeight: '700' }}>
+                  Rename or ungroup
+                </T>
+              </Pressable>
+            </View>
           )}
         </View>
       ) : null}

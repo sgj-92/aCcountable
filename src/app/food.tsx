@@ -96,6 +96,9 @@ export default function FoodEditor() {
     pantry?: string;
     /** Minutes after midnight the food was eaten (from a time group on Today). */
     time?: string;
+    /** Building a meal: what's logged joins this group (id and name). */
+    group?: string;
+    groupName?: string;
   }>();
   // Opened from the Pantry: weighing a food saves it to the pantry instead of logging it.
   const forPantry = params.pantry === '1';
@@ -143,7 +146,8 @@ export default function FoodEditor() {
   const logMeal: Meal = timeMode
     ? slotForMinutes(slots, eatenAt ?? new Date().getHours() * 60 + new Date().getMinutes(), fastingWindow)
     : meal;
-  const timeFields = { meal: logMeal, eaten_at: eatenAt };
+  const groupFields = params.group ? { group_id: params.group, group_name: params.groupName || 'Meal' } : {};
+  const timeFields = { meal: logMeal, eaten_at: eatenAt, ...groupFields };
   const isToday = date === today();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -399,7 +403,7 @@ export default function FoodEditor() {
     setError(null);
     try {
       const { id: _id, created_at: _created, ...rest } = f;
-      const newId = await addFoodEntry({ ...rest, date, ...timeFields, group_id: null, group_name: null });
+      const newId = await addFoodEntry({ ...rest, date, group_id: null, group_name: null, ...timeFields });
       if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       setLogged({ id: newId, label: `${f.name} · ${fmt(f.kcal)} kcal` });
     } catch (e) {

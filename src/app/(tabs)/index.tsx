@@ -142,6 +142,7 @@ export default function TodayScreen() {
       onLogSession={() => router.push({ pathname: '/training', params: { date } })}
       onWeighIn={() => router.push('/weigh-in')}
       onLogDay={() => router.push({ pathname: '/log-day', params: { date } })}
+      onBuildMeal={() => router.push({ pathname: '/build-meal', params: { date, meal: defaultMeal } })}
     />
   );
 

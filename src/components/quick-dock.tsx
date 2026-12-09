@@ -16,7 +16,10 @@ export function QuickActions({
   onLogSession,
   onWeighIn,
   onLogDay,
+  onBuildMeal,
 }: {
+  /** Name a meal, then scan or search each food in it. */
+  onBuildMeal?: () => void;
   /** Describe the day so far and log it all at once with AI. */
   onLogDay?: () => void;
   onScan: () => void;
@@ -60,9 +63,10 @@ export function QuickActions({
       </PressableScale>
       <PressableScale
         accessibilityRole="button"
-        accessibilityLabel="More: log your day, a session or weight"
+        accessibilityLabel="More: build a meal, log your day, a session or weight"
         onPress={() =>
           showMenu([
+            ...(onBuildMeal ? [{ label: 'Build a meal (scan each food)', onPress: onBuildMeal }] : []),
             ...(onLogDay ? [{ label: 'Log your day with AI', onPress: onLogDay }] : []),
             { label: 'Log session', onPress: onLogSession },
             { label: 'Weigh in', onPress: onWeighIn },
