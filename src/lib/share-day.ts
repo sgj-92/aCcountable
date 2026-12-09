@@ -1,0 +1,87 @@
+/**
+ * The day as one picture to share: training, what was eaten (grouped by meal or by time) and
+ * calories and macros against the day's targets. Pure, so the picture matches Today.
+ */
+import type { FoodEntry, TrainingSession } from './api';
+import { formatClock } from './fasting';
+import { eatenMinutes, type MealSlot } from './meals';
+import { sumTotals } from './nutrition';
+
+export interface ShareMeal {
+  /** "08:15", or a meal's name (with its time when known: "Meal 1 · 08:15"). */
+  title: string;
+  kcal: number;
+  foods: string[];
+}
+
+export interface ShareTraining {
+  label: string;
+  minutes: number;
+  /** What it adds to the day's target (kcal). */
+  kcal: number | null;
+}
+
+export interface ShareDaySummary {
+  eaten: { kcal: number; protein: number; carbs: number; fat: number };
+  target: { kcal: number; protein: number; carbs: number; fat: number };
+  training: ShareTraining[];
+  meals: ShareMeal[];
+  foodCount: number;
+}
+
+/** "Espresso (double shot)" → "Espresso": a food's name without its details. */
+export function shortFoodName(name: string): string {
+  const cut = name.split(/\s*[(·]\s*/)[0].trim();
+  return cut || name;
+}
+
+/** Food grouped as Today shows it: by meal, or (meals by time) by the hour it was eaten. */
+export function shareMeals(food: FoodEntry[], slots: MealSlot[], byTime: boolean): ShareMeal[] {
+  const sorted = [...food].sort((a, b) => (eatenMinutes(a) ?? 1e9) - (eatenMinutes(b) ?? 1e9));
+  const groups = new Map<string, { first: number | null; label: string | null; items: FoodEntry[] }>();
+  for (const f of sorted) {
+    const m = eatenMinutes(f);
+    const key = byTime ? (m == null ? 'unknown' : `h${Math.floor(m / 60)}`) : f.meal;
+    const g = groups.get(key) ?? { first: m, label: byTime ? null : (slots.find((s) => s.key === f.meal)?.label ?? 'Other'), items: [] };
+    g.items.push(f);
+    groups.set(key, g);
+  }
+  const list = [...groups.entries()];
+  // By meal: in the meals' order; by time: earliest first.
+  if (!byTime) list.sort(([a], [b]) => slots.findIndex((s) => s.key === a) - slots.findIndex((s) => s.key === b));
+  return list.map(([, g]) => ({
+    title: g.label
+      ? g.first != null
+        ? `${g.label} · ${formatClock(g.first)}`
+        : g.label
+      : g.first != null
+        ? formatClock(g.first)
+        : 'Other',
+    kcal: Math.round(g.items.reduce((t, f) => t + f.kcal, 0)),
+    foods: g.items.map((f) => shortFoodName(f.name)),
+  }));
+}
+
+export function shareDaySummary(opts: {
+  food: FoodEntry[];
+  sessions: TrainingSession[];
+  slots: MealSlot[];
+  byTime: boolean;
+  target: { kcal: number; protein: number; carbs: number; fat: number };
+  /** kcal each session adds to the target (null when unknown). */
+  sessionKcal: (s: TrainingSession) => number | null;
+  sessionName: (s: TrainingSession) => string;
+}): ShareDaySummary {
+  const t = sumTotals(opts.food);
+  return {
+    eaten: { kcal: Math.round(t.kcal), protein: t.proteinG, carbs: t.carbsG, fat: t.fatG },
+    target: opts.target,
+    training: opts.sessions.map((s) => ({
+      label: opts.sessionName(s),
+      minutes: s.actual_duration_min ?? s.duration_min,
+      kcal: opts.sessionKcal(s),
+    })),
+    meals: shareMeals(opts.food, opts.slots, opts.byTime),
+    foodCount: opts.food.length,
+  };
+}

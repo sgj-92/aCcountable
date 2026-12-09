@@ -116,6 +116,7 @@ export default function TodayScreen() {
       onNext={() => setDate(addDays(date, 1))}
       nextDim={isToday}
       back={isToday ? null : { label: 'Back to today', onPress: () => setDate(today()) }}
+      onShare={() => router.push({ pathname: '/share-day', params: { date } })}
     />
   );
 

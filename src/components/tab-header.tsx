@@ -1,5 +1,6 @@
 import { View } from 'react-native';
 
+import { Icon } from '@/components/icon';
 import { PressableScale } from '@/components/pressable-scale';
 import { IconButton, Row, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -17,7 +18,10 @@ export function TabHeader({
   nextDim,
   back,
   unit = 'day',
+  onShare,
 }: {
+  /** A share button before the arrows (Today: share the day as a picture). */
+  onShare?: () => void;
   /** For the arrows' spoken labels: "Previous day", "Next week". */
   unit?: 'day' | 'week';
   title: string;
@@ -53,6 +57,22 @@ export function TabHeader({
               <T color={c.accentText} style={{ fontSize: 13, fontWeight: '700' }}>
                 ↩ {back.label.replace(/^Back to /, '').replace(/^./, (s) => s.toUpperCase())}
               </T>
+            </PressableScale>
+          ) : null}
+          {onShare ? (
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="Share this day as a picture"
+              onPress={onShare}
+              style={({ pressed }) => ({
+                width: 44,
+                height: 44,
+                borderRadius: 22,
+                backgroundColor: pressed ? c.pressed : c.raised,
+                alignItems: 'center',
+                justifyContent: 'center',
+              })}>
+              <Icon name="share" size={20} color={c.text} strokeWidth={2.1} />
             </PressableScale>
           ) : null}
           <IconButton glyph="‹" label={`Previous ${unit}`} onPress={onPrev} />

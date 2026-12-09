@@ -17,6 +17,7 @@ import { formatClock } from '@/lib/fasting';
 import type { MealTime } from '@/lib/meal-times';
 import { eatenMinutes, type MealSlot } from '@/lib/meals';
 import { amountLabel, deletePlanItems, type PlanItem } from '@/lib/plans';
+import { shortFoodName } from '@/lib/share-day';
 
 /** Something picked on Today: a food you logged, or a planned food (with the plan's amount). */
 export type Picked = { kind: 'food'; entry: FoodEntry } | { kind: 'plan'; item: PlanItem; grams: number };
@@ -199,11 +200,11 @@ export function MealCard({
       disabled={!onExpand}
       style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, paddingTop: 2, paddingBottom: variant === 'card' ? 12 : 2 })}>
       <T variant="footnote" numberOfLines={2}>
-        {items.length ? items.map((f) => shortName(f.name)).join(', ') : null}
+        {items.length ? items.map((f) => shortFoodName(f.name)).join(', ') : null}
         {planned.length ? (
           <Text style={{ color: c.text3 }}>
             {items.length ? ' · planned: ' : 'Planned: '}
-            {planned.map((p) => shortName(p.item.name)).join(', ')}
+            {planned.map((p) => shortFoodName(p.item.name)).join(', ')}
           </Text>
         ) : null}
       </T>
@@ -390,12 +391,6 @@ function SmallRound({ icon, label, onPress }: { icon: 'plus' | 'camera'; label: 
       <Icon name={icon} size={icon === 'plus' ? 16 : 15} color={c.accentText} strokeWidth={2.4} />
     </PressableScale>
   );
-}
-
-/** "Espresso (double shot)" → "Espresso": names without their details, for the collapsed day. */
-export function shortName(name: string): string {
-  const cut = name.split(/\s*[(·]\s*/)[0].trim();
-  return cut || name;
 }
 
 /** "19 (P)": a meal's grams of one macro, with its letter in a small circle. */
