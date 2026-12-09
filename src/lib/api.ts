@@ -1,5 +1,5 @@
 import { addDays } from './dates';
-import type { MealKey } from './meals';
+import { eatenMinutes, type MealKey } from './meals';
 import type { Activity, Goal, Intensity, Lifestyle, Sex } from './nutrition';
 import { supabase } from './supabase';
 
@@ -69,6 +69,9 @@ export interface FoodEntry {
   created_at: string;
   /** When it was eaten, minutes after midnight; null = when it was logged. */
   eaten_at?: number | null;
+  /** Grouped with other foods as one ("Latte w/ oat milk"): the same id on each, and the group's name. */
+  group_id?: string | null;
+  group_name?: string | null;
 }
 
 export type NewTrainingSession = Omit<TrainingSession, 'id'>;
@@ -192,7 +195,7 @@ export async function copyPreviousWeek(weekStart: string): Promise<number> {
 // ───────────── food ─────────────
 
 const FOOD_COLUMNS =
-  'id,date,meal,name,serving,kcal,protein_g,carbs_g,fat_g,grams,source,source_ref,ai_confidence,created_at,eaten_at';
+  'id,date,meal,name,serving,kcal,protein_g,carbs_g,fat_g,grams,source,source_ref,ai_confidence,created_at,eaten_at,group_id,group_name';
 
 export async function listFood(from: string, to: string): Promise<FoodEntry[]> {
   const res = await supabase
@@ -231,6 +234,40 @@ export async function updateFoods(ids: string[], patch: Partial<NewFoodEntry>): 
 export async function updateFood(id: string, patch: Partial<NewFoodEntry>): Promise<void> {
   const res = await supabase.from('food_entries').update(patch).eq('id', id);
   if (res.error) throw new Error(res.error.message);
+}
+
+/** A new id for a group of foods. */
+export const newGroupId = () => `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+
+/** Groups foods as one, named (they take the first one's meal and time, so they stay together). */
+export async function groupFoods(entries: FoodEntry[], name: string): Promise<void> {
+  const at = (e: FoodEntry) => eatenMinutes(e) ?? 1e9;
+  const first = [...entries].sort((a, b) => at(a) - at(b))[0];
+  if (!first) return;
+  await updateFoods(
+    entries.map((e) => e.id),
+    {
+      group_id: newGroupId(),
+      group_name: name.trim().slice(0, 200),
+      meal: first.meal,
+      eaten_at: eatenMinutes(first),
+      date: first.date,
+    },
+  );
+}
+
+export async function ungroupFoods(ids: string[]): Promise<void> {
+  await updateFoods(ids, { group_id: null, group_name: null });
+}
+
+/** Copies of entries (e.g. "log again"), with any groups among them kept together under new ids. */
+export function copyEntries(entries: FoodEntry[], patch: Partial<NewFoodEntry>): NewFoodEntry[] {
+  const ids = new Map<string, string>();
+  return entries.map(({ id: _id, created_at: _created, ...rest }) => ({
+    ...rest,
+    group_id: rest.group_id ? (ids.get(rest.group_id) ?? ids.set(rest.group_id, newGroupId()).get(rest.group_id)!) : null,
+    ...patch,
+  }));
 }
 
 export async function deleteFood(id: string): Promise<void> {

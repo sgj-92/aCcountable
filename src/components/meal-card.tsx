@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
@@ -14,6 +14,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { addFoodEntry, deleteFood, updateFood, type FoodEntry } from '@/lib/api';
 import { today } from '@/lib/dates';
 import { formatClock } from '@/lib/fasting';
+import { foodUnits, unitName } from '@/lib/food-groups';
 import type { MealTime } from '@/lib/meal-times';
 import { eatenMinutes, type MealSlot } from '@/lib/meals';
 import { amountLabel, deletePlanItems, type PlanItem } from '@/lib/plans';
@@ -28,8 +29,10 @@ export interface FoodSelection {
   active: boolean;
   picked: ReadonlyMap<string, Picked>;
   toggle: (p: Picked) => void;
-  /** Starts selecting, with this one picked (or none). */
-  start: (p?: Picked) => void;
+  /** Starts selecting, with these picked (or none). */
+  start: (p?: Picked | Picked[]) => void;
+  /** Picks or unpicks several at once (a group's foods). */
+  setMany: (ps: Picked[], on: boolean) => void;
   stop: () => void;
 }
 
@@ -200,7 +203,11 @@ export function MealCard({
       disabled={!onExpand}
       style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, paddingTop: 2, paddingBottom: variant === 'card' ? 12 : 2 })}>
       <T variant="footnote" numberOfLines={2}>
-        {items.length ? items.map((f) => shortFoodName(f.name)).join(', ') : null}
+        {items.length
+          ? foodUnits(items)
+              .map((u) => shortFoodName(unitName(u)))
+              .join(', ')
+          : null}
         {planned.length ? (
           <Text style={{ color: c.text3 }}>
             {items.length ? ' · planned: ' : 'Planned: '}
@@ -214,17 +221,32 @@ export function MealCard({
     items.length || planned.length ? summary : null
   ) : (
     <>
-      {items.map((f) => (
-        <FoodRow
-          key={f.id}
-          entry={f}
-          slots={slots}
-          onChanged={onChanged}
-          boxed={variant === 'timeline'}
-          readOnly={readOnly}
-          onComment={onComment ? () => onComment(`${label} · ${f.name} (${fmt(f.kcal)} kcal)`) : undefined}
-        />
-      ))}
+      {foodUnits(items).map((u) =>
+        u.kind === 'food' ? (
+          <FoodRow
+            key={u.entry.id}
+            entry={u.entry}
+            slots={slots}
+            onChanged={onChanged}
+            boxed={variant === 'timeline'}
+            readOnly={readOnly}
+            onComment={onComment ? () => onComment(`${label} · ${u.entry.name} (${fmt(u.entry.kcal)} kcal)`) : undefined}
+          />
+        ) : (
+          <GroupRow
+            key={u.id}
+            id={u.id}
+            name={u.name}
+            entries={u.entries}
+            date={date}
+            slots={slots}
+            onChanged={onChanged}
+            boxed={variant === 'timeline'}
+            readOnly={readOnly}
+            onComment={onComment ? () => onComment(`${label} · ${u.name} (${fmt(u.entries.reduce((t, e) => t + e.kcal, 0))} kcal)`) : undefined}
+          />
+        ),
+      )}
       {planned.map(({ item, grams }) => (
         <PlannedRow
           key={item.id}
@@ -528,6 +550,129 @@ function FoodRow({
     <View style={{ borderRadius: 16, overflow: 'hidden', boxShadow: c.e1 === 'none' ? undefined : c.e1 }}>{row}</View>
   ) : (
     row
+  );
+}
+
+/**
+ * Foods grouped as one ("Latte w/ oat milk"): its name and the totals, with an arrow that opens it
+ * to show (and edit) what's in it. Selecting picks all its foods.
+ */
+function GroupRow({
+  id,
+  name,
+  entries,
+  date,
+  slots,
+  onChanged,
+  boxed,
+  readOnly,
+  onComment,
+}: {
+  id: string;
+  name: string;
+  entries: FoodEntry[];
+  date: string;
+  slots: MealSlot[];
+  onChanged: () => void;
+  boxed?: boolean;
+  readOnly?: boolean;
+  onComment?: () => void;
+}) {
+  const c = useTheme();
+  const [open, setOpen] = useState(false);
+  const selection = useContext(FoodSelectionContext);
+  const selecting = !readOnly && !!selection?.active;
+  const picks: Picked[] = entries.map((entry) => ({ kind: 'food', entry }));
+  const checked = !!selection && entries.every((e) => selection.picked.has(e.id));
+  const kcal = entries.reduce((t, e) => t + e.kcal, 0);
+  const sum = (k: 'protein_g' | 'carbs_g' | 'fat_g') => entries.reduce((t, e) => t + (e[k] || 0), 0);
+  const meta = `${entries.length} item${entries.length === 1 ? '' : 's'} · P ${fmt(sum('protein_g'))} · C ${fmt(sum('carbs_g'))} · F ${fmt(sum('fat_g'))}`;
+  const removeAll = () =>
+    Alert.alert(`Delete ${name}?`, `${entries.length} food${entries.length === 1 ? '' : 's'}: ${entries.map((e) => e.name).join(', ')}`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await Promise.all(entries.map((e) => deleteFood(e.id)));
+            onChanged();
+          } catch (e) {
+            Alert.alert('Couldn’t delete it', e instanceof Error ? e.message : String(e));
+          }
+        },
+      },
+    ]);
+  const edit = () => router.push({ pathname: '/group-foods', params: { date, group: id } });
+
+  const row = (
+    <SwipeToDelete enabled={!readOnly && !selecting} label="Delete" name={name} onDelete={removeAll}>
+      <Pressable
+        accessibilityRole={selecting ? 'checkbox' : 'button'}
+        accessibilityState={selecting ? { checked } : { expanded: open }}
+        accessibilityLabel={`${name}, ${fmt(kcal)} kcal. ${meta}`}
+        accessibilityHint={selecting ? undefined : open ? 'Hides what’s in it' : 'Shows what’s in it'}
+        onPress={selecting ? () => selection!.setMany(picks, !checked) : () => setOpen(!open)}
+        onLongPress={readOnly ? undefined : selecting ? () => selection!.setMany(picks, !checked) : selection ? () => selection.start(picks) : edit}
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: Spacing.md,
+          minHeight: 56,
+          paddingVertical: 10,
+          paddingRight: Spacing.sm,
+          ...(boxed ? { paddingLeft: Spacing.lg, paddingRight: Spacing.lg, minHeight: 60 } : { borderTopWidth: 1, borderTopColor: c.line }),
+          backgroundColor: pressed || checked ? c.raised : c.surface,
+        })}>
+        {selecting ? <SelectTick checked={checked} /> : null}
+        <View style={{ flex: 1, gap: 2 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <T numberOfLines={1} style={{ flexShrink: 1, fontWeight: '600' }}>
+              {name}
+            </T>
+            <View style={{ transform: [{ rotate: open ? '90deg' : '0deg' }] }}>
+              <Icon name="chevron-right" size={15} color={c.text2} strokeWidth={2.4} />
+            </View>
+          </View>
+          <T variant="footnote" numberOfLines={1} style={{ fontVariant: ['tabular-nums'] }}>
+            {meta}
+          </T>
+        </View>
+        <Num size="xs">{fmt(kcal)}</Num>
+      </Pressable>
+    </SwipeToDelete>
+  );
+
+  return (
+    <View style={{ gap: boxed ? Spacing.xs : 0 }}>
+      {boxed ? (
+        <View style={{ borderRadius: 16, overflow: 'hidden', boxShadow: c.e1 === 'none' ? undefined : c.e1 }}>{row}</View>
+      ) : (
+        row
+      )}
+      {open && !selecting ? (
+        // What's in it: each food as usual (tap to edit, swipe to delete), set in under the group.
+        <View
+          style={{
+            marginLeft: boxed ? Spacing.lg : Spacing.md,
+            paddingLeft: Spacing.sm,
+            borderLeftWidth: 2,
+            borderLeftColor: c.line,
+            gap: boxed ? Spacing.xs : 0,
+          }}>
+          {entries.map((e) => (
+            <FoodRow key={e.id} entry={e} slots={slots} onChanged={onChanged} boxed={boxed} readOnly={readOnly} onComment={onComment} />
+          ))}
+          {readOnly ? null : (
+            <Pressable accessibilityRole="button" onPress={edit} hitSlop={6} style={{ paddingVertical: 8, paddingLeft: 4 }}>
+              <T variant="footnote" color={c.accentText} style={{ fontWeight: '700' }}>
+                Rename or ungroup
+              </T>
+            </Pressable>
+          )}
+        </View>
+      ) : null}
+    </View>
   );
 }
 

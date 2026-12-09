@@ -76,8 +76,18 @@ export default function TodayScreen() {
     start: (p) => {
       if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
       setSelecting(true);
-      setPicked(new Map(p ? [[pickedId(p), p]] : []));
+      const list = p ? (Array.isArray(p) ? p : [p]) : [];
+      setPicked(new Map(list.map((x) => [pickedId(x), x])));
     },
+    setMany: (ps, on) =>
+      setPicked((m) => {
+        const n = new Map(m);
+        for (const p of ps) {
+          if (on) n.set(pickedId(p), p);
+          else n.delete(pickedId(p));
+        }
+        return n;
+      }),
     stop: stopSelecting,
   };
 

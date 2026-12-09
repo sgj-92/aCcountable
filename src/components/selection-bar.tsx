@@ -10,7 +10,7 @@ import { showMenu } from '@/components/menu';
 import { PressableScale } from '@/components/pressable-scale';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { addFood, deleteFood, updateFoods, type Meal } from '@/lib/api';
+import { addFood, copyEntries, deleteFood, ungroupFoods, updateFoods, type Meal } from '@/lib/api';
 import { today } from '@/lib/dates';
 import type { MealSlot } from '@/lib/meals';
 import { deletePlanItems, logPlanItem, updatePlanItem } from '@/lib/plans';
@@ -66,6 +66,18 @@ export function SelectionBar({
     router.push({ pathname: '/meal-time', params: { date, ids: foods.map((f) => f.id).join(',') } });
     selection.stop();
   };
+  // Grouping: two or more foods become one named row; picked groups can be split up again.
+  const groupIds = [...new Set(foods.map((f) => f.group_id).filter((g): g is string => !!g))];
+  const groupThem = () => {
+    router.push({ pathname: '/group-foods', params: { date, ids: foods.map((f) => f.id).join(',') } });
+    selection.stop();
+  };
+  const renameGroup = () => {
+    router.push({ pathname: '/group-foods', params: { date, group: groupIds[0] } });
+    selection.stop();
+  };
+  const ungroup = () =>
+    run('ungroup them', () => ungroupFoods(foods.filter((f) => f.group_id).map((f) => f.id)));
   const moveTo = (meal: Meal) =>
     run('move them', async () => {
       if (foods.length) await updateFoods(foods.map((f) => f.id), { meal });
@@ -73,7 +85,7 @@ export function SelectionBar({
     });
   const logAgain = () =>
     run('log them again', () =>
-      addFood(foods.map(({ id: _id, created_at: _created, eaten_at: _at, ...rest }) => ({ ...rest, date: today(), eaten_at: null }))),
+      addFood(copyEntries(foods, { date: today(), eaten_at: null })),
     );
   const remove = () =>
     Alert.alert(
@@ -101,6 +113,9 @@ export function SelectionBar({
     showMenu(
       [
         ...(planned.length && foods.length ? [{ label: `Log ${plural(planned.length, 'planned food')}`, onPress: logPlanned }] : []),
+        ...(foods.length >= 2 ? [{ label: 'Group as one…', onPress: groupThem }] : []),
+        ...(groupIds.length === 1 && foods.every((f) => f.group_id === groupIds[0]) ? [{ label: 'Rename group…', onPress: renameGroup }] : []),
+        ...(groupIds.length ? [{ label: groupIds.length === 1 ? 'Ungroup' : 'Ungroup all', onPress: ungroup }] : []),
         ...(foods.length ? [{ label: 'Change day & time', onPress: setTime }] : []),
         ...(timeMode
           ? []

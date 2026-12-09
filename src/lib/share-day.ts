@@ -4,6 +4,7 @@
  */
 import type { FoodEntry, TrainingSession } from './api';
 import { formatClock } from './fasting';
+import { foodUnits, unitName } from './food-groups';
 import { eatenMinutes, type MealSlot } from './meals';
 import { sumTotals } from './nutrition';
 
@@ -58,7 +59,8 @@ export function shareMeals(food: FoodEntry[], slots: MealSlot[], byTime: boolean
         ? formatClock(g.first)
         : 'Other',
     kcal: Math.round(g.items.reduce((t, f) => t + f.kcal, 0)),
-    foods: g.items.map((f) => shortFoodName(f.name)),
+    // A group shows as its name ("Latte w/ oat milk"), not each food in it.
+    foods: foodUnits(g.items).map((u) => shortFoodName(unitName(u))),
   }));
 }
 
