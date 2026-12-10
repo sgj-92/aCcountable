@@ -4,6 +4,7 @@ import { Alert, Pressable, ScrollView, Switch, TextInput, View } from 'react-nat
 
 import { Icon } from '@/components/icon';
 
+import { HealthWorkouts } from '@/components/health-workouts';
 import { FOOTER_SPACE, SheetFooter } from '@/components/sheet';
 import { StatusPill } from '@/components/tiles';
 import { Button, Card, ErrorText, Field, fmt, IconButton, Loading, Num, Row, Screen, Segmented, T } from '@/components/ui';
@@ -44,6 +45,8 @@ export default function TrainingEditor() {
   const [actualDuration, setActualDuration] = useState('');
   const [notes, setNotes] = useState('');
   const [startTime, setStartTime] = useState('');
+  /** The Health workout the form was filled from, if any. */
+  const [healthId, setHealthId] = useState<string | null>(null);
   const [showOverride, setShowOverride] = useState(false);
   const [durationFocused, setDurationFocused] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -241,6 +244,26 @@ export default function TrainingEditor() {
           <T variant="headline">{date === today() ? `Today · ${formatDay(date)}` : formatDay(date)}</T>
           <IconButton glyph="›" label="Next day" background="transparent" onPress={() => setDate(addDays(date, 1))} />
         </Row>
+
+        <HealthWorkouts
+          profile={profile}
+          date={date}
+          editingId={id}
+          usingId={healthId}
+          onUse={(w) => {
+            // Everything the watch recorded: what it was, when, how long, and what it burned.
+            setHealthId(w.healthId);
+            setWhoopActivity(w.activityName);
+            setActivity(w.activity);
+            setDuration(String(w.durationMin));
+            setStartTime(w.startedAt.slice(11, 16));
+            setActualKcal(w.kcal != null ? String(w.kcal) : '');
+            setActualDuration(String(w.durationMin));
+            setOverride('');
+            setShowOverride(false);
+            if (!notes.trim() && healthName) setNotes(`From ${healthName}`);
+          }}
+        />
 
         <ActivityPicker
           source={whoopShown ? 'WHOOP' : 'History'}

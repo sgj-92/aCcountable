@@ -22,7 +22,15 @@ import {
 } from './api';
 import { addDays, today } from './dates';
 import { health, type HealthDay } from './health';
-import { localDate, sessionsToAdd, toWorkoutRows, unusedWorkouts, weighInsToAdd } from './health-sync-logic';
+import {
+  localDate,
+  pairDayWorkouts,
+  sessionsToAdd,
+  toWorkoutRows,
+  unusedWorkouts,
+  weighInsToAdd,
+  type DayWorkout,
+} from './health-sync-logic';
 import { bmr } from './nutrition';
 import { statsFor } from './targets';
 import { weightTrend } from './weight';
@@ -56,6 +64,21 @@ export async function connectHealth(): Promise<boolean> {
 
 export async function disconnectHealth(): Promise<void> {
   await AsyncStorage.multiRemove([ENABLED, LAST_SYNC]).catch(() => {});
+}
+
+/**
+ * The workouts Health has for one day, each with the session already logged for it (if any).
+ * Null when Health isn't linked.
+ */
+export async function healthWorkoutsOn(profile: Profile, date: string): Promise<DayWorkout[] | null> {
+  if (!(await healthEnabled())) return null;
+  const [y, m, d] = date.split('-').map(Number);
+  const stats = statsFor(profile, date);
+  const [workouts, sessions] = await Promise.all([
+    health.workouts(new Date(y, m - 1, d), new Date(y, m - 1, d + 1)),
+    listSessions(date, date),
+  ]);
+  return pairDayWorkouts(workouts, stats ? bmr(stats) : 1800, date, sessions);
 }
 
 export interface HealthSyncResult {

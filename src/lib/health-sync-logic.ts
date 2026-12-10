@@ -107,3 +107,53 @@ export function humanize(key: string): string {
     .trim();
   return words.replace(/\b\w/g, (c) => c.toUpperCase());
 }
+
+/** A day's Health workout (calories null when Health has none), and the session already logged for it. */
+export interface DayWorkout {
+  healthId: string;
+  startedAt: string;
+  date: string;
+  activityName: string;
+  activity: WhoopWorkout['activity'];
+  durationMin: number;
+  kcal: number | null;
+  loggedAs: string | null;
+}
+
+/**
+ * One day's Health workouts for picking in Add session, paired with the sessions already logged
+ * that day: a session whose actual calories or start time match (and isn't paired already) is
+ * that workout's. Unlike the history, workouts with no calories are kept (time and length still help).
+ */
+export function pairDayWorkouts(
+  workouts: HealthWorkout[],
+  bmr: number,
+  date: string,
+  sessions: Pick<TrainingSession, 'id' | 'date' | 'actual_kcal' | 'start_time'>[],
+): DayWorkout[] {
+  const free = [...sessions];
+  return workouts
+    .filter((w) => localDate(w.start) === date && w.end.getTime() - w.start.getTime() >= 60_000)
+    .sort((a, b) => a.start.getTime() - b.start.getTime())
+    .map((w) => {
+      const minutes = (w.end.getTime() - w.start.getTime()) / 60000;
+      const kcal = w.kcal == null || w.kcal <= 0 ? null : Math.round(w.kcalIsTotal ? w.kcal : w.kcal + (bmr / 1440) * minutes);
+      const startedAt = localStamp(w.start);
+      const start = startedAt.slice(11, 16);
+      const i = free.findIndex(
+        (s) =>
+          s.date === date &&
+          ((kcal != null && s.actual_kcal != null && Math.abs(s.actual_kcal - kcal) <= 1) || s.start_time?.slice(0, 5) === start),
+      );
+      return {
+        healthId: w.id,
+        startedAt,
+        date,
+        activityName: w.name.slice(0, 80),
+        activity: mapWhoopActivity(w.name),
+        durationMin: Math.max(1, Math.round(minutes)),
+        kcal,
+        loggedAs: i === -1 ? null : free.splice(i, 1)[0].id,
+      };
+    });
+}

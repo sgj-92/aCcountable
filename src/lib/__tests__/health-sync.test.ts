@@ -1,6 +1,6 @@
 import { describe, expect, it, jest } from '@jest/globals';
 
-import { humanize, sessionsToAdd, toWorkoutRows, unusedWorkouts, weighInsToAdd } from '../health-sync-logic';
+import { humanize, pairDayWorkouts, sessionsToAdd, toWorkoutRows, unusedWorkouts, weighInsToAdd } from '../health-sync-logic';
 
 jest.mock('../supabase', () => ({ supabase: {} }));
 
@@ -66,5 +66,33 @@ describe('unusedWorkouts', () => {
     ];
     const left = unusedWorkouts(rows, [{ date: '2026-12-08', actual_kcal: 640 }]);
     expect(left.map((r) => r.id)).toEqual(['b', 'c']);
+  });
+});
+
+describe('pairDayWorkouts', () => {
+  const w = (h: number, m: number, kcal: number | null, minutes = 45) => ({
+    id: `w${h}`,
+    start: new Date(2026, 11, 9, h, m),
+    end: new Date(2026, 11, 9, h, m + minutes),
+    name: 'Running',
+    kcal,
+    kcalIsTotal: true,
+  });
+
+  it('lists the day by start, marks ones already logged (same calories or start), and keeps ones with no calories', () => {
+    const out = pairDayWorkouts(
+      [w(18, 2, 512), w(7, 0, 300), w(12, 0, null), { ...w(23, 0, 100), start: new Date(2026, 11, 10, 1, 0), end: new Date(2026, 11, 10, 1, 30) }],
+      1800,
+      '2026-12-09',
+      [
+        { id: 'a', date: '2026-12-09', actual_kcal: 512, start_time: null },
+        { id: 'b', date: '2026-12-09', actual_kcal: null, start_time: '07:00:00' },
+      ],
+    );
+    expect(out.map((r) => [r.startedAt.slice(11, 16), r.kcal, r.loggedAs, r.activity])).toEqual([
+      ['07:00', 300, 'b', 'run'],
+      ['12:00', null, null, 'run'],
+      ['18:02', 512, 'a', 'run'],
+    ]);
   });
 });
