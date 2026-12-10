@@ -1,7 +1,7 @@
 import * as Sharing from 'expo-sharing';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useRef, useState, type ComponentRef } from 'react';
-import { Platform, View } from 'react-native';
+import { Platform, Share, View } from 'react-native';
 import { captureRef } from 'react-native-view-shot';
 
 import { SHARE_CARD_WIDTH, ShareDayCard } from '@/components/share-day-card';
@@ -12,7 +12,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { computeWeek, loadWeek } from '@/lib/adaptive';
 import { formatLongDay, isValidISODate, today } from '@/lib/dates';
 import { resolveSlots } from '@/lib/meals';
-import { shareDaySummary } from '@/lib/share-day';
+import { shareDaySummary, shareDayText } from '@/lib/share-day';
 import { sessionKcalDetail, sessionLabel } from '@/lib/targets';
 
 /** Share a day as one picture: training, food, and calories and macros against the targets. */
@@ -22,6 +22,7 @@ export default function ShareDaySheet() {
   const date = params.date && isValidISODate(params.date) ? params.date : today();
   const card = useRef<ComponentRef<typeof View>>(null);
   const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
   const { data, error } = useAsync(() => loadWeek(date), `share:${date}`);
 
@@ -51,6 +52,31 @@ export default function ShareDaySheet() {
   const title =
     day.raw.dayType ?? (sessions.length ? `${sessions.map(sessionLabel).join(' + ')} day` : 'Rest day');
   const diary = view.diary.has(date);
+
+  const text = shareDayText(summary, {
+    dateLabel: formatLongDay(date),
+    title,
+    note: diary ? 'Diary only: not counted' : null,
+  });
+
+  async function shareText() {
+    setShareError(null);
+    try {
+      if (Platform.OS === 'web') {
+        // Web: the browser's share sheet where there is one, otherwise copy it.
+        if (typeof navigator.share === 'function') await navigator.share({ text });
+        else {
+          await navigator.clipboard.writeText(text);
+          setCopied(true);
+        }
+      } else {
+        await Share.share({ message: text });
+      }
+    } catch (e) {
+      // Closing the share sheet isn't an error.
+      if (!(e instanceof Error && e.name === 'AbortError')) setShareError(e instanceof Error ? e.message : String(e));
+    }
+  }
 
   async function share() {
     setBusy(true);
@@ -96,8 +122,15 @@ export default function ShareDaySheet() {
         loading={busy}
         style={{ marginTop: Spacing.md }}
       />
+      <Button
+        title={copied ? 'Copied ✓' : 'Share as text'}
+        variant="secondary"
+        size="L"
+        onPress={shareText}
+      />
       <T variant="footnote" style={{ textAlign: 'center' }}>
-        Send it in a message, post it, or save it to your photos.
+        Send it in a message, post it, or save it to your photos. As text it pastes anywhere: totals, training and
+        each meal on its own line.
       </T>
     </Screen>
   );

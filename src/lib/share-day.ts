@@ -87,3 +87,40 @@ export function shareDaySummary(opts: {
     foodCount: opts.food.length,
   };
 }
+
+const n = (v: number) => Math.round(v).toLocaleString('en-GB');
+
+/**
+ * The same day as plain text for a message: reads well in iMessage, WhatsApp or an email, with
+ * no markup that only some apps render. Adherence-neutral, like the picture.
+ */
+export function shareDayText(s: ShareDaySummary, opts: { dateLabel: string; title: string; note?: string | null }): string {
+  const { eaten, target } = s;
+  const diff = Math.round(eaten.kcal - target.kcal);
+  const vs = diff === 0 ? 'on target' : diff > 0 ? `${n(diff)} over` : `${n(-diff)} left`;
+  const lines = [
+    `${opts.dateLabel} · ${opts.title}`,
+    '',
+    `🔥 ${n(eaten.kcal)} / ${n(target.kcal)} kcal (${vs})`,
+    `Protein ${n(eaten.protein)} / ${n(target.protein)} g`,
+    `Fat ${n(eaten.fat)} / ${n(target.fat)} g`,
+    `Carbs ${n(eaten.carbs)} / ${n(target.carbs)} g`,
+  ];
+  if (opts.note) lines.push(opts.note);
+  lines.push('', '🏋️ Training');
+  if (s.training.length) {
+    for (const t of s.training) {
+      lines.push(`• ${t.label} · ${n(t.minutes)} min${t.kcal != null && t.kcal > 0 ? ` (+${n(t.kcal)} kcal)` : ''}`);
+    }
+  } else {
+    lines.push('• Rest day');
+  }
+  lines.push('', `🍽️ Food · ${s.foodCount} item${s.foodCount === 1 ? '' : 's'}`);
+  if (s.meals.length) {
+    for (const m of s.meals) lines.push(`• ${m.title} · ${n(m.kcal)} kcal`, `   ${m.foods.join(', ')}`);
+  } else {
+    lines.push('• Nothing logged');
+  }
+  lines.push('', 'Tracked with aCcountable');
+  return lines.join('\n');
+}
