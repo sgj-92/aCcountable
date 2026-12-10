@@ -11,6 +11,7 @@ import {
   addSlot,
   CLASSIC_SLOTS,
   defaultSlotForNow,
+  lastMeal,
   numberedSlots,
   resolveSlots,
   slotsForData,
@@ -104,5 +105,21 @@ describe('fasting', () => {
     expect(fastingStatus(at(23), 20 * 60, 2 * 60).state).toBe('eating');
     expect(fastingStatus(at(1), 20 * 60, 2 * 60).minutesLeft).toBe(60);
     expect(fastingStatus(at(3), 20 * 60, 2 * 60).state).toBe('fasting');
+  });
+});
+
+describe('lastMeal', () => {
+  const now = new Date(2026, 11, 10, 6, 30);
+  const entry = (date: string, eaten_at: number | null, created_at = '2026-01-01T00:00:00Z') => ({ date, eaten_at, created_at });
+
+  it('takes the latest food eaten before now, even outside the eating window', () => {
+    const last = lastMeal([entry('2026-12-09', 19 * 60), entry('2026-12-09', 22 * 60 + 40), entry('2026-12-08', 23 * 60)], now);
+    expect(last).toEqual({ date: '2026-12-09', minutes: 22 * 60 + 40, ago: 470 });
+  });
+
+  it('counts food eaten after midnight, ignores planned-later times and anything older than two days', () => {
+    expect(lastMeal([entry('2026-12-09', 21 * 60), entry('2026-12-10', 30)], now)?.minutes).toBe(30);
+    expect(lastMeal([entry('2026-12-10', 13 * 60)], now)).toBeNull();
+    expect(lastMeal([entry('2026-12-07', 23 * 60)], now)).toBeNull();
   });
 });

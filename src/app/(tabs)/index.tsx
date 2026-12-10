@@ -443,7 +443,7 @@ function TodayBody({
         // Day type and eating window side by side (the day type takes the row while it's being picked).
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.md }}>
           <DayTypePicker half date={date} dayTypes={data.dayTypes} selectedIds={data.assignments[date] ?? []} onChanged={onChanged} />
-          <FastingBar half {...fastingWindow} />
+          <FastingBar {...fastingWindow} food={data.food} />
         </View>
       ) : (
         <DayTypePicker date={date} dayTypes={data.dayTypes} selectedIds={data.assignments[date] ?? []} onChanged={onChanged} />

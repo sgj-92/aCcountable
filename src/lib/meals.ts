@@ -119,3 +119,32 @@ export function eatenMinutes(f: { date: string; created_at: string; eaten_at?: n
   const local = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   return local === f.date ? d.getHours() * 60 + d.getMinutes() : null;
 }
+
+export interface LastMeal {
+  date: string;
+  /** Minutes after midnight on `date`. */
+  minutes: number;
+  /** Minutes between it and `now`. */
+  ago: number;
+}
+
+/**
+ * The latest food eaten at or before `now`, from today or yesterday: when the fast
+ * really started, whatever the eating window says (food eaten after it closed counts).
+ */
+export function lastMeal(
+  entries: { date: string; created_at: string; eaten_at?: number | null }[],
+  now: Date,
+): LastMeal | null {
+  let best: LastMeal | null = null;
+  for (const f of entries) {
+    const m = eatenMinutes(f);
+    if (m == null) continue;
+    const [y, mo, d] = f.date.split('-').map(Number);
+    const at = new Date(y, mo - 1, d, Math.floor(m / 60), m % 60);
+    const ago = (now.getTime() - at.getTime()) / 60_000;
+    if (ago < 0 || ago > 48 * 60) continue;
+    if (!best || ago < best.ago) best = { date: f.date, minutes: m, ago: Math.round(ago) };
+  }
+  return best;
+}
