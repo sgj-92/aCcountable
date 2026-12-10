@@ -99,6 +99,8 @@ export default function FoodEditor() {
     /** Building a meal: what's logged joins this group (id and name). */
     group?: string;
     groupName?: string;
+    /** A food to search for straight away (from a meal listed on the Plan tab). */
+    q?: string;
   }>();
   // Opened from the Pantry: weighing a food saves it to the pantry instead of logging it.
   const forPantry = params.pantry === '1';
@@ -461,6 +463,7 @@ export default function FoodEditor() {
             onQuickAdd={forPantry ? undefined : quickAddAi}
             pantry={forPantry ? undefined : pantry}
             meal={meal}
+            initialQuery={params.q}
           />
           <Button title="Enter manually" variant="ghost" onPress={() => setMode('manual')} />
           <Button

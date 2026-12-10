@@ -13,6 +13,7 @@ import { useAsync } from '@/hooks/use-async';
 import { useCountUp } from '@/hooks/use-count-up';
 import { useTheme } from '@/hooks/use-theme';
 import { DayTypePicker } from '@/components/day-type-picker';
+import { OutlineList } from '@/components/outline-list';
 import { WeekCard } from '@/components/week-card';
 import { computeWeek, loadWeek } from '@/lib/adaptive';
 import { planDay } from '@/lib/day-plan';
@@ -27,6 +28,8 @@ import {
   listPlanItems,
   per100gOf,
 } from '@/lib/plans';
+import { parseOutline } from '@/lib/outline-logic';
+import { addOutlines, listOutlines } from '@/lib/outlines';
 
 const EXAMPLE =
   'Breakfast: oats, whey, blueberries\nLunch: chicken, rice, broccoli, olive oil\nSnack: Greek yoghurt, honey\nDinner: salmon, potatoes, green beans';
@@ -36,6 +39,7 @@ export default function PlanScreen() {
   const [date, setDate] = useState(today());
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [listing, setListing] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notes, setNotes] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -43,8 +47,8 @@ export default function PlanScreen() {
   const [notesOpen, setNotesOpen] = useState(false);
 
   const { data, error, reload, refreshing, refresh } = useAsync(async () => {
-    const [week, items] = await Promise.all([loadWeek(date), listPlanItems(date)]);
-    return { week, items };
+    const [week, items, outlines] = await Promise.all([loadWeek(date), listPlanItems(date), listOutlines(date)]);
+    return { week, items, outlines };
   }, date);
 
   const stepper = (
@@ -66,7 +70,7 @@ export default function PlanScreen() {
     );
   }
 
-  const { week: weekData, items } = data;
+  const { week: weekData, items, outlines } = data;
   const profile = weekData.profile;
   const food = weekData.food.filter((f) => f.date === date);
   const slots = resolveSlots(profile.meal_slots);
@@ -99,6 +103,24 @@ export default function PlanScreen() {
       setActionError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
+    }
+  }
+
+  // No amounts: each line becomes a meal on Today, filled in with real foods as they're eaten.
+  async function listMeals() {
+    const drafts = parseOutline(text);
+    if (!drafts.length) return;
+    setListing(true);
+    setActionError(null);
+    try {
+      await addOutlines(date, drafts, outlines.length);
+      setText('');
+      setAdding(false);
+      await reload();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setListing(false);
     }
   }
 
@@ -136,8 +158,11 @@ export default function PlanScreen() {
       ) : (
         <>
           <View style={{ gap: 4, paddingHorizontal: 4 }}>
-            <T variant="headline">{items.length ? 'Add more foods' : 'What are you eating today?'}</T>
-            <T variant="footnote">List the foods, by meal if you like. No amounts needed: they’re worked out to hit your targets.</T>
+            <T variant="headline">{items.length || outlines.length ? 'Add more' : 'What are you eating today?'}</T>
+            <T variant="footnote">
+              One meal per line, with its foods. Plan my amounts works out how much of each hits your targets. Or just
+              list your meals: each becomes a meal on Today to fill in as you eat.
+            </T>
           </View>
           <TextInput
             value={text}
@@ -172,8 +197,17 @@ export default function PlanScreen() {
         size="L"
         onPress={addFoods}
         loading={busy}
-        disabled={text.trim().length < 2}
+        disabled={text.trim().length < 2 || listing}
       />
+      {!busy ? (
+        <Button
+          title="Just list my meals"
+          variant="secondary"
+          onPress={listMeals}
+          loading={listing}
+          disabled={text.trim().length < 2}
+        />
+      ) : null}
       {!busy ? (
         <Button
           title="Plan from my pantry"
@@ -207,9 +241,13 @@ export default function PlanScreen() {
           <Button title="Go to profile" onPress={() => router.navigate('/profile')} />
         </Card>
       ) : items.length === 0 ? (
-        input
+        <>
+          <OutlineList outlines={outlines} food={food} date={date} title="Meals for the day" onChanged={reload} />
+          {input}
+        </>
       ) : (
         <>
+          <OutlineList outlines={outlines} food={food} date={date} title="Meals for the day" onChanged={reload} />
           <Card hero style={{ gap: Spacing.md }}>
             <View>
               <Overline>Planned for the day</Overline>

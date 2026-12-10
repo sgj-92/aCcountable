@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
 import { BarcodeScanner } from '@/components/barcode-scanner';
@@ -21,6 +21,7 @@ export function FoodSearch({
   onQuickAdd,
   pantry,
   meal,
+  initialQuery,
 }: {
   onSelect: (food: FoodResult) => void;
   /** Log an AI estimate or pantry food straight away at its amount. */
@@ -29,9 +30,11 @@ export function FoodSearch({
   pantry?: PantryItem[];
   /** The meal being logged to: its usual pantry foods come first. */
   meal?: Meal;
+  /** Start with this typed and searched (e.g. a food listed in the day's meals). */
+  initialQuery?: string;
 }) {
   const c = useTheme();
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery ?? '');
   const [focused, setFocused] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -71,6 +74,14 @@ export function FoodSearch({
       setBusy(false);
     }
   }
+
+  // Opened for a listed food: search it straight away.
+  useEffect(() => {
+    if (!initialQuery || initialQuery.trim().length < 2) return;
+    const t = setTimeout(search, 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function onBarcode(code: string) {
     setScanning(false);

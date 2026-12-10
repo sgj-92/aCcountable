@@ -6,6 +6,7 @@ import { Alert, Platform, RefreshControl, Switch, View } from 'react-native';
 import { CRing } from '@/components/c-ring';
 import { DayTypePicker } from '@/components/day-type-picker';
 import { FastingBar } from '@/components/fasting-card';
+import { OutlineList } from '@/components/outline-list';
 import { MacroBars, TargetLedger } from '@/components/hero';
 import { MessagesCard, PeopleYouSeeCard } from '@/components/coach-card';
 import { FoodSelectionContext, MealCard, MealTimeline, pickedId, type FoodSelection, type Picked } from '@/components/meal-card';
@@ -38,6 +39,7 @@ import MacroWidget from '@/widgets/macros';
 import { mealTimes } from '@/lib/meal-times';
 import { defaultSlotForNow, resolveSlots, slotForMinutes, slotsForData } from '@/lib/meals';
 import { nowMinutes, timeGroups } from '@/lib/time-groups';
+import { listOutlines, type MealOutline } from '@/lib/outlines';
 import { sumTotals } from '@/lib/nutrition';
 import { sessionKcalDetail, sessionLabel, targetFor } from '@/lib/targets';
 
@@ -99,8 +101,12 @@ export default function TodayScreen() {
   }
 
   const { data, error, reload, refreshing, refresh } = useAsync(async () => {
-    const [week, plan] = await Promise.all([loadWeek(date), listPlanItems(date).catch(() => [] as PlanItem[])]);
-    return { ...week, plan };
+    const [week, plan, outlines] = await Promise.all([
+      loadWeek(date),
+      listPlanItems(date).catch(() => [] as PlanItem[]),
+      listOutlines(date).catch(() => [] as MealOutline[]),
+    ]);
+    return { ...week, plan, outlines };
   }, date);
   const isToday = date === today();
 
@@ -218,7 +224,7 @@ function TodayBody({
   onChanged,
   quickActions,
 }: {
-  data: WeekData & { plan: PlanItem[] };
+  data: WeekData & { plan: PlanItem[]; outlines: MealOutline[] };
   view: WeekView;
   date: string;
   isToday: boolean;
@@ -492,6 +498,10 @@ function TodayBody({
         )}
       </Row>
       {selection?.active ? null : quickActions}
+      {selection?.active ? null : (
+        // Meals listed on the Plan tab that nothing's been logged into yet.
+        <OutlineList outlines={data.outlines} food={food} date={date} title="Still to eat" pendingOnly onChanged={onChanged} />
+      )}
       {profile.meal_mode === 'time' ? (
         <MealTimeline>
           {timeGroups(food, data.plan.filter((i) => !dayPlan.isLogged(i)), times, isToday).map((g) => (
