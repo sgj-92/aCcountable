@@ -11,10 +11,11 @@ import { PressableScale } from '@/components/pressable-scale';
 import { fmt, Num, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { addFoodEntry, deleteFood, updateFood, type FoodEntry } from '@/lib/api';
+import { ReorderList } from '@/components/reorder-list';
+import { addFoodEntry, deleteFood, updateFood, updateFoods, type FoodEntry } from '@/lib/api';
 import { today } from '@/lib/dates';
 import { formatClock } from '@/lib/fasting';
-import { foodUnits, unitName } from '@/lib/food-groups';
+import { foodUnits, unitKey, unitName } from '@/lib/food-groups';
 import type { MealTime } from '@/lib/meal-times';
 import { eatenMinutes, type MealSlot } from '@/lib/meals';
 import { amountLabel, deletePlanItems, type PlanItem } from '@/lib/plans';
@@ -168,6 +169,37 @@ export function MealCard({
   onChanged: () => void;
 }) {
   const c = useTheme();
+  const selection = useContext(FoodSelectionContext);
+  // While selecting, each food gets a grip to drag it into place; the new order shows at once and is saved.
+  // (Only until the foods reload with their saved positions.)
+  const loaded = items.map((f) => `${f.id}:${f.position ?? ''}`).join(',');
+  const [dropped, setDropped] = useState<{ keys: string[]; loaded: string } | null>(null);
+  const order = dropped?.loaded === loaded ? dropped.keys : null;
+  const units = (() => {
+    const us = foodUnits(items);
+    if (!order) return us;
+    const at = (u: (typeof us)[number]) => {
+      const i = order.indexOf(unitKey(u));
+      return i < 0 ? Infinity : i;
+    };
+    return us.map((u, i) => ({ u, i, p: at(u) })).sort((a, b) => a.p - b.p || a.i - b.i).map((x) => x.u);
+  })();
+  const reorder = async (keys: string[]) => {
+    setDropped({ keys, loaded });
+    try {
+      await Promise.all(
+        keys.map((k, position) => {
+          const u = units.find((x) => unitKey(x) === k);
+          const ids = !u ? [] : u.kind === 'food' ? [u.entry.id] : u.entries.map((e) => e.id);
+          return updateFoods(ids, { position });
+        }),
+      );
+      onChanged();
+    } catch (e) {
+      setDropped(null);
+      Alert.alert('Couldn’t save the order', e instanceof Error ? e.message : String(e));
+    }
+  };
   const total = items.reduce((s, f) => s + f.kcal, 0);
   const plannedKcal = planned.reduce((t, p) => t + (p.item.kcal_100g * p.grams) / 100, 0);
   // A time you set for this meal (the earliest, if its foods differ).
@@ -221,11 +253,18 @@ export function MealCard({
     items.length || planned.length ? summary : null
   ) : (
     <>
-      {foodUnits(items).map((u) =>
-        u.kind === 'food' ? (
+      <ReorderList
+        keys={units.map(unitKey)}
+        gap={variant === 'timeline' ? Spacing.sm : 0}
+        enabled={!readOnly && !!selection?.active}
+        onReorder={reorder}
+        renderItem={(key, grip) => {
+          const u = units.find((x) => unitKey(x) === key);
+          if (!u) return null;
+          return u.kind === 'food' ? (
           <FoodRow
-            key={u.entry.id}
             entry={u.entry}
+            grip={grip}
             slots={slots}
             onChanged={onChanged}
             boxed={variant === 'timeline'}
@@ -234,8 +273,8 @@ export function MealCard({
           />
         ) : (
           <GroupRow
-            key={u.id}
             id={u.id}
+            grip={grip}
             name={u.name}
             entries={u.entries}
             date={date}
@@ -245,8 +284,9 @@ export function MealCard({
             readOnly={readOnly}
             onComment={onComment ? () => onComment(`${label} · ${u.name} (${fmt(u.entries.reduce((t, e) => t + e.kcal, 0))} kcal)`) : undefined}
           />
-        ),
-      )}
+          );
+        }}
+      />
       {planned.map(({ item, grams }) => (
         <PlannedRow
           key={item.id}
@@ -432,6 +472,7 @@ function MacroBadge({ value, letter, color }: { value: number; letter: string; c
 
 function FoodRow({
   entry,
+  grip,
   slots,
   onChanged,
   boxed,
@@ -439,6 +480,8 @@ function FoodRow({
   onComment,
 }: {
   entry: FoodEntry;
+  /** While reordering: the handle to drag it by. */
+  grip?: ReactNode;
   slots: MealSlot[];
   onChanged: () => void;
   /** Its own rounded card (timeline), rather than a row in the meal's card. */
@@ -477,7 +520,7 @@ function FoodRow({
   const logAgain = () =>
     run('log again', () => {
       const { id: _id, created_at: _created, ...rest } = entry;
-      return addFoodEntry({ ...rest, date: today() });
+      return addFoodEntry({ ...rest, date: today(), position: null });
     });
   const longPress = () =>
     showMenu(
@@ -543,6 +586,7 @@ function FoodRow({
           </T>
         </View>
         <Num size="xs">{fmt(entry.kcal)}</Num>
+        {grip}
       </Pressable>
     </SwipeToDelete>
   );
@@ -559,6 +603,7 @@ function FoodRow({
  */
 function GroupRow({
   id,
+  grip,
   name,
   entries,
   date,
@@ -569,6 +614,7 @@ function GroupRow({
   onComment,
 }: {
   id: string;
+  grip?: ReactNode;
   name: string;
   entries: FoodEntry[];
   date: string;
@@ -639,6 +685,7 @@ function GroupRow({
           </T>
         </View>
         <Num size="xs">{fmt(kcal)}</Num>
+        {grip}
       </Pressable>
     </SwipeToDelete>
   );

@@ -405,7 +405,7 @@ export default function FoodEditor() {
     setError(null);
     try {
       const { id: _id, created_at: _created, ...rest } = f;
-      const newId = await addFoodEntry({ ...rest, date, group_id: null, group_name: null, ...timeFields });
+      const newId = await addFoodEntry({ ...rest, date, group_id: null, group_name: null, position: null, ...timeFields });
       if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       setLogged({ id: newId, label: `${f.name} · ${fmt(f.kcal)} kcal` });
     } catch (e) {

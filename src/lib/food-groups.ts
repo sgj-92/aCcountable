@@ -22,8 +22,24 @@ export function foodUnits(items: FoodEntry[]): FoodUnit[] {
     }
     g.entries.push(e);
   }
+  // Foods dragged into place first, by position (a group by its first placed food); the rest as logged.
+  const pos = (u: FoodUnit) => {
+    const ps = (u.kind === 'food' ? [u.entry] : u.entries).map((e) => e.position).filter((p): p is number => p != null);
+    return ps.length ? Math.min(...ps) : Infinity;
+  };
+  return out.map((u, i) => ({ u, i, p: pos(u) })).sort((a, b) => a.p - b.p || a.i - b.i).map((x) => x.u);
+}
+
+/** Moves one item in a list (a drag from one place to another). */
+export function moveKey<T>(keys: T[], from: number, to: number): T[] {
+  const out = keys.slice();
+  const [k] = out.splice(from, 1);
+  out.splice(to, 0, k);
   return out;
 }
+
+/** A unit's key: the food's id, or the group's. */
+export const unitKey = (u: FoodUnit) => (u.kind === 'food' ? u.entry.id : u.id);
 
 /** A unit's name: the food's, or the group's. */
 export const unitName = (u: FoodUnit) => (u.kind === 'food' ? u.entry.name : u.name);

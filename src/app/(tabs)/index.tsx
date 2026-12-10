@@ -497,7 +497,13 @@ function TodayBody({
         </View>
         )}
       </Row>
-      {selection?.active ? null : quickActions}
+      {selection?.active ? (
+        <T variant="footnote" style={{ paddingHorizontal: 4 }}>
+          Tick foods to act on them together, or hold a food’s ≡ and drag it into place.
+        </T>
+      ) : (
+        quickActions
+      )}
       {selection?.active ? null : (
         // Meals listed on the Plan tab that nothing's been logged into yet.
         <OutlineList outlines={data.outlines} food={food} date={date} title="Still to eat" pendingOnly onChanged={onChanged} />

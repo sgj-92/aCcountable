@@ -77,6 +77,8 @@ export interface FoodEntry {
   /** Grouped with other foods as one ("Latte w/ oat milk"): the same id on each, and the group's name. */
   group_id?: string | null;
   group_name?: string | null;
+  /** Where it sits in its meal on Today (dragged into place); null = in the order it was logged. */
+  position?: number | null;
 }
 
 export type NewTrainingSession = Omit<TrainingSession, 'id'>;
@@ -201,7 +203,7 @@ export async function copyPreviousWeek(weekStart: string): Promise<number> {
 // ───────────── food ─────────────
 
 const FOOD_COLUMNS =
-  'id,date,meal,name,serving,kcal,protein_g,carbs_g,fat_g,grams,source,source_ref,ai_confidence,created_at,eaten_at,group_id,group_name';
+  'id,date,meal,name,serving,kcal,protein_g,carbs_g,fat_g,grams,source,source_ref,ai_confidence,created_at,eaten_at,group_id,group_name,position';
 
 export async function listFood(from: string, to: string): Promise<FoodEntry[]> {
   const res = await supabase
@@ -271,6 +273,7 @@ export function copyEntries(entries: FoodEntry[], patch: Partial<NewFoodEntry>):
   const ids = new Map<string, string>();
   return entries.map(({ id: _id, created_at: _created, ...rest }) => ({
     ...rest,
+    position: null,
     group_id: rest.group_id ? (ids.get(rest.group_id) ?? ids.set(rest.group_id, newGroupId()).get(rest.group_id)!) : null,
     ...patch,
   }));
