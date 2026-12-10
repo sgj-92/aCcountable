@@ -530,7 +530,7 @@ export function Chip({
   );
 }
 
-/** Bar height 6, radius 3. Turns alert past the max. */
+/** Bar height 6, radius 3. Full past the max, in its own colour (adherence-neutral: no alert). */
 export function ProgressBar({
   value,
   max,
@@ -544,14 +544,13 @@ export function ProgressBar({
 }) {
   const c = useTheme();
   const ratio = max > 0 ? value / max : 0;
-  const over = ratio > 1;
   return (
     <View style={{ height, backgroundColor: c.track, borderRadius: height / 2, overflow: 'hidden' }}>
       <View
         style={{
           width: `${Math.max(0, Math.min(1, ratio)) * 100}%`,
           height: '100%',
-          backgroundColor: over ? c.alert : (color ?? c.accentLine),
+          backgroundColor: color ?? c.accentLine,
           borderRadius: height / 2,
         }}
       />

@@ -50,12 +50,13 @@ export function buildInsights(i: InsightInput): Insight[] {
   const out: Insight[] = [];
   const daysLeftAfterToday = i.week.days.filter((d) => d.status === 'future').length;
 
-  // Today
+  // Today. Adherence-neutral by default: going over isn't flagged. Only with "Balance the week"
+  // on is there something to say (what it does to the days left), and then as information.
   const overToday = i.eatenToday - i.todayTarget;
-  if (!i.diaryToday && overToday > Math.max(100, i.todayTarget * 0.05)) {
+  if (i.week.balancing && !i.diaryToday && overToday > Math.max(100, i.todayTarget * 0.05)) {
     out.push({
       id: 'over-today',
-      level: 'alert',
+      level: 'info',
       title: `${kcal(overToday)} over today’s target`,
       detail:
         daysLeftAfterToday > 0
@@ -67,15 +68,15 @@ export function buildInsights(i: InsightInput): Insight[] {
 
   // Week
   const todayRow = i.week.days.find((d) => d.date === i.today);
-  if (i.week.unabsorbed > 150) {
+  if (i.week.balancing && i.week.unabsorbed > 150) {
     out.push({
       id: 'week-over',
-      level: 'warn',
+      level: 'info',
       title: `On course to finish the week ${kcal(i.week.unabsorbed)} over`,
       detail:
-        'The rest of the week is already reduced as far as it safely can be. An extra session, or a lighter day than planned, would close the gap.',
+        'The rest of the week is already reduced as far as it safely can be, so the week lands a little over. That’s fine: your weigh-ins correct the base from what you actually ate.',
     });
-  } else if (i.week.carried > 50 && todayRow && todayRow.adjustment < 0) {
+  } else if (i.week.balancing && i.week.carried > 50 && todayRow && todayRow.adjustment < 0) {
     const overDays = i.week.days.filter((d) => (d.difference ?? 0) > 50).map((d) => dayName(d.date));
     out.push({
       id: 'week-balancing',
@@ -83,7 +84,7 @@ export function buildInsights(i: InsightInput): Insight[] {
       title: `Today’s target is ${kcal(todayRow.adjustment)} lower to balance the week`,
       detail: `${overDays.length ? `Making up for ${overDays.join(', ')}. ` : ''}The week still finishes on budget.`,
     });
-  } else if (i.week.carried < -50 && todayRow && todayRow.adjustment > 0) {
+  } else if (i.week.balancing && i.week.carried < -50 && todayRow && todayRow.adjustment > 0) {
     out.push({
       id: 'week-giveback',
       level: 'info',
@@ -94,7 +95,7 @@ export function buildInsights(i: InsightInput): Insight[] {
   if (i.week.unabsorbed < -800) {
     out.push({
       id: 'week-under',
-      level: 'warn',
+      level: 'info',
       title: `Well under for the week (${kcal(i.week.unabsorbed)})`,
       detail: 'Big deficits make training and recovery harder and can stall progress. Make sure you’re eating enough.',
     });

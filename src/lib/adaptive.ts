@@ -173,7 +173,8 @@ export function computeWeek(data: WeekData, today: string): WeekView | null {
       return { date, target: raws[i].kcal, eaten: sumTotals(entries).kcal, logged: entries.length > 0 && !diary.has(date) };
     }),
     today,
-    { bmr: raws[0].bmr },
+    // Adherence-neutral unless "Balance the week" is on: a day over doesn't cut the days after it.
+    { bmr: raws[0].bmr, spread: profile.week_balancing === true },
   );
 
   const days: Record<string, AdjustedDay> = {};

@@ -43,6 +43,7 @@ type Form = {
   training_eat_back_pct: string;
   meal_slots: MealSlot[];
   meal_mode: 'meals' | 'time';
+  week_balancing: boolean;
   fasting: boolean;
   /** "HH:MM" as typed */
   window_start: string;
@@ -63,6 +64,7 @@ const toForm = (p: Profile): Form => ({
   training_eat_back_pct: p.training_eat_back_pct.toString(),
   meal_slots: resolveSlots(p.meal_slots),
   meal_mode: p.meal_mode,
+  week_balancing: p.week_balancing,
   fasting: !!p.eating_window_start && !!p.eating_window_end,
   window_start: p.eating_window_start ?? '12:00',
   window_hours: String(windowHours(p.eating_window_start, p.eating_window_end) ?? 8),
@@ -123,6 +125,7 @@ function toPatch(f: Form): Partial<Omit<Profile, 'id'>> {
     training_eat_back_pct: Math.round(parseNum(f.training_eat_back_pct) ?? 100),
     meal_slots: f.meal_slots.map((s) => ({ key: s.key, label: s.label.trim().slice(0, 30) })),
     meal_mode: f.meal_mode,
+    week_balancing: f.week_balancing,
     eating_window_start: f.fasting ? formatClock(parseClock(f.window_start) ?? 720) : null,
     eating_window_end: f.fasting ? windowEnd(f) : null,
   };
@@ -317,6 +320,23 @@ export default function ProfileScreen() {
             Eat-back is how much of each session’s estimated burn becomes fuel. A quarter of a big session’s fuel moves to the
             next day for recovery, each day’s carbs are capped by its training (anything over is shared across the rest of the
             week), and your weigh-ins correct the base once a week, so you’re fuelled and still losing at your goal rate.
+          </T>
+        </Card>
+
+        <Overline>When you go over</Overline>
+        <Card style={{ gap: Spacing.md }}>
+          <Segmented
+            value={form.week_balancing ? 'balance' : 'neutral'}
+            onChange={(v) => set('week_balancing', v === 'balance')}
+            options={[
+              { label: 'Move on', value: 'neutral' },
+              { label: 'Balance the week', value: 'balance' },
+            ]}
+          />
+          <T variant="footnote">
+            {form.week_balancing
+              ? 'A day over or under is spread across the rest of the week (at most 400 kcal a day less, never below your BMR), so the week lands on budget.'
+              : 'Adherence-neutral: a day over or under is just recorded. No red, and tomorrow keeps its own target; there’s nothing to make up. Your weigh-ins adjust the base each week from what you actually ate, however close you were.'}
           </T>
         </Card>
 

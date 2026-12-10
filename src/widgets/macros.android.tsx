@@ -10,12 +10,12 @@ const Macros = (props: MacroWidgetProps, environment: WidgetEnvironment) => {
   'widget';
   const dark = environment.colorScheme === 'dark';
   const c = dark
-    ? { bg: '#161814', text: '#F2F4EC', text2: '#A9AD9F', track: '#2C2F29', kcal: '#5B82F0', protein: '#FF7BAC', fat: '#FFC94D', carbs: '#55C2FF', over: '#FF6359' }
-    : { bg: '#FFFFFF', text: '#11130E', text2: '#55594E', track: '#E2E4DB', kcal: '#4169E1', protein: '#C92F6B', fat: '#9A6400', carbs: '#0B73B0', over: '#CC2E26' };
+    ? { bg: '#161814', text: '#F2F4EC', text2: '#A9AD9F', track: '#2C2F29', kcal: '#5B82F0', protein: '#FF7BAC', fat: '#FFC94D', carbs: '#55C2FF' }
+    : { bg: '#FFFFFF', text: '#11130E', text2: '#55594E', track: '#E2E4DB', kcal: '#4169E1', protein: '#C92F6B', fat: '#9A6400', carbs: '#0B73B0' };
   // Each bar's track: a pale version of its colour (over the widget's background).
   const pale = dark
-    ? { kcal: '#232B45', protein: '#3A2530', fat: '#3A3322', carbs: '#1E3340', over: '#3D2220' }
-    : { kcal: '#D3DCF8', protein: '#F3D2DF', fat: '#EFE2C9', carbs: '#CBE1EE', over: '#F4D1CF' };
+    ? { kcal: '#232B45', protein: '#3A2530', fat: '#3A3322', carbs: '#1E3340' }
+    : { kcal: '#D3DCF8', protein: '#F3D2DF', fat: '#EFE2C9', carbs: '#CBE1EE' };
 
   // A new day since the app last updated the widget: nothing eaten yet, targets not known.
   const d = new Date();
@@ -36,7 +36,6 @@ const Macros = (props: MacroWidgetProps, environment: WidgetEnvironment) => {
       verticalArrangement="spaceEvenly"
       modifiers={[fillMaxSize(), background(c.bg), cornerRadius(22), paddingAll(14)]}>
       {rows.map((r) => {
-        const over = r.target > 0 && r.value > r.target;
         return (
           <Column key={r.label} modifiers={[fillMaxWidth()]}>
             {/* Android widgets can't stretch a spacer, so the label and the numbers are two
@@ -48,7 +47,7 @@ const Macros = (props: MacroWidgetProps, environment: WidgetEnvironment) => {
                 </Text>
               </Row>
               <Row horizontalAlignment="end" modifiers={[fillMaxWidth()]}>
-                <Text color={over ? c.over : c.text} maxLines={1} style={{ fontSize: 14, fontWeight: 'bold' }}>
+                <Text color={c.text} maxLines={1} style={{ fontSize: 14, fontWeight: 'bold' }}>
                   {r.target ? `${num(r.value)} / ${num(r.target)}` : '– / –'}
                 </Text>
               </Row>
@@ -56,8 +55,8 @@ const Macros = (props: MacroWidgetProps, environment: WidgetEnvironment) => {
             <Spacer modifiers={[height(4)]} />
             <LinearProgressIndicator
               progress={r.target ? Math.min(1, r.value / r.target) : 0}
-              color={over ? c.over : r.color}
-              trackColor={over ? pale.over : r.track}
+              color={r.color}
+              trackColor={r.track}
               modifiers={[fillMaxWidth(), height(10), cornerRadius(5)]}
             />
           </Column>

@@ -69,9 +69,20 @@ export default function WeekScreen() {
     }
   }
 
-  const projection =
-    !week
-      ? null
+  // Adherence-neutral (default): the week's balance against target, the same colour either way.
+  const tracked = week?.trackedDays ?? 0;
+  const avg = week && tracked ? week.carried / tracked : 0;
+  const projection = !week
+    ? null
+    : !week.balancing
+      ? Math.abs(avg) < 50
+        ? { level: 'good' as const, text: 'On budget for the week so far.' }
+        : {
+            level: 'info' as const,
+            text: `${fmt(Math.abs(week.carried))} kcal ${week.carried > 0 ? 'over' : 'under'} target so far${
+              tracked > 1 ? ` (about ${fmt(Math.abs(avg))} a day)` : ''
+            }. The days left keep their targets; your weigh-ins adjust the base from what you actually eat.`,
+          }
       : Math.abs(projectedDiff) <= 150
         ? {
             level: 'good' as const,
@@ -81,7 +92,7 @@ export default function WeekScreen() {
                 : 'On course for the week.',
           }
         : projectedDiff > 0
-          ? { level: 'warn' as const, text: `On course to finish ${fmt(projectedDiff)} kcal over. The remaining days are already at their limit.` }
+          ? { level: 'info' as const, text: `On course to finish ${fmt(projectedDiff)} kcal over. The remaining days are already at their limit.` }
           : { level: 'info' as const, text: `On course to finish ${fmt(-projectedDiff)} kcal under.` };
 
   return (
@@ -176,10 +187,10 @@ export default function WeekScreen() {
                         style={{
                           fontFamily: 'Archivo_700Bold',
                           fontSize: 13,
-                          color: isToday ? c.text2 : diff > 0 ? c.alert : c.good,
+                          color: c.text2,
                           fontVariant: ['tabular-nums'],
                         }}>
-                        {isToday ? `${fmt(Math.max(0, -diff))} left` : diff > 0 ? `+${fmt(diff)}` : `−${fmt(-diff)}`}
+                        {isToday && diff <= 0 ? `${fmt(-diff)} left` : diff > 0 ? `+${fmt(diff)}` : `−${fmt(-diff)}`}
                       </Text>
                     ) : null}
                   </Row>

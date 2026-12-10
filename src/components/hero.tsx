@@ -103,13 +103,13 @@ export function MacroBars({ macros }: { macros: MacroBar[] }) {
               <Text
                 maxFontSizeMultiplier={1.3}
                 numberOfLines={1}
-                style={{ flexShrink: 1, fontSize: 12, lineHeight: 16, fontWeight: '600', color: over ? c.alert : c.text2, fontVariant: ['tabular-nums'] }}>
+                style={{ flexShrink: 1, fontSize: 12, lineHeight: 16, fontWeight: '600', color: c.text2, fontVariant: ['tabular-nums'] }}>
                 {over ? `+${fmt(-left)} over` : `${fmt(left)} left`}
               </Text>
             </View>
             <ProgressBar value={m.value} max={m.target} color={m.color} />
             <Text maxFontSizeMultiplier={1.3} numberOfLines={1}>
-              <Num size="xxs" color={over ? c.alert : c.text} style={{ fontSize: 14 }}>
+              <Num size="xxs" color={c.text} style={{ fontSize: 14 }}>
                 {fmt(m.value)}
               </Num>
               <Text style={{ fontSize: 14, fontWeight: '600', color: c.text2 }}> / {fmt(m.target)} g</Text>
@@ -139,7 +139,6 @@ function WeekBar({
   const reduceMotion = useReducedMotion();
   const future = day.status === 'future';
   const isToday = day.status === 'today';
-  const over = day.status !== 'future' && day.eaten > day.adjusted && day.eaten > 0;
   const fillH = Math.round((Math.min(day.eaten, scale) / scale) * BAR_H);
   const tickB = Math.min(BAR_H - 2, Math.round((day.adjusted / scale) * BAR_H));
   const h = useSharedValue(reduceMotion ? fillH : 0);
@@ -181,7 +180,8 @@ function WeekBar({
               left: 0,
               right: 0,
               bottom: 0,
-              backgroundColor: over ? c.alert : isToday ? c.accentLine : c.pastFill,
+              // Adherence-neutral: a day over its target looks like any other; the bar just rises past the tick.
+              backgroundColor: isToday ? c.accentLine : c.pastFill,
             },
             fillStyle,
           ]}

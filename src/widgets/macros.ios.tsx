@@ -20,12 +20,12 @@ const Macros = (props: MacroWidgetProps, environment: WidgetEnvironment) => {
   'widget';
   const dark = environment.colorScheme === 'dark';
   const c = dark
-    ? { bg: '#161814', text: '#F2F4EC', text2: '#A9AD9F', kcal: '#5B82F0', protein: '#FF7BAC', fat: '#FFC94D', carbs: '#55C2FF', over: '#FF6359' }
-    : { bg: '#FFFFFF', text: '#11130E', text2: '#55594E', kcal: '#4169E1', protein: '#C92F6B', fat: '#9A6400', carbs: '#0B73B0', over: '#CC2E26' };
+    ? { bg: '#161814', text: '#F2F4EC', text2: '#A9AD9F', kcal: '#5B82F0', protein: '#FF7BAC', fat: '#FFC94D', carbs: '#55C2FF' }
+    : { bg: '#FFFFFF', text: '#11130E', text2: '#55594E', kcal: '#4169E1', protein: '#C92F6B', fat: '#9A6400', carbs: '#0B73B0' };
   // Each bar's track: a pale version of its colour (over the widget's background).
   const pale = dark
-    ? { kcal: '#232B45', protein: '#3A2530', fat: '#3A3322', carbs: '#1E3340', over: '#3D2220' }
-    : { kcal: '#D3DCF8', protein: '#F3D2DF', fat: '#EFE2C9', carbs: '#CBE1EE', over: '#F4D1CF' };
+    ? { kcal: '#232B45', protein: '#3A2530', fat: '#3A3322', carbs: '#1E3340' }
+    : { kcal: '#D3DCF8', protein: '#F3D2DF', fat: '#EFE2C9', carbs: '#CBE1EE' };
 
   // A new day since the app last updated the widget: nothing eaten yet, targets not known.
   const d = environment.date ?? new Date();
@@ -65,7 +65,6 @@ const Macros = (props: MacroWidgetProps, environment: WidgetEnvironment) => {
   return (
     <VStack alignment="leading" spacing={medium ? 7 : 6} modifiers={[containerBackground(c.bg, 'widget')]}>
       {rows.map((r) => {
-        const over = r.target > 0 && r.value > r.target;
         const filled = r.target ? Math.round(Math.min(1, r.value / r.target) * SLICES) : 0;
         return (
           <VStack key={r.label} alignment="leading" spacing={5}>
@@ -78,7 +77,7 @@ const Macros = (props: MacroWidgetProps, environment: WidgetEnvironment) => {
                 modifiers={[
                   font({ size: medium ? 17 : 15, weight: 'semibold' }),
                   monospacedDigit(),
-                  foregroundStyle(over ? c.over : c.text),
+                  foregroundStyle(c.text),
                   lineLimit(1),
                   minimumScaleFactor(0.6),
                 ]}>
@@ -90,7 +89,7 @@ const Macros = (props: MacroWidgetProps, environment: WidgetEnvironment) => {
                 <Rectangle
                   key={i}
                   modifiers={[
-                    foregroundStyle(i < filled ? (over ? c.over : r.color) : over ? pale.over : r.track),
+                    foregroundStyle(i < filled ? r.color : r.track),
                     frame({ maxWidth: 1000, maxHeight: 1000 }),
                   ]}
                 />

@@ -1,8 +1,13 @@
 /**
- * Weekly balancing: each week (Mon–Sun) has a calorie budget, the sum of its
- * daily targets (base + that day's training). When a finished day goes over
- * or under, the difference is spread across the days left in the week so the
- * week still lands on budget, within limits:
+ * The week (Mon–Sun) has a calorie budget, the sum of its daily targets
+ * (base + that day's training), and finished days are measured against it.
+ *
+ * By default this is adherence-neutral: a day over or under is recorded, and
+ * the days left keep their own targets (no making up for it). Weigh-ins correct
+ * the base each week from what was actually eaten, however close it was.
+ *
+ * With `spread` on (the "Balance the week" setting) the difference is spread
+ * across the days left in the week so the week still lands on budget, within limits:
  *   - remaining days drop by at most `maxCut` kcal/day, never below BMR;
  *   - under-eating is only given back up to `maxAdd` kcal/day, so it doesn't
  *     turn into overeating at the end of the week.
@@ -37,17 +42,24 @@ export interface WeekBalance {
   unabsorbed: number;
   /** Eaten so far + adjusted targets for today and the rest of the week. */
   projected: number;
+  /** Whether overs and unders were spread across the days left. */
+  balancing: boolean;
+  /** Finished, tracked days (what `carried` is measured over). */
+  trackedDays: number;
 }
 
 export interface BalanceOptions {
   bmr: number;
   maxCut?: number;
   maxAdd?: number;
+  /** Spread overs and unders across the days left (default true). */
+  spread?: boolean;
 }
 
 export function balanceWeek(days: WeekDayInput[], today: string, opts: BalanceOptions): WeekBalance {
   const maxCut = opts.maxCut ?? 400;
   const maxAdd = opts.maxAdd ?? 200;
+  const spread = opts.spread ?? true;
   const budget = days.reduce((s, d) => s + d.target, 0);
 
   let carried = 0;
@@ -62,7 +74,7 @@ export function balanceWeek(days: WeekDayInput[], today: string, opts: BalanceOp
   // Spread the carry over today + future days, respecting caps and the BMR floor.
   const open = out.filter((d) => d.status === 'today' || d.status === 'future');
   let remaining = -carried; // kcal to add (+) or remove (−) across open days
-  if (open.length > 0 && Math.abs(remaining) >= 1) {
+  if (spread && open.length > 0 && Math.abs(remaining) >= 1) {
     // Fill evenly, re-sharing what capped days couldn't take.
     let pool = [...open];
     for (let round = 0; round < 7 && pool.length > 0 && Math.abs(remaining) >= 1; round++) {
@@ -93,5 +105,13 @@ export function balanceWeek(days: WeekDayInput[], today: string, opts: BalanceOp
     return s + d.adjusted;
   }, 0);
 
-  return { days: out, budget: Math.round(budget), carried: Math.round(carried), unabsorbed, projected: Math.round(projected) };
+  return {
+    days: out,
+    budget: Math.round(budget),
+    carried: Math.round(carried),
+    unabsorbed,
+    projected: Math.round(projected),
+    balancing: spread,
+    trackedDays: out.filter((d) => d.status === 'past').length,
+  };
 }

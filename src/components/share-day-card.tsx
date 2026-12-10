@@ -20,7 +20,7 @@ function Bar({ value, target, color }: { value: number; target: number; color: s
           width: `${Math.min(100, Math.round(pct * 100))}%`,
           height: '100%',
           borderRadius: 3,
-          backgroundColor: pct > 1.05 ? c.alert : color,
+          backgroundColor: color,
         }}
       />
     </View>
@@ -88,7 +88,7 @@ export function ShareDayCard({
           </View>
           <Text
             style={{
-              color: left >= 0 ? c.text2 : c.alert,
+              color: c.text2,
               fontSize: 14,
               fontWeight: '700',
               paddingBottom: 4,

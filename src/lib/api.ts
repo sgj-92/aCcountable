@@ -29,6 +29,11 @@ export interface Profile {
   maintenance_adjusted_on: string | null;
   /** Today names meals Meal 1, Meal 2… ('meals') or by the time eaten ('time'). */
   meal_mode: 'meals' | 'time';
+  /**
+   * Spread a day over (or under) target across the rest of the week. Off by default: going over
+   * is just recorded, and weigh-ins correct the base from what was actually eaten.
+   */
+  week_balancing: boolean;
 }
 
 export interface TrainingSession {
@@ -101,6 +106,7 @@ export function normaliseProfile(p: Profile): Profile {
     maintenance_adjust_kcal: p.maintenance_adjust_kcal == null ? 0 : num(p.maintenance_adjust_kcal),
     maintenance_adjusted_on: p.maintenance_adjusted_on ?? null,
     meal_mode: p.meal_mode === 'time' ? 'time' : 'meals',
+    week_balancing: p.week_balancing === true,
   };
 }
 

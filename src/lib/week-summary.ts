@@ -21,7 +21,24 @@ const n = (v: number) => Math.round(Math.abs(v)).toLocaleString('en-GB');
 /** Insight ids that the week strip replaces on Today. */
 export const WEEK_INSIGHT_IDS = ['week-over', 'week-balancing', 'week-giveback'];
 
+const signed = (v: number) => `${v < 0 ? '−' : '+'}${n(v)}`;
+
+/**
+ * Adherence-neutral (the default): the week's energy balance against target, in one colour
+ * whichever way it went, with no catching up asked of the days left.
+ */
+function neutralSummary(week: WeekBalance): WeekSummary {
+  const avg = week.trackedDays ? week.carried / week.trackedDays : 0;
+  if (Math.abs(avg) < 50) return { tone: 'good', head: 'Week on budget', tail: `· ${n(week.budget)} kcal` };
+  return {
+    tone: 'info',
+    head: `Week ${signed(week.carried)} vs target`,
+    tail: week.trackedDays > 1 ? `· ${signed(avg)} a day on average` : '· targets stay as they are',
+  };
+}
+
 export function weekSummary(week: WeekBalance): WeekSummary {
+  if (!week.balancing) return neutralSummary(week);
   const adjusted = week.days.filter((d) => (d.status === 'today' || d.status === 'future') && d.adjustment !== 0);
   const range =
     adjusted.length === 0
