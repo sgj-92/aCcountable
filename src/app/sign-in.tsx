@@ -22,6 +22,8 @@ function friendly(message: string, mode: Mode): { text: string; flip?: boolean }
   if (m.includes('already registered') || m.includes('already exists'))
     return { text: 'That email already has an account.', flip: mode === 'sign-up' };
   if (m.includes('email not confirmed')) return { text: 'Confirm your email first: check your inbox for the link.' };
+  if (m.includes('invite code') || m.includes('database error saving new user'))
+    return { text: 'That invite code isn’t valid. Check it with whoever shared the app.' };
   return { text: message };
 }
 
@@ -32,13 +34,15 @@ export default function SignIn() {
   const [mode, setMode] = useState<Mode>('sign-in');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [invite, setInvite] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ text: string; flip?: boolean } | null>(null);
   const [sent, setSent] = useState<'confirm' | 'reset' | null>(null);
 
   const minPassword = mode === 'sign-up' ? 8 : 6;
   const emailOk = EMAIL.test(email.trim());
-  const canSubmit = emailOk && password.length >= minPassword && isSupabaseConfigured;
+  const code = invite.trim().toUpperCase();
+  const canSubmit = emailOk && password.length >= minPassword && (mode === 'sign-in' || !!code) && isSupabaseConfigured;
 
   function fail(e: unknown) {
     setError(friendly(e instanceof Error ? e.message : String(e), mode));
@@ -54,7 +58,15 @@ export default function SignIn() {
         const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
         if (error) throw error;
       } else {
-        const { data, error } = await supabase.auth.signUp({ email: email.trim(), password });
+        // The server enforces the code too; this just gives a clear message before the account is made.
+        const check = await supabase.rpc('check_signup_code', { code });
+        if (check.error) throw check.error;
+        if (!check.data) throw new Error('invalid invite code');
+        const { data, error } = await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+          options: { data: { invite_code: code } },
+        });
         if (error) throw error;
         if (!data.session) setSent('confirm');
       }
@@ -156,6 +168,23 @@ export default function SignIn() {
           hint={mode === 'sign-up' ? 'At least 8 characters.' : undefined}
           invalid={!!error && error.text.startsWith('Wrong')}
         />
+        {mode === 'sign-up' ? (
+          <Field
+            label="Invite code"
+            value={invite}
+            onChangeText={(v) => {
+              setInvite(v);
+              setError(null);
+            }}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            autoComplete="off"
+            returnKeyType="go"
+            onSubmitEditing={submit}
+            hint="aCcountable is invite-only for now."
+            invalid={!!error && error.text.includes('invite code')}
+          />
+        ) : null}
         {error ? (
           <Animated.View entering={FadeIn.duration(160)} style={{ flexDirection: 'row', gap: 6, alignItems: 'flex-start' }}>
             <Icon name="alert" size={16} color={c.alert} />
