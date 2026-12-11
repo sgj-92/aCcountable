@@ -39,15 +39,21 @@ export interface ScanTurn {
   reply: string;
 }
 
+/** Most photos of one meal sent together. */
+export const MAX_SCAN_PHOTOS = 6;
+
 /**
- * Estimates a meal from an already-prepared photo. With `turns`, the AI sees
- * its earlier estimates and the person's replies, and returns an updated one.
+ * Estimates a meal from already-prepared photos (one, or several of the same meal). With `turns`,
+ * the AI sees its earlier estimates and the person's replies, and returns an updated one.
  */
-export async function analyzeFood(imageBase64: string, note?: string, turns: ScanTurn[] = []): Promise<ScanResult> {
+export async function analyzeFood(photos: string | string[], note?: string, turns: ScanTurn[] = []): Promise<ScanResult> {
+  const list = typeof photos === 'string' ? [photos] : photos;
   const { data, error } = await supabase.functions.invoke<ScanResult>('analyze-food', {
     body: {
-      imageBase64,
-      mediaType: 'image/jpeg',
+      // One photo goes the way it always has; several as a list.
+      ...(list.length === 1
+        ? { imageBase64: list[0], mediaType: 'image/jpeg' }
+        : { images: list.map((d) => ({ data: d, mediaType: 'image/jpeg' })) }),
       note: note?.trim() || undefined,
       turns: turns.length ? turns : undefined,
     },

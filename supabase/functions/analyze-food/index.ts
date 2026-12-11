@@ -12,6 +12,7 @@ import { z } from 'zod';
 
 const MODEL = 'claude-opus-5-5';
 const MAX_IMAGE_BASE64_CHARS = 7_000_000; // ~5 MB decoded
+const MAX_PHOTOS = 6;
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -19,9 +20,17 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
+const MediaType = z.enum(['image/jpeg', 'image/png', 'image/webp']);
 const RequestSchema = z.object({
-  imageBase64: z.string().min(100).max(MAX_IMAGE_BASE64_CHARS),
-  mediaType: z.enum(['image/jpeg', 'image/png', 'image/webp']).default('image/jpeg'),
+  // One photo (older app versions send just this)…
+  imageBase64: z.string().min(100).max(MAX_IMAGE_BASE64_CHARS).optional(),
+  mediaType: MediaType.default('image/jpeg'),
+  // …or several of the same meal (angles, parts of it, a label).
+  images: z
+    .array(z.object({ data: z.string().min(100).max(MAX_IMAGE_BASE64_CHARS), mediaType: MediaType.default('image/jpeg') }))
+    .min(1)
+    .max(MAX_PHOTOS)
+    .optional(),
   note: z.string().max(500).optional(),
   // Follow-ups: each earlier estimate and the person's reply to it, oldest first.
   turns: z
@@ -93,6 +102,7 @@ How to estimate:
 - Account for what is easy to miss: cooking oil and butter, dressings, sauces, cheese, sugary drinks. If something is likely but not visible (e.g. oil in a stir-fry), include it as its own item and say so in notes.
 - Base calories and macros on standard nutrition references for the food as prepared. Keep each item's kcal consistent with its macros (protein 4, carbs 4, fat 9 kcal per gram, allowing for fibre and alcohol).
 - If packaging with a nutrition label is visible, use the label values.
+- There may be several photos of one meal: different angles, separate parts (a main, a side, a drink, a dessert) or a label for something in another photo. Combine them into one list, and count a food that appears in more than one photo only once.
 - Confidence: "high" when the food and portion are clear, "medium" for typical uncertainty, "low" when the item or amount is largely guessed.
 - If the user adds a note (e.g. weights, ingredients, "I ate half"), treat it as more reliable than the photo.
 - If the image does not contain food or drink, set is_food to false and return an empty items list.
@@ -139,13 +149,18 @@ Deno.serve(async (req) => {
   try {
     body = RequestSchema.parse(await req.json());
   } catch {
-    return json({ error: 'Invalid request: expected { imageBase64, mediaType?, note? }' }, 400);
+    return json({ error: 'Invalid request: expected { images | imageBase64, note? }' }, 400);
+  }
+  const photos = body.images ?? (body.imageBase64 ? [{ data: body.imageBase64, mediaType: body.mediaType }] : []);
+  if (!photos.length) return json({ error: 'Invalid request: no photo' }, 400);
+  if (photos.reduce((t, p) => t + p.data.length, 0) > MAX_IMAGE_BASE64_CHARS * 2) {
+    return json({ error: 'Those photos are too large together. Try fewer.' }, 413);
   }
 
   const client = new Anthropic({ apiKey });
-  const userText = body.note?.trim()
-    ? `Estimate the nutrition of this meal. Note from me: ${body.note.trim()}`
-    : 'Estimate the nutrition of this meal.';
+  const ask =
+    photos.length > 1 ? `Estimate the nutrition of this meal (${photos.length} photos of it).` : 'Estimate the nutrition of this meal.';
+  const userText = body.note?.trim() ? `${ask} Note from me: ${body.note.trim()}` : ask;
 
   // The conversation so far: the photo, then each earlier estimate and the reply to it.
   const followUps: Anthropic.Beta.BetaMessageParam[] = [];
@@ -175,7 +190,9 @@ Deno.serve(async (req) => {
         {
           role: 'user',
           content: [
-            { type: 'image', source: { type: 'base64', media_type: body.mediaType, data: body.imageBase64 } },
+            ...photos.map(
+              (p) => ({ type: 'image', source: { type: 'base64', media_type: p.mediaType, data: p.data } }) as const,
+            ),
             { type: 'text', text: userText },
           ],
         },

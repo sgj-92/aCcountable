@@ -30,7 +30,7 @@ import { deletePlanItems } from '@/lib/plans';
 import { isValidISODate, today } from '@/lib/dates';
 import { formatClock, parseClock } from '@/lib/fasting';
 import { SLOT_KEYS, slotForMinutes } from '@/lib/meals';
-import { analyzeFood, prepareImage, type ScanResult, type ScanTurn } from '@/lib/scan';
+import { analyzeFood, MAX_SCAN_PHOTOS, prepareImage, type ScanResult, type ScanTurn } from '@/lib/scan';
 
 interface EditableItem {
   include: boolean;
@@ -112,12 +112,14 @@ export default function ScanScreen() {
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const insets = useSafeAreaInsets();
 
-  const [photo, setPhoto] = useState<string | null>(null);
+  // The photos of this meal (several: angles, a side, a drink, the label), in the order picked.
+  const [photos, setPhotos] = useState<string[]>([]);
+  const photo = photos[0] ?? null;
   const [note, setNote] = useState('');
   const [stage, setStage] = useState<Stage | null>(null);
   const [result, setResult] = useState<ScanResult | null>(null);
-  // The photo as sent to the AI (prepared once, reused for follow-ups), and the conversation so far.
-  const [imageBase64, setImageBase64] = useState<string | null>(null);
+  // The photos as sent to the AI (prepared once, reused for follow-ups), and the conversation so far.
+  const [prepared, setPrepared] = useState<string[] | null>(null);
   const [turns, setTurns] = useState<ScanTurn[]>([]);
   const [reply, setReply] = useState('');
   // While typing a correction, the Add bar is hidden so it can't sit over the text box.
@@ -149,9 +151,27 @@ export default function ScanScreen() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function pick(source: 'camera' | 'library') {
+  /** A new set of photos: any estimate so far is for the old ones, so it starts again. */
+  function setMealPhotos(next: string[]) {
+    setPhotos(next.slice(0, MAX_SCAN_PHOTOS));
+    setResult(null);
+    setItems([]);
+    setPrepared(null);
+    setTurns([]);
+    setReply('');
+    setEditing(null);
+  }
+
+  /** Takes or picks photos and adds them to the meal's (or, with `fresh`, starts over with them). */
+  async function pick(source: 'camera' | 'library', fresh = false) {
     setError(null);
+    const room = fresh ? MAX_SCAN_PHOTOS : MAX_SCAN_PHOTOS - photos.length;
+    if (room <= 0) {
+      setError(`Up to ${MAX_SCAN_PHOTOS} photos of one meal.`);
+      return;
+    }
     const options: ImagePicker.ImagePickerOptions = { mediaTypes: 'images', quality: 0.8 };
+    if (source === 'library' && room > 1) Object.assign(options, { allowsMultipleSelection: true, selectionLimit: room, orderedSelection: true });
     let res: ImagePicker.ImagePickerResult;
     if (source === 'camera') {
       const perm = await ImagePicker.requestCameraPermissionsAsync();
@@ -163,14 +183,9 @@ export default function ScanScreen() {
     } else {
       res = await ImagePicker.launchImageLibraryAsync(options);
     }
-    if (!res.canceled && res.assets[0]) {
-      setPhoto(res.assets[0].uri);
-      setResult(null);
-      setItems([]);
-      setImageBase64(null);
-      setTurns([]);
-      setReply('');
-      setEditing(null);
+    if (!res.canceled && res.assets.length) {
+      const uris = res.assets.map((a) => a.uri);
+      setMealPhotos(fresh ? uris : [...photos, ...uris]);
     }
   }
 
@@ -178,12 +193,12 @@ export default function ScanScreen() {
   const aiNote = () => [note.trim(), planHint].filter(Boolean).join('\n').slice(0, 500);
 
   async function analyse() {
-    if (!photo) return;
+    if (!photos.length) return;
     setError(null);
     try {
       setStage('preparing');
-      const b64 = imageBase64 ?? (await prepareImage(photo));
-      setImageBase64(b64);
+      const b64 = prepared ?? (await Promise.all(photos.map(prepareImage)));
+      setPrepared(b64);
       setStage('sending');
       const pending = analyzeFood(b64, aiNote());
       setStage('estimating');
@@ -222,12 +237,12 @@ export default function ScanScreen() {
   }
 
   async function refine() {
-    if (!result || !imageBase64 || !reply.trim()) return;
+    if (!result || !prepared || !reply.trim()) return;
     setRefining(true);
     setError(null);
     const next = [...turns, { previous: currentEstimate(), reply: reply.trim() }];
     try {
-      const r = await analyzeFood(imageBase64, aiNote(), next);
+      const r = await analyzeFood(prepared, aiNote(), next);
       if (r.items.length === 0) {
         setError('The updated estimate came back empty. Try rephrasing, or edit the items directly.');
         return;
@@ -372,17 +387,27 @@ export default function ScanScreen() {
                 photo.
               </T>
             ) : null}
-            <Button title="Take photo" size="L" onPress={() => pick('camera')} />
-            <Button title="Choose from library" size="L" variant="secondary" onPress={() => pick('library')} />
+            <Button title="Take photo" size="L" onPress={() => pick('camera', true)} />
+            <Button title="Choose from library" size="L" variant="secondary" onPress={() => pick('library', true)} />
+            <T variant="footnote" style={{ paddingHorizontal: Spacing.xs }}>
+              More than one photo of the meal? Pick up to {MAX_SCAN_PHOTOS} together (other angles, a side, a drink, the
+              label) and the AI reads them as one meal.
+            </T>
           </>
         ) : (
           <>
             <PhotoView uri={photo} analysing={!!stage} />
+            {photos.length > 1 || (!stage && !result) ? (
+              <PhotoStrip
+                photos={photos}
+                onRemove={stage ? undefined : (i) => setMealPhotos(photos.filter((_, j) => j !== i))}
+              />
+            ) : null}
             {stage ? <Steps stage={stage} /> : null}
-            {!stage ? (
+            {!stage && photos.length < MAX_SCAN_PHOTOS ? (
               <Row>
-                <Button title="Retake" variant="secondary" onPress={() => pick('camera')} style={{ flex: 1 }} />
-                <Button title="Library" variant="secondary" onPress={() => pick('library')} style={{ flex: 1 }} />
+                <Button title="+ Take photo" variant="secondary" onPress={() => pick('camera')} style={{ flex: 1 }} />
+                <Button title="+ From library" variant="secondary" onPress={() => pick('library')} style={{ flex: 1 }} />
               </Row>
             ) : null}
           </>
@@ -409,7 +434,26 @@ export default function ScanScreen() {
             <Card hero style={{ gap: Spacing.md }}>
               <Row gap={Spacing.md}>
                 {photo ? (
-                  <Image source={{ uri: photo }} style={{ width: 56, height: 56, borderRadius: Radius.md }} contentFit="cover" />
+                  <View>
+                    <Image source={{ uri: photo }} style={{ width: 56, height: 56, borderRadius: Radius.md }} contentFit="cover" />
+                    {photos.length > 1 ? (
+                      <View
+                        style={{
+                          position: 'absolute',
+                          right: -6,
+                          bottom: -6,
+                          minWidth: 24,
+                          height: 24,
+                          borderRadius: 12,
+                          paddingHorizontal: 6,
+                          backgroundColor: c.accent,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}>
+                        <Text style={{ color: c.onAccent, fontSize: 12, fontWeight: '700' }}>{photos.length}</Text>
+                      </View>
+                    ) : null}
+                  </View>
                 ) : null}
                 <View style={{ flex: 1, gap: 2 }}>
                   <T variant="headline" numberOfLines={2}>
@@ -589,6 +633,47 @@ export default function ScanScreen() {
         ) : null}
       </ScrollView>
       {footer && !typing ? <SheetFooter>{footer}</SheetFooter> : null}
+    </View>
+  );
+}
+
+/** The meal's photos in a row, each with a × to take it out (while you can still change them). */
+function PhotoStrip({ photos, onRemove }: { photos: string[]; onRemove?: (i: number) => void }) {
+  const c = useTheme();
+  return (
+    <View style={{ gap: Spacing.xs }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.sm, paddingTop: 6, paddingRight: 6 }}>
+        {photos.map((uri, i) => (
+          <View key={`${uri}-${i}`}>
+            <Image source={{ uri }} style={{ width: 64, height: 64, borderRadius: Radius.md }} contentFit="cover" />
+            {onRemove ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Remove photo ${i + 1}`}
+                hitSlop={8}
+                onPress={() => onRemove(i)}
+                style={{
+                  position: 'absolute',
+                  top: -6,
+                  right: -6,
+                  width: 22,
+                  height: 22,
+                  borderRadius: 11,
+                  backgroundColor: c.text,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}>
+                <Icon name="close" size={12} color={c.bg} strokeWidth={3} />
+              </Pressable>
+            ) : null}
+          </View>
+        ))}
+      </ScrollView>
+      <T variant="footnote">
+        {photos.length === 1
+          ? `Add more photos of this meal if it helps (up to ${MAX_SCAN_PHOTOS}): another angle, a side, the label.`
+          : `${photos.length} photos, read together as one meal.`}
+      </T>
     </View>
   );
 }
