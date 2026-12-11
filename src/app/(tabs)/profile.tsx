@@ -6,6 +6,7 @@ import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanim
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppVersion } from '@/components/app-version';
+import { CollapsibleSection, SubSection } from '@/components/collapsible-section';
 import { Icon, type IconName } from '@/components/icon';
 import { PressableScale } from '@/components/pressable-scale';
 import { Overline } from '@/components/sheet';
@@ -21,7 +22,7 @@ import { useProfile } from '@/hooks/use-profile';
 import { useTheme, useThemeMode } from '@/hooks/use-theme';
 import { getProfile, updateProfile, type Profile } from '@/lib/api';
 import { ledgerSyncStatus } from '@/lib/ledger-push';
-import { dmyToIso, formatDmyInput, isoToDmy, today } from '@/lib/dates';
+import { ageOn, dmyToIso, formatDmyInput, isoToDmy, today } from '@/lib/dates';
 import { FASTING_PRESETS, formatClock, formatClockInput, parseClock } from '@/lib/fasting';
 import { addSlot, CLASSIC_SLOTS, MAX_MEALS, numberedSlots, resolveSlots, type MealSlot } from '@/lib/meals';
 import { LIFESTYLE_LABELS, type Goal, type Lifestyle, type Sex } from '@/lib/nutrition';
@@ -108,6 +109,36 @@ function validate(f: Form): string | null {
     if (!windowEnd(f)) return 'Eating window must be between 1 and 23 hours';
   }
   return null;
+}
+
+// One-line summaries for the closed sections.
+function aboutSummary(f: Form): string {
+  const iso = f.birth_date ? dmyToIso(f.birth_date) : null;
+  return [
+    f.display_name.trim(),
+    iso ? `${ageOn(iso, today())} y` : '',
+    f.height_cm ? `${f.height_cm} cm` : '',
+    f.weight_kg ? `${f.weight_kg} kg` : '',
+    LIFESTYLE_LABELS[f.lifestyle].title,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function goalSummary(f: Form): string {
+  const goal = f.goal === 'maintain' ? 'Maintain' : `${f.goal === 'lose' ? 'Lose' : 'Gain'} ${f.goal_rate_kg_per_week} kg/wk`;
+  return `${goal} · ${f.protein_g_per_kg} g/kg protein · ${f.week_balancing ? 'balance week' : 'move on'}`;
+}
+
+function foodSummary(f: Form): string {
+  const meals = f.meal_mode === 'time' ? 'By time' : `${f.meal_slots.length} meal${f.meal_slots.length === 1 ? '' : 's'}`;
+  const hours = parseNum(f.window_hours);
+  const fasting = f.fasting && hours && hours > 0 && hours < 24 ? `${fmt(24 - hours)}:${fmt(hours)} fasting` : 'no fasting';
+  return `${meals} · ${fasting} · pantry`;
+}
+
+function devicesSummary(whoop: boolean, ledgerOn: boolean | null | undefined): string {
+  return [healthName, whoop ? 'WHOOP' : '', ledgerOn ? 'Ledger' : ''].filter(Boolean).join(' · ') || 'Workouts and burn rates';
 }
 
 function toPatch(f: Form): Partial<Omit<Profile, 'id'>> {
@@ -229,270 +260,273 @@ export default function ProfileScreen() {
           </Card>
         ) : null}
 
-        <Overline>About you</Overline>
-        <Card style={{ gap: Spacing.md }}>
-          <Field label="Name · optional" value={form.display_name} onChangeText={(v) => set('display_name', v)} />
-          <View style={{ gap: 6 }}>
-            <T variant="footnote">Sex (for the BMR formula)</T>
+        <CollapsibleSection id="profile-about" title="About you" icon="person" summary={aboutSummary(form)}>
+          <SubSection first>
+            <Field label="Name · optional" value={form.display_name} onChangeText={(v) => set('display_name', v)} />
+            <View style={{ gap: 6 }}>
+              <T variant="footnote">Sex (for the BMR formula)</T>
+              <Segmented
+                value={form.sex ?? ('' as Sex)}
+                onChange={(v) => set('sex', v)}
+                options={[
+                  { label: 'Male', value: 'male' },
+                  { label: 'Female', value: 'female' },
+                ]}
+              />
+            </View>
+            <Field
+              label="Birth date"
+              placeholder="DD-MM-YYYY"
+              value={form.birth_date}
+              onChangeText={(v) => set('birth_date', formatDmyInput(v))}
+              keyboardType="number-pad"
+              maxLength={10}
+            />
+            <Row gap={Spacing.md} style={{ alignItems: 'flex-start' }}>
+              <Field style={{ flex: 1 }} label="Height cm" value={form.height_cm} onChangeText={(v) => set('height_cm', v)} keyboardType="decimal-pad" />
+              <Field style={{ flex: 1 }} label="Weight kg" value={form.weight_kg} onChangeText={(v) => set('weight_kg', v)} keyboardType="decimal-pad" />
+            </Row>
+          </SubSection>
+          <SubSection title="Daily activity, excluding training">
+          <View accessibilityRole="radiogroup" style={{ gap: 6 }}>
+            {(Object.keys(LIFESTYLE_LABELS) as Lifestyle[]).map((l) => {
+              const on = form.lifestyle === l;
+              return (
+                <PressableScale
+                  key={l}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: on }}
+                  onPress={() => set('lifestyle', l)}
+                  style={({ pressed }) => ({
+                    minHeight: 52,
+                    borderRadius: Radius.md,
+                    paddingVertical: 7,
+                    paddingHorizontal: 14,
+                    justifyContent: 'center',
+                    backgroundColor: on ? c.accent : pressed ? c.pressed : c.raised,
+                  })}>
+                  <T style={{ fontWeight: '600' }} color={on ? c.onAccent : c.text}>
+                    {LIFESTYLE_LABELS[l].title}
+                  </T>
+                  <T style={{ fontSize: 13, lineHeight: 17 }} color={on ? c.onAccent : c.text2}>
+                    {LIFESTYLE_LABELS[l].detail}
+                  </T>
+                </PressableScale>
+              );
+            })}
+          </View>
+          </SubSection>
+          <View style={{ gap: 0, borderTopWidth: 1, borderTopColor: c.line }}>
+          <NavRow icon="scale" title="Weight & trend" meta="Weigh-ins and the smoothed trend" onPress={() => router.push('/weigh-in')} />
+          </View>
+        </CollapsibleSection>
+
+        <CollapsibleSection id="profile-goal" title="Goal & targets" icon="flame" summary={goalSummary(form)}>
+          <SubSection first title="Goal">
             <Segmented
-              value={form.sex ?? ('' as Sex)}
-              onChange={(v) => set('sex', v)}
+              value={form.goal}
+              onChange={(v) => set('goal', v)}
               options={[
-                { label: 'Male', value: 'male' },
-                { label: 'Female', value: 'female' },
+                { label: 'Lose', value: 'lose' },
+                { label: 'Maintain', value: 'maintain' },
+                { label: 'Gain', value: 'gain' },
               ]}
             />
-          </View>
-          <Field
-            label="Birth date"
-            placeholder="DD-MM-YYYY"
-            value={form.birth_date}
-            onChangeText={(v) => set('birth_date', formatDmyInput(v))}
-            keyboardType="number-pad"
-            maxLength={10}
-          />
-          <Row gap={Spacing.md} style={{ alignItems: 'flex-start' }}>
-            <Field style={{ flex: 1 }} label="Height cm" value={form.height_cm} onChangeText={(v) => set('height_cm', v)} keyboardType="decimal-pad" />
-            <Field style={{ flex: 1 }} label="Weight kg" value={form.weight_kg} onChangeText={(v) => set('weight_kg', v)} keyboardType="decimal-pad" />
-          </Row>
-        </Card>
-
-        <Overline>Daily activity, excluding training</Overline>
-        <View accessibilityRole="radiogroup" style={{ gap: 6 }}>
-          {(Object.keys(LIFESTYLE_LABELS) as Lifestyle[]).map((l) => {
-            const on = form.lifestyle === l;
-            return (
-              <PressableScale
-                key={l}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: on }}
-                onPress={() => set('lifestyle', l)}
-                style={({ pressed }) => ({
-                  minHeight: 52,
-                  borderRadius: Radius.md,
-                  paddingVertical: 7,
-                  paddingHorizontal: 14,
-                  justifyContent: 'center',
-                  backgroundColor: on ? c.accent : pressed ? c.pressed : c.surface,
-                })}>
-                <T style={{ fontWeight: '600' }} color={on ? c.onAccent : c.text}>
-                  {LIFESTYLE_LABELS[l].title}
-                </T>
-                <T style={{ fontSize: 13, lineHeight: 17 }} color={on ? c.onAccent : c.text2}>
-                  {LIFESTYLE_LABELS[l].detail}
-                </T>
-              </PressableScale>
-            );
-          })}
-        </View>
-
-        <Overline>Goal</Overline>
-        <Card style={{ gap: Spacing.md }}>
-          <Segmented
-            value={form.goal}
-            onChange={(v) => set('goal', v)}
-            options={[
-              { label: 'Lose', value: 'lose' },
-              { label: 'Maintain', value: 'maintain' },
-              { label: 'Gain', value: 'gain' },
-            ]}
-          />
-          {form.goal !== 'maintain' ? (
-            <View style={{ gap: 6 }}>
-              <T variant="footnote">Rate per week</T>
-              <Row style={{ flexWrap: 'wrap' }}>
-                {[0.25, 0.5, 0.75, 1].map((r) => (
-                  <Chip key={r} label={`${r} kg`} active={form.goal_rate_kg_per_week === r} onPress={() => set('goal_rate_kg_per_week', r)} />
-                ))}
-              </Row>
-            </View>
-          ) : null}
-        </Card>
-
-        <Overline>Fine-tuning</Overline>
-        <Card style={{ gap: Spacing.sm }}>
-          <Row gap={Spacing.sm} style={{ alignItems: 'flex-start' }}>
-            <Field style={{ flex: 1 }} label="Protein g/kg" value={form.protein_g_per_kg} onChangeText={(v) => set('protein_g_per_kg', v)} keyboardType="decimal-pad" />
-            <Field style={{ flex: 1 }} label="Fat % of base" value={form.fat_pct} onChangeText={(v) => set('fat_pct', v)} keyboardType="decimal-pad" />
-            <Field style={{ flex: 1 }} label="Eat-back %" value={form.training_eat_back_pct} onChangeText={(v) => set('training_eat_back_pct', v)} keyboardType="number-pad" />
-          </Row>
-          <T variant="footnote">
-            Eat-back is how much of each session’s estimated burn becomes fuel. A quarter of a big session’s fuel moves to the
-            next day for recovery, each day’s carbs are capped by its training (anything over is shared across the rest of the
-            week), and your weigh-ins correct the base once a week, so you’re fuelled and still losing at your goal rate.
-          </T>
-        </Card>
-
-        <Overline>When you go over</Overline>
-        <Card style={{ gap: Spacing.md }}>
-          <Segmented
-            value={form.week_balancing ? 'balance' : 'neutral'}
-            onChange={(v) => set('week_balancing', v === 'balance')}
-            options={[
-              { label: 'Move on', value: 'neutral' },
-              { label: 'Balance the week', value: 'balance' },
-            ]}
-          />
-          <T variant="footnote">
-            {form.week_balancing
-              ? 'A day over or under is spread across the rest of the week (at most 400 kcal a day less, never below your BMR), so the week lands on budget.'
-              : 'Adherence-neutral: a day over or under is just recorded. No red, and tomorrow keeps its own target; there’s nothing to make up. Your weigh-ins adjust the base each week from what you actually ate, however close you were.'}
-          </T>
-        </Card>
-
-        <Overline>Meals</Overline>
-        <Card style={{ gap: Spacing.md }}>
-          <Segmented
-            value={form.meal_mode}
-            onChange={(v) => set('meal_mode', v)}
-            options={[
-              { label: 'Meals', value: 'meals' },
-              { label: 'Just times', value: 'time' },
-            ]}
-          />
-          {form.meal_mode === 'time' ? (
+            {form.goal !== 'maintain' ? (
+              <View style={{ gap: 6 }}>
+                <T variant="footnote">Rate per week</T>
+                <Row style={{ flexWrap: 'wrap' }}>
+                  {[0.25, 0.5, 0.75, 1].map((r) => (
+                    <Chip key={r} label={`${r} kg`} active={form.goal_rate_kg_per_week === r} onPress={() => set('goal_rate_kg_per_week', r)} />
+                  ))}
+                </Row>
+              </View>
+            ) : null}
+          </SubSection>
+          <SubSection title="Fine-tuning">
+            <Row gap={Spacing.sm} style={{ alignItems: 'flex-start' }}>
+              <Field style={{ flex: 1 }} label="Protein g/kg" value={form.protein_g_per_kg} onChangeText={(v) => set('protein_g_per_kg', v)} keyboardType="decimal-pad" />
+              <Field style={{ flex: 1 }} label="Fat % of base" value={form.fat_pct} onChangeText={(v) => set('fat_pct', v)} keyboardType="decimal-pad" />
+              <Field style={{ flex: 1 }} label="Eat-back %" value={form.training_eat_back_pct} onChangeText={(v) => set('training_eat_back_pct', v)} keyboardType="number-pad" />
+            </Row>
             <T variant="footnote">
-              Today shows food by the time you ate it, with no meal names. Planned meals still use the list below (and so
-              does Ledger).
+              Eat-back is how much of each session’s estimated burn becomes fuel. A quarter of a big session’s fuel moves to the
+              next day for recovery, each day’s carbs are capped by its training (anything over is shared across the rest of the
+              week), and your weigh-ins correct the base once a week, so you’re fuelled and still losing at your goal rate.
             </T>
-          ) : null}
-          <Row style={{ flexWrap: 'wrap' }}>
-            <Chip
-              label="Breakfast · Lunch · Dinner"
-              active={JSON.stringify(form.meal_slots) === JSON.stringify(CLASSIC_SLOTS)}
-              onPress={() => applyPreset(CLASSIC_SLOTS, 'Breakfast, Lunch, Dinner')}
+          </SubSection>
+          <SubSection title="When you go over">
+            <Segmented
+              value={form.week_balancing ? 'balance' : 'neutral'}
+              onChange={(v) => set('week_balancing', v === 'balance')}
+              options={[
+                { label: 'Move on', value: 'neutral' },
+                { label: 'Balance the week', value: 'balance' },
+              ]}
             />
-            <Chip
-              label="Meal 1 · 2 · 3…"
-              active={form.meal_slots.every((sl, i) => sl.label === `Meal ${i + 1}`)}
-              onPress={() => applyPreset(numberedSlots(form.meal_slots.length), 'numbered meals')}
-            />
-          </Row>
-          {form.meal_slots.map((slot, i) => (
-            <Animated.View key={slot.key} entering={FadeIn.duration(180)} exiting={FadeOut.duration(160)} layout={LinearTransition}>
-              <Row gap={Spacing.sm}>
-                <TextInput
-                  value={slot.label}
-                  onChangeText={(v) => set('meal_slots', form.meal_slots.map((sl, j) => (j === i ? { ...sl, label: v } : sl)))}
-                  maxLength={30}
-                  placeholder={`Meal ${i + 1}`}
-                  placeholderTextColor={c.text3}
-                  selectionColor={c.accentLine}
-                  accessibilityLabel={`Name of meal ${i + 1}`}
-                  style={{ flex: 1, height: 44, backgroundColor: c.raised, color: c.text, borderRadius: 12, paddingHorizontal: 14, fontSize: 17 }}
-                />
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Remove ${slot.label || `meal ${i + 1}`}`}
-                  disabled={form.meal_slots.length <= 1}
-                  onPress={() => set('meal_slots', form.meal_slots.filter((_, j) => j !== i))}
-                  style={{ height: 44, justifyContent: 'center', paddingHorizontal: 4, opacity: form.meal_slots.length <= 1 ? 0.4 : 1 }}>
-                  <T color={c.alert} style={{ fontWeight: '600' }}>
-                    Remove
-                  </T>
-                </Pressable>
-              </Row>
-            </Animated.View>
-          ))}
-          {form.meal_slots.length < MAX_MEALS ? (
-            <Button title="+ Add meal" variant="ghost" onPress={() => set('meal_slots', addSlot(form.meal_slots))} style={{ alignSelf: 'flex-start' }} />
-          ) : null}
-          <T variant="footnote">Up to {MAX_MEALS} meals. Removing one doesn’t delete anything logged under it.</T>
-        </Card>
-
-        <Overline>Intermittent fasting</Overline>
-        <Card style={{ gap: Spacing.md }}>
-          <Row style={{ justifyContent: 'space-between', minHeight: 44 }}>
-            <View style={{ flex: 1 }}>
-              <T style={{ fontWeight: '600' }}>Eating window</T>
-              <T variant="footnote">Shows your window and fast on Today.</T>
-            </View>
-            <Switch
-              value={form.fasting}
-              onValueChange={(v) => set('fasting', v)}
-              trackColor={{ true: c.switchOn, false: c.track }}
-              thumbColor="#FFFFFF"
-              accessibilityLabel="Intermittent fasting"
-            />
-          </Row>
-          {form.fasting ? (
-            <Animated.View entering={FadeIn.duration(220)} style={{ gap: Spacing.md }}>
-              <Row style={{ flexWrap: 'wrap' }}>
-                {FASTING_PRESETS.map((pr) => (
-                  <Chip key={pr.id} label={pr.label} active={parseNum(form.window_hours) === pr.windowHours} onPress={() => set('window_hours', String(pr.windowHours))} />
-                ))}
-              </Row>
-              <Row gap={Spacing.md} style={{ alignItems: 'flex-start' }}>
-                <Field
-                  style={{ flex: 1 }}
-                  label="Window opens"
-                  placeholder="12:00"
-                  value={form.window_start}
-                  onChangeText={(v) => set('window_start', formatClockInput(v))}
-                  keyboardType="number-pad"
-                  maxLength={5}
-                />
-                <Field style={{ flex: 1 }} label="Length h" value={form.window_hours} onChangeText={(v) => set('window_hours', v)} keyboardType="decimal-pad" />
-              </Row>
-              {windowEnd(form) ? (
-                <T variant="footnote" color={c.text}>
-                  Eat {formatClock(parseClock(form.window_start)!)}–{windowEnd(form)}, fast for {fmt(24 - (parseNum(form.window_hours) ?? 0))} h.
-                </T>
-              ) : null}
-            </Animated.View>
-          ) : null}
-        </Card>
-
-        <Overline>Food and training data</Overline>
-        <Card style={{ gap: 0, paddingVertical: 4 }}>
+            <T variant="footnote">
+              {form.week_balancing
+                ? 'A day over or under is spread across the rest of the week (at most 400 kcal a day less, never below your BMR), so the week lands on budget.'
+                : 'Adherence-neutral: a day over or under is just recorded. No red, and tomorrow keeps its own target; there’s nothing to make up. Your weigh-ins adjust the base each week from what you actually ate, however close you were.'}
+            </T>
+          </SubSection>
+          <View style={{ gap: 0, borderTopWidth: 1, borderTopColor: c.line }}>
           <NavRow icon="clock" title="Day types" meta="Agreed days: targets, training and meals" onPress={() => router.push('/day-types')} />
-          <NavRow icon="file" title="Pantry" meta="Your foods and usual portions" onPress={() => router.push('/pantry')} divider />
-          <Row gap={Spacing.md} style={{ minHeight: 56, borderTopWidth: 1, borderTopColor: c.line }}>
-            <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: c.raised, alignItems: 'center', justifyContent: 'center' }}>
-              <Icon name="stopwatch" size={18} color={c.text2} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <T style={{ fontWeight: '600' }}>WHOOP</T>
-              <T variant="footnote">
-                {whoop
-                  ? 'Shown: import your WHOOP export for your own burn rates'
-                  : `Hidden${healthName ? `: ${healthName} workouts give your burn rates` : ''}`}
-              </T>
-            </View>
-            <Switch
-              value={whoop}
-              onValueChange={setWhoopEnabled}
-              trackColor={{ true: c.switchOn, false: c.track }}
-              thumbColor="#FFFFFF"
-              accessibilityLabel="Show WHOOP"
+          </View>
+        </CollapsibleSection>
+
+        <CollapsibleSection id="profile-food" title="Food & meals" icon="list" summary={foodSummary(form)}>
+          <SubSection first title="Meals">
+            <Segmented
+              value={form.meal_mode}
+              onChange={(v) => set('meal_mode', v)}
+              options={[
+                { label: 'Meals', value: 'meals' },
+                { label: 'Just times', value: 'time' },
+              ]}
             />
-          </Row>
-          {whoop ? (
-            <NavRow icon="stopwatch" title="WHOOP history" meta="Your own burn rates per activity" onPress={() => router.push('/whoop-import')} divider />
-          ) : null}
-          <NavRow icon="scale" title="Weight & trend" meta="Weigh-ins and the smoothed trend" onPress={() => router.push('/weigh-in')} divider />
-          <Row gap={Spacing.md} style={{ minHeight: 56, borderTopWidth: 1, borderTopColor: c.line }}>
-            <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: c.raised, alignItems: 'center', justifyContent: 'center' }}>
-              <Icon name="check" size={16} color={ledgerOn ? c.good : c.text3} strokeWidth={2.4} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <T style={{ fontWeight: '600' }}>Ledger sync</T>
+            {form.meal_mode === 'time' ? (
               <T variant="footnote">
-                {ledgerOn == null
-                  ? 'Checking…'
-                  : ledgerOn
-                    ? 'On: training, meals, nutrition and weight sync with Ledger'
-                    : 'Not set up yet'}
+                Today shows food by the time you ate it, with no meal names. Planned meals still use the list below (and so
+                does Ledger).
               </T>
-            </View>
-          </Row>
-          <HealthRow profile={profile} />
-        </Card>
+            ) : null}
+            <Row style={{ flexWrap: 'wrap' }}>
+              <Chip
+                label="Breakfast · Lunch · Dinner"
+                active={JSON.stringify(form.meal_slots) === JSON.stringify(CLASSIC_SLOTS)}
+                onPress={() => applyPreset(CLASSIC_SLOTS, 'Breakfast, Lunch, Dinner')}
+              />
+              <Chip
+                label="Meal 1 · 2 · 3…"
+                active={form.meal_slots.every((sl, i) => sl.label === `Meal ${i + 1}`)}
+                onPress={() => applyPreset(numberedSlots(form.meal_slots.length), 'numbered meals')}
+              />
+            </Row>
+            {form.meal_slots.map((slot, i) => (
+              <Animated.View key={slot.key} entering={FadeIn.duration(180)} exiting={FadeOut.duration(160)} layout={LinearTransition}>
+                <Row gap={Spacing.sm}>
+                  <TextInput
+                    value={slot.label}
+                    onChangeText={(v) => set('meal_slots', form.meal_slots.map((sl, j) => (j === i ? { ...sl, label: v } : sl)))}
+                    maxLength={30}
+                    placeholder={`Meal ${i + 1}`}
+                    placeholderTextColor={c.text3}
+                    selectionColor={c.accentLine}
+                    accessibilityLabel={`Name of meal ${i + 1}`}
+                    style={{ flex: 1, minWidth: 0, height: 44, backgroundColor: c.raised, color: c.text, borderRadius: 12, paddingHorizontal: 14, fontSize: 17 }}
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove ${slot.label || `meal ${i + 1}`}`}
+                    disabled={form.meal_slots.length <= 1}
+                    onPress={() => set('meal_slots', form.meal_slots.filter((_, j) => j !== i))}
+                    style={{ height: 44, justifyContent: 'center', paddingHorizontal: 4, opacity: form.meal_slots.length <= 1 ? 0.4 : 1 }}>
+                    <T color={c.alert} style={{ fontWeight: '600' }}>
+                      Remove
+                    </T>
+                  </Pressable>
+                </Row>
+              </Animated.View>
+            ))}
+            {form.meal_slots.length < MAX_MEALS ? (
+              <Button title="+ Add meal" variant="ghost" onPress={() => set('meal_slots', addSlot(form.meal_slots))} style={{ alignSelf: 'flex-start' }} />
+            ) : null}
+            <T variant="footnote">Up to {MAX_MEALS} meals. Removing one doesn’t delete anything logged under it.</T>
+          </SubSection>
+          <SubSection title="Intermittent fasting">
+            <Row style={{ justifyContent: 'space-between', minHeight: 44 }}>
+              <View style={{ flex: 1 }}>
+                <T style={{ fontWeight: '600' }}>Eating window</T>
+                <T variant="footnote">Shows your window and fast on Today.</T>
+              </View>
+              <Switch
+                value={form.fasting}
+                onValueChange={(v) => set('fasting', v)}
+                trackColor={{ true: c.switchOn, false: c.track }}
+                thumbColor="#FFFFFF"
+                accessibilityLabel="Intermittent fasting"
+              />
+            </Row>
+            {form.fasting ? (
+              <Animated.View entering={FadeIn.duration(220)} style={{ gap: Spacing.md }}>
+                <Row style={{ flexWrap: 'wrap' }}>
+                  {FASTING_PRESETS.map((pr) => (
+                    <Chip key={pr.id} label={pr.label} active={parseNum(form.window_hours) === pr.windowHours} onPress={() => set('window_hours', String(pr.windowHours))} />
+                  ))}
+                </Row>
+                <Row gap={Spacing.md} style={{ alignItems: 'flex-start' }}>
+                  <Field
+                    style={{ flex: 1 }}
+                    label="Window opens"
+                    placeholder="12:00"
+                    value={form.window_start}
+                    onChangeText={(v) => set('window_start', formatClockInput(v))}
+                    keyboardType="number-pad"
+                    maxLength={5}
+                  />
+                  <Field style={{ flex: 1 }} label="Length h" value={form.window_hours} onChangeText={(v) => set('window_hours', v)} keyboardType="decimal-pad" />
+                </Row>
+                {windowEnd(form) ? (
+                  <T variant="footnote" color={c.text}>
+                    Eat {formatClock(parseClock(form.window_start)!)}–{windowEnd(form)}, fast for {fmt(24 - (parseNum(form.window_hours) ?? 0))} h.
+                  </T>
+                ) : null}
+              </Animated.View>
+            ) : null}
+          </SubSection>
+          <View style={{ gap: 0, borderTopWidth: 1, borderTopColor: c.line }}>
+          <NavRow icon="file" title="Pantry" meta="Your foods and usual portions" onPress={() => router.push('/pantry')} />
+          </View>
+        </CollapsibleSection>
+
+        <CollapsibleSection id="profile-devices" title="Training & connected apps" icon="stopwatch" summary={devicesSummary(whoop, ledgerOn)}>
+          <View style={{ gap: 0 }}>
+            <Row gap={Spacing.md} style={{ minHeight: 56, borderTopWidth: 1, borderTopColor: c.line }}>
+              <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: c.raised, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name="stopwatch" size={18} color={c.text2} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <T style={{ fontWeight: '600' }}>WHOOP</T>
+                <T variant="footnote">
+                  {whoop
+                    ? 'Shown: import your WHOOP export for your own burn rates'
+                    : `Hidden${healthName ? `: ${healthName} workouts give your burn rates` : ''}`}
+                </T>
+              </View>
+              <Switch
+                value={whoop}
+                onValueChange={setWhoopEnabled}
+                trackColor={{ true: c.switchOn, false: c.track }}
+                thumbColor="#FFFFFF"
+                accessibilityLabel="Show WHOOP"
+              />
+            </Row>
+            {whoop ? (
+              <NavRow icon="stopwatch" title="WHOOP history" meta="Your own burn rates per activity" onPress={() => router.push('/whoop-import')} divider />
+            ) : null}
+            <Row gap={Spacing.md} style={{ minHeight: 56, borderTopWidth: 1, borderTopColor: c.line }}>
+              <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: c.raised, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name="check" size={16} color={ledgerOn ? c.good : c.text3} strokeWidth={2.4} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <T style={{ fontWeight: '600' }}>Ledger sync</T>
+                <T variant="footnote">
+                  {ledgerOn == null
+                    ? 'Checking…'
+                    : ledgerOn
+                      ? 'On: training, meals, nutrition and weight sync with Ledger'
+                      : 'Not set up yet'}
+                </T>
+              </View>
+            </Row>
+            <HealthRow profile={profile} />
+          </View>
+        </CollapsibleSection>
 
         <PeopleCard />
 
-        <Overline>App</Overline>
-        <Card style={{ gap: Spacing.md }}>
+        <CollapsibleSection id="profile-app" title="App" icon="info" summary={`Appearance: ${mode[0].toUpperCase()}${mode.slice(1)}`}>
           <View style={{ gap: 6 }}>
             <T variant="footnote">Appearance</T>
             <Segmented
@@ -506,7 +540,7 @@ export default function ProfileScreen() {
             />
           </View>
           <AppVersion />
-        </Card>
+        </CollapsibleSection>
 
         <ErrorText message={dirty ? validation ?? error : error} />
 

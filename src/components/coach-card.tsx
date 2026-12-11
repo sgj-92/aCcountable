@@ -4,6 +4,7 @@ import { Pressable, View } from 'react-native';
 
 import { Icon } from '@/components/icon';
 import { showMenu } from '@/components/menu';
+import { CollapsibleSection } from '@/components/collapsible-section';
 import { Overline } from '@/components/sheet';
 import { Button, Card, ErrorText, Row, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -84,9 +85,7 @@ export function PeopleCard() {
   const people = access ? connections(access) : [];
 
   return (
-    <>
-      <Overline>Your people</Overline>
-      <Card style={{ gap: Spacing.md }}>
+    <CollapsibleSection id="profile-people" title="Your people" icon="person" summary={peopleSummary(people, access?.invites.length ?? 0)}>
         <T variant="footnote">
           Coaches, friends and your support group: share your diary with them, see theirs, and message each other. Live and
           read-only, and you can remove anyone at any time.
@@ -145,9 +144,19 @@ export function PeopleCard() {
         ))}
         <Button title="Invite someone" icon="＋" onPress={invite} />
         <ErrorText message={error} />
-      </Card>
-    </>
+    </CollapsibleSection>
   );
+}
+
+function peopleSummary(people: Connection[], invites: number): string {
+  const coaches = people.filter((p) => p.kind === 'coach').length;
+  const support = people.length - coaches;
+  const parts = [
+    coaches ? `${coaches} coach${coaches === 1 ? '' : 'es'}` : '',
+    support ? `${support} support` : '',
+    invites ? `${invites} invite${invites === 1 ? '' : 's'} open` : '',
+  ].filter(Boolean);
+  return parts.join(' · ') || 'Share your diary with a coach or friends';
 }
 
 /** Today: people whose diary you can see, with new messages from them. */
