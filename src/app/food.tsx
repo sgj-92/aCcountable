@@ -464,6 +464,21 @@ export default function FoodEditor() {
             pantry={forPantry ? undefined : pantry}
             meal={meal}
             initialQuery={params.q}
+            onScanPhoto={
+              forPantry
+                ? undefined
+                : () =>
+                    // The photo goes to the same day, time (and meal or group) as this would have.
+                    router.replace({
+                      pathname: '/scan',
+                      params: {
+                        date,
+                        meal: logMeal,
+                        ...(eatenAt != null ? { time: String(eatenAt) } : {}),
+                        ...(params.group ? { group: params.group, groupName: params.groupName || 'Meal' } : {}),
+                      },
+                    })
+            }
           />
           <Button title="Enter manually" variant="ghost" onPress={() => setMode('manual')} />
           <Button

@@ -22,7 +22,10 @@ export function FoodSearch({
   pantry,
   meal,
   initialQuery,
+  onScanPhoto,
 }: {
+  /** Shows "Scan meal" beside "Scan barcode": photograph the plate instead. */
+  onScanPhoto?: () => void;
   onSelect: (food: FoodResult) => void;
   /** Log an AI estimate or pantry food straight away at its amount. */
   onQuickAdd?: (food: FoodResult) => void;
@@ -197,6 +200,27 @@ export function FoodSearch({
 
       {scanning ? (
         <BarcodeScanner onScanned={onBarcode} onClose={() => setScanning(false)} />
+      ) : onScanPhoto ? (
+        <Row gap={Spacing.sm}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Scan a photo of your meal"
+            onPress={onScanPhoto}
+            style={({ pressed }) => ({
+              flex: 1,
+              height: 52,
+              borderRadius: Radius.md,
+              backgroundColor: pressed ? c.accentPressed : c.accent,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: Spacing.sm,
+            })}>
+            <Icon name="camera" size={19} color={c.onAccent} strokeWidth={2.2} />
+            <Text style={{ color: c.onAccent, fontSize: 16, fontWeight: '600' }}>Scan meal</Text>
+          </Pressable>
+          <Button title="Barcode" icon="▥" variant="secondary" onPress={() => setScanning(true)} style={{ height: 52, flex: 1 }} />
+        </Row>
       ) : (
         <Button title="Scan barcode" icon="▥" variant="secondary" onPress={() => setScanning(true)} style={{ height: 52 }} />
       )}
