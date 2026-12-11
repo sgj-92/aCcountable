@@ -11,6 +11,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import {
   confirmSession,
+  deleteSession,
   listSessions,
   listUnconfirmedSessions,
   listWeighIns,
@@ -23,7 +24,9 @@ import {
 import { addDays, today } from './dates';
 import { health, type HealthDay } from './health';
 import {
+  duplicateSessions,
   localDate,
+  matchOtherWorkouts,
   pairDayWorkouts,
   sessionsToAdd,
   toWorkoutRows,
@@ -31,7 +34,7 @@ import {
   weighInsToAdd,
   type DayWorkout,
 } from './health-sync-logic';
-import { bmr } from './nutrition';
+import { ACTIVITY_LABELS, bmr, type Activity } from './nutrition';
 import { statsFor } from './targets';
 import { weightTrend } from './weight';
 import { matchToSessions } from './whoop';
@@ -39,6 +42,7 @@ import { matchToSessions } from './whoop';
 const ENABLED = 'health-enabled';
 const LAST_SYNC = 'health-last-sync';
 const PROCESSED = 'health-processed';
+const OTHER_AS = 'health-other-as';
 /** Don't read Health more often than this, unless asked. */
 const MIN_GAP_MS = 10 * 60 * 1000;
 
@@ -52,6 +56,22 @@ export async function healthEnabled(): Promise<boolean> {
 export async function lastHealthSync(): Promise<Date | null> {
   const v = await AsyncStorage.getItem(LAST_SYNC).catch(() => null);
   return v ? new Date(v) : null;
+}
+
+/** What Health's "Other" workouts count as (padel, say), learned when you use one for a session. */
+export async function getOtherAs(): Promise<Activity | null> {
+  const v = await AsyncStorage.getItem(OTHER_AS).catch(() => null);
+  return v && v in ACTIVITY_LABELS && v !== 'other' ? (v as Activity) : null;
+}
+
+export async function setOtherAs(activity: Activity | null): Promise<void> {
+  if (activity && activity !== 'other') await AsyncStorage.setItem(OTHER_AS, activity).catch(() => {});
+  else await AsyncStorage.removeItem(OTHER_AS).catch(() => {});
+}
+
+/** Remembers what Other means, the first time it's used for something. */
+async function learnOtherAs(activity: Activity) {
+  if (activity !== 'other' && !(await getOtherAs())) await setOtherAs(activity);
 }
 
 /** Asks for access and turns the link on. False if Health isn't there or access wasn't given. */
@@ -74,17 +94,20 @@ export async function healthWorkoutsOn(profile: Profile, date: string): Promise<
   if (!(await healthEnabled())) return null;
   const [y, m, d] = date.split('-').map(Number);
   const stats = statsFor(profile, date);
-  const [workouts, sessions] = await Promise.all([
+  const [workouts, sessions, otherAs] = await Promise.all([
     health.workouts(new Date(y, m - 1, d), new Date(y, m - 1, d + 1)),
     listSessions(date, date),
+    getOtherAs(),
   ]);
-  return pairDayWorkouts(workouts, stats ? bmr(stats) : 1800, date, sessions);
+  return pairDayWorkouts(workouts, stats ? bmr(stats) : 1800, date, sessions, otherAs);
 }
 
 export interface HealthSyncResult {
   workouts: number;
   confirmed: number;
   added: number;
+  /** Workouts that were counted twice, tidied into one session. */
+  merged: number;
   weighIns: number;
 }
 
@@ -104,14 +127,25 @@ async function run(profile: Profile, force: boolean): Promise<HealthSyncResult |
   if (!force && last && now.getTime() - last.getTime() < MIN_GAP_MS) return null;
   // First time: the last 30 days; then from a little before the last sync (late-arriving data).
   const from = last ? new Date(last.getTime() - 2 * 86_400_000) : new Date(now.getTime() - 30 * 86_400_000);
-  const result: HealthSyncResult = { workouts: 0, confirmed: 0, added: 0, weighIns: 0 };
+  const result: HealthSyncResult = { workouts: 0, confirmed: 0, added: 0, merged: 0, weighIns: 0 };
   const day = today();
+  const weekAgo = new Date(now.getTime() - 7 * 86_400_000);
+  const since = localDate(weekAgo);
+
+  // ── one workout counted twice (an "Other" one beside the planned session it was) ──
+  for (const d of duplicateSessions(await listSessions(since, day), `From ${health.name}`)) {
+    if (d.confirm) {
+      await confirmSession(d.keep.id, d.drop.actual_kcal!, d.drop.actual_duration_min ?? d.drop.duration_min, d.drop.start_time ?? null);
+      await learnOtherAs(d.keep.activity);
+    }
+    await deleteSession(d.drop.id);
+    result.merged++;
+  }
 
   // ── workouts ──
   const stats = statsFor(profile, day);
   // Always at least the last week, so sessions still waiting to be confirmed find their workout.
-  const weekAgo = new Date(now.getTime() - 7 * 86_400_000);
-  const rows = toWorkoutRows(await health.workouts(from < weekAgo ? from : weekAgo, now), stats ? bmr(stats) : 1800);
+  const rows = toWorkoutRows(await health.workouts(from < weekAgo ? from : weekAgo, now), stats ? bmr(stats) : 1800, await getOtherAs());
   const processed = new Set<string>(JSON.parse((await AsyncStorage.getItem(PROCESSED).catch(() => null)) ?? '[]'));
   const fresh = rows.filter((r) => !processed.has(r.healthId));
   if (rows.length) {
@@ -134,11 +168,20 @@ async function run(profile: Profile, force: boolean): Promise<HealthSyncResult |
   // synced, or one a workout couldn't match before, is picked up too)…
   let matches: { sessionId: string; workout: { startedAt: string } }[] = [];
   if (rows.length) {
-    const since = localDate(weekAgo);
     const unconfirmed = await listUnconfirmedSessions(since, day);
     if (unconfirmed.length) {
       const confirmed = (await listSessions(since, day)).filter((s) => s.actual_kcal != null);
-      const found = matchToSessions(unusedWorkouts(rows, confirmed), unconfirmed, { anyName: true });
+      const open = unusedWorkouts(rows, confirmed);
+      const found = matchToSessions(open, unconfirmed, { anyName: true });
+      // Still waiting (padel, say) with only an "Other" workout that day: that's it. Remember it.
+      const taken = new Set(found.map((m) => m.workout.startedAt));
+      for (const m of matchOtherWorkouts(
+        open.filter((w) => !taken.has(w.startedAt)),
+        unconfirmed.filter((s) => !found.some((f) => f.sessionId === s.id)),
+      )) {
+        found.push({ sessionId: m.session.id, workout: m.workout });
+        await learnOtherAs(m.session.activity);
+      }
       // …and its real start time, so the meals around it move to fit.
       for (const m of found) {
         await confirmSession(m.sessionId, m.workout.kcal, Math.round(m.workout.durationMin), m.workout.startedAt.slice(11, 16));

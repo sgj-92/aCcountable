@@ -11,7 +11,7 @@ import { Button, Card, ErrorText, Field, fmt, IconButton, Loading, Num, Row, Scr
 import { Radius, Spacing } from '@/constants/theme';
 import { useCountUp } from '@/hooks/use-count-up';
 import { useTheme } from '@/hooks/use-theme';
-import { healthName } from '@/lib/health-sync';
+import { healthName, setOtherAs } from '@/lib/health-sync';
 import { useWhoopEnabled } from '@/lib/whoop-pref';
 import { deleteSession, getProfile, getSession, listWhoopWorkouts, saveSession, type Profile } from '@/lib/api';
 import { addDays, formatDay, isValidISODate, today } from '@/lib/dates';
@@ -253,8 +253,14 @@ export default function TrainingEditor() {
           onUse={(w) => {
             // Everything the watch recorded: what it was, when, how long, and what it burned.
             setHealthId(w.healthId);
-            setWhoopActivity(w.activityName);
-            setActivity(w.activity);
+            if (w.activity === 'other' && id && activity !== 'other') {
+              // The watch's "Other" for a session that's something (padel): keep what it is, and
+              // count Other as that from now on, so it matches by itself next time.
+              setOtherAs(activity);
+            } else {
+              setWhoopActivity(w.activityName);
+              setActivity(w.activity);
+            }
             setDuration(String(w.durationMin));
             setStartTime(w.startedAt.slice(11, 16));
             setActualKcal(w.kcal != null ? String(w.kcal) : '');

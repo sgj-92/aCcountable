@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Alert, Linking, Platform, View } from 'react-native';
+import { Alert, Linking, Platform, Pressable, View } from 'react-native';
 
 import { Icon } from '@/components/icon';
+import { showMenu } from '@/components/menu';
 import { Button, Row, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -9,12 +10,15 @@ import type { Profile } from '@/lib/api';
 import {
   connectHealth,
   disconnectHealth,
+  getOtherAs,
   healthEnabled,
   healthName,
   lastHealthSync,
+  setOtherAs,
   syncHealth,
   type HealthSyncResult,
 } from '@/lib/health-sync';
+import { ACTIVITY_LABELS, type Activity } from '@/lib/nutrition';
 
 const ago = (d: Date) => {
   const m = Math.round((Date.now() - d.getTime()) / 60000);
@@ -26,6 +30,7 @@ const summary = (r: HealthSyncResult) =>
     r.workouts ? `${r.workouts} workout${r.workouts === 1 ? '' : 's'}` : null,
     r.confirmed ? `${r.confirmed} session${r.confirmed === 1 ? '' : 's'} confirmed` : null,
     r.added ? `${r.added} session${r.added === 1 ? '' : 's'} added` : null,
+    r.merged ? `${r.merged} double-counted workout${r.merged === 1 ? '' : 's'} fixed` : null,
     r.weighIns ? `${r.weighIns} weigh-in${r.weighIns === 1 ? '' : 's'}` : null,
   ]
     .filter(Boolean)
@@ -38,11 +43,25 @@ export function HealthRow({ profile }: { profile: Profile }) {
   const [last, setLast] = useState<Date | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [otherAs, setOtherAsState] = useState<Activity | null>(null);
 
   useEffect(() => {
     healthEnabled().then(setOn);
     lastHealthSync().then(setLast);
+    getOtherAs().then(setOtherAsState);
   }, []);
+
+  // Watches log sports they don't know (padel on an Apple Watch) as "Other".
+  const pickOtherAs = () =>
+    showMenu(
+      [
+        ...(Object.keys(ACTIVITY_LABELS) as Activity[])
+          .filter((a) => a !== 'other')
+          .map((a) => ({ label: ACTIVITY_LABELS[a], onPress: () => setOtherAs(a).then(() => setOtherAsState(a)) })),
+        { label: 'Leave as Other', onPress: () => setOtherAs(null).then(() => setOtherAsState(null)) },
+      ],
+      `${healthName}’s “Other” workouts are…`,
+    );
 
   if (!healthName) return null;
 
@@ -118,6 +137,21 @@ export function HealthRow({ profile }: { profile: Profile }) {
         </View>
       </Row>
       {note ? <T variant="footnote">{note}</T> : null}
+      {on ? (
+        <Row style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+          <T variant="footnote" style={{ flex: 1 }}>
+            “Other” workouts count as{' '}
+            <T variant="footnote" style={{ fontWeight: '700' }} color={c.text}>
+              {otherAs ? ACTIVITY_LABELS[otherAs] : 'Other'}
+            </T>
+          </T>
+          <Pressable accessibilityRole="button" accessibilityLabel="Change what Other workouts count as" hitSlop={8} onPress={pickOtherAs}>
+            <T variant="footnote" color={c.accentText} style={{ fontWeight: '700' }}>
+              Change
+            </T>
+          </Pressable>
+        </Row>
+      ) : null}
       {on ? (
         <Row gap={Spacing.sm}>
           <Button title="Sync now" variant="secondary" size="S" onPress={syncNow} loading={busy} style={{ flex: 1 }} />

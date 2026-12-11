@@ -1,6 +1,17 @@
 import { describe, expect, it, jest } from '@jest/globals';
 
-import { humanize, pairDayWorkouts, sessionsToAdd, toWorkoutRows, unusedWorkouts, weighInsToAdd } from '../health-sync-logic';
+import {
+  duplicateSessions,
+  humanize,
+  matchOtherWorkouts,
+  pairDayWorkouts,
+  sessionsToAdd,
+  toWorkoutRows,
+  unusedWorkouts,
+  weighInsToAdd,
+} from '../health-sync-logic';
+import type { TrainingSession } from '../api';
+import type { WhoopWorkout } from '../whoop';
 
 jest.mock('../supabase', () => ({ supabase: {} }));
 
@@ -94,5 +105,50 @@ describe('pairDayWorkouts', () => {
       ['12:00', null, null, 'run'],
       ['18:02', 512, 'a', 'run'],
     ]);
+  });
+});
+
+describe('padel logged as "Other"', () => {
+  const D = '2026-12-10';
+  const w = (startedAt: string, activity: WhoopWorkout['activity'], durationMin: number, kcal: number): WhoopWorkout => ({
+    startedAt: `${D} ${startedAt}:00`, date: D, activityName: activity === 'other' ? 'Other' : 'Traditional Strength Training',
+    activity, durationMin, kcal, strain: null, avgHr: null,
+  });
+  const s = (id: string, activity: WhoopWorkout['activity'], extra: Record<string, unknown> = {}) =>
+    ({ id, date: D, activity, duration_min: 90, actual_kcal: null, actual_duration_min: null, start_time: null, notes: null, ...extra }) as unknown as TrainingSession;
+
+  it('counts Other as what you use it for, once learned', () => {
+    const workout = { id: 'x', start: at(`${D}T20:48:00`), end: at(`${D}T22:35:00`), name: 'Other', kcal: 1337, kcalIsTotal: true };
+    expect(toWorkoutRows([workout], 1900)[0].activity).toBe('other');
+    expect(toWorkoutRows([workout], 1900, 'padel')[0].activity).toBe('padel');
+    expect(pairDayWorkouts([workout], 1900, D, [], 'padel')[0].activity).toBe('padel');
+  });
+
+  it('gives a planned session with no workout of its type the day’s Other workout', () => {
+    const found = matchOtherWorkouts([w('08:38', 'strength', 61, 532), w('20:48', 'other', 107, 1337)], [s('padel', 'padel'), s('rest', 'other')]);
+    expect(found.map((m) => [m.session.id, m.workout.kcal])).toEqual([['padel', 1337]]);
+  });
+
+  it('folds an added Other session into the planned padel still waiting for it', () => {
+    const out = duplicateSessions(
+      [
+        s('padel', 'padel'),
+        s('other', 'other', { actual_kcal: 1337, actual_duration_min: 107, start_time: '20:48', notes: 'From Apple Health' }),
+        s('mine', 'other', { actual_kcal: 300, notes: 'Dog walk' }),
+      ],
+      'From Apple Health',
+    );
+    expect(out.map((d) => [d.keep.id, d.drop.id, d.confirm])).toEqual([['padel', 'other', true]]);
+  });
+
+  it('drops the second session made from the same workout, keeping the one that isn’t Other', () => {
+    const out = duplicateSessions(
+      [
+        s('other', 'other', { actual_kcal: 1337, start_time: '20:48', notes: 'From Apple Health' }),
+        s('padel', 'padel', { actual_kcal: 1337, start_time: '20:48:00' }),
+      ],
+      'From Apple Health',
+    );
+    expect(out.map((d) => [d.keep.id, d.drop.id, d.confirm])).toEqual([['padel', 'other', false]]);
   });
 });

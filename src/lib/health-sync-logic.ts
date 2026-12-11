@@ -4,7 +4,17 @@
  */
 import type { TrainingSession } from './api';
 import type { HealthWeight, HealthWorkout } from './health/types';
+import type { Activity } from './nutrition';
 import { mapWhoopActivity, type WhoopWorkout } from './whoop';
+
+/**
+ * A Health workout's activity. Watches log sports they don't know as "Other" (padel on an Apple
+ * Watch), so once you've used Other for something, Other counts as that (otherAs).
+ */
+export function healthActivity(name: string, otherAs?: Activity | null): Activity {
+  const a = mapWhoopActivity(name);
+  return a === 'other' && otherAs ? otherAs : a;
+}
 
 const pad = (n: number) => String(n).padStart(2, '0');
 export const localDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -16,7 +26,11 @@ export const localStamp = (d: Date) => `${localDate(d)} ${pad(d.getHours())}:${p
  * calories get the resting burn for the workout's length added back. Workouts with no calories or
  * under 5 minutes are left out of the history.
  */
-export function toWorkoutRows(workouts: HealthWorkout[], bmr: number): (WhoopWorkout & { healthId: string })[] {
+export function toWorkoutRows(
+  workouts: HealthWorkout[],
+  bmr: number,
+  otherAs?: Activity | null,
+): (WhoopWorkout & { healthId: string })[] {
   return workouts
     .map((w) => {
       const minutes = Math.max(0, (w.end.getTime() - w.start.getTime()) / 60000);
@@ -27,7 +41,7 @@ export function toWorkoutRows(workouts: HealthWorkout[], bmr: number): (WhoopWor
         startedAt: localStamp(w.start),
         date: localDate(w.start),
         activityName: w.name.slice(0, 80),
-        activity: mapWhoopActivity(w.name),
+        activity: healthActivity(w.name, otherAs),
         durationMin: Math.round(minutes),
         kcal: Math.round(kcal),
         strain: null,
@@ -130,6 +144,7 @@ export function pairDayWorkouts(
   bmr: number,
   date: string,
   sessions: Pick<TrainingSession, 'id' | 'date' | 'actual_kcal' | 'start_time'>[],
+  otherAs?: Activity | null,
 ): DayWorkout[] {
   const free = [...sessions];
   return workouts
@@ -150,10 +165,83 @@ export function pairDayWorkouts(
         startedAt,
         date,
         activityName: w.name.slice(0, 80),
-        activity: mapWhoopActivity(w.name),
+        activity: healthActivity(w.name, otherAs),
         durationMin: Math.max(1, Math.round(minutes)),
         kcal,
         loggedAs: i === -1 ? null : free.splice(i, 1)[0].id,
       };
     });
+}
+
+/**
+ * Planned sessions no workout of their type matched take an "Other" workout from the same day
+ * (the closest in length): the watch logged the sport it didn't know as Other.
+ */
+export function matchOtherWorkouts<S extends Pick<TrainingSession, 'id' | 'date' | 'activity' | 'duration_min'>>(
+  workouts: WhoopWorkout[],
+  sessions: S[],
+): { session: S; workout: WhoopWorkout }[] {
+  const used = new Set<string>();
+  const out: { session: S; workout: WhoopWorkout }[] = [];
+  for (const s of sessions) {
+    if (s.activity === 'other') continue;
+    const best = workouts
+      .filter((w) => w.date === s.date && w.activity === 'other' && !used.has(w.startedAt))
+      .sort((a, b) => Math.abs(a.durationMin - s.duration_min) - Math.abs(b.durationMin - s.duration_min))[0];
+    if (best) {
+      used.add(best.startedAt);
+      out.push({ session: s, workout: best });
+    }
+  }
+  return out;
+}
+
+type MergeSession = Pick<
+  TrainingSession,
+  'id' | 'date' | 'activity' | 'duration_min' | 'actual_kcal' | 'actual_duration_min' | 'start_time' | 'notes'
+>;
+
+/**
+ * One workout counted twice, to tidy up:
+ * - a session the sync added for an "Other" workout, on a day whose planned session (padel, say)
+ *   is still an estimate: the planned one takes its actual burn, length and start, and it goes;
+ * - two sessions on a day with the same actual burn and start (the same workout): one goes,
+ *   keeping the one that isn't "Other".
+ */
+export function duplicateSessions<S extends MergeSession>(
+  sessions: S[],
+  addedNote: string,
+): { keep: S; drop: S; confirm: boolean }[] {
+  const out: { keep: S; drop: S; confirm: boolean }[] = [];
+  const gone = new Set<string>();
+  const start = (s: S) => s.start_time?.slice(0, 5) ?? null;
+  // Same workout twice.
+  for (const a of sessions) {
+    if (gone.has(a.id) || a.actual_kcal == null) continue;
+    for (const b of sessions) {
+      if (b === a || gone.has(b.id) || b.date !== a.date || b.actual_kcal == null) continue;
+      if (Math.abs(b.actual_kcal - a.actual_kcal) > 1 || start(a) == null || start(a) !== start(b)) continue;
+      const [keep, drop] = a.activity === 'other' && b.activity !== 'other' ? [b, a] : [a, b];
+      gone.add(drop.id);
+      out.push({ keep, drop, confirm: false });
+      if (drop === a) break;
+    }
+  }
+  // An added "Other" session beside a planned one still waiting for its workout.
+  const added = sessions.filter(
+    (s) => !gone.has(s.id) && s.activity === 'other' && s.actual_kcal != null && s.notes?.trim() === addedNote,
+  );
+  const waiting = sessions.filter((s) => !gone.has(s.id) && s.actual_kcal == null && s.activity !== 'other');
+  for (const a of added) {
+    const minutes = a.actual_duration_min ?? a.duration_min;
+    const i = waiting
+      .map((s, j) => ({ s, j }))
+      .filter(({ s }) => s.date === a.date)
+      .sort((x, y) => Math.abs(x.s.duration_min - minutes) - Math.abs(y.s.duration_min - minutes))[0]?.j;
+    if (i == null) continue;
+    const [keep] = waiting.splice(i, 1);
+    gone.add(a.id);
+    out.push({ keep, drop: a, confirm: true });
+  }
+  return out;
 }
