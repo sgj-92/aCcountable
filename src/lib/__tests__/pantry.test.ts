@@ -1,6 +1,6 @@
 import { describe, expect, it, jest } from '@jest/globals';
 
-import { pantryToFood, pantryToPlanRow, portionLabel, type PantryItem } from '../pantry';
+import { pantryFromEntry, pantrySavedMessage, pantryToFood, pantryToPlanRow, portionLabel, type PantryItem } from '../pantry';
 
 jest.mock('../supabase', () => ({ supabase: {} }));
 
@@ -41,5 +41,34 @@ describe('pantry', () => {
     const f = pantryToFood(eggs);
     expect(f.servings[0]).toEqual({ label: 'Usual · 2 eggs · 100 g', grams: 100 });
     expect(f.pantryId).toBe('p1');
+  });
+});
+
+describe('pantryFromEntry', () => {
+  const base = { name: 'Porridge', meal: 'breakfast' as const, source: 'manual' as const, source_ref: null };
+
+  it('turns a weighed diary food into per-100 g values with that portion', () => {
+    const p = pantryFromEntry({ ...base, kcal: 300, protein_g: 10, carbs_g: 50, fat_g: 6, grams: 250 })!;
+    expect(p).toMatchObject({ kcal_100g: 120, protein_100g: 4, carbs_100g: 20, fat_100g: 2.4, portion_g: 250, unit_name: null, meals: ['breakfast'] });
+  });
+
+  it('keeps a food logged without a weight as one serving', () => {
+    const p = pantryFromEntry({ ...base, kcal: 1140, protein_g: 60, carbs_g: 100, fat_g: 50, grams: null })!;
+    expect(p.unit_name).toBe('serving');
+    expect(p.portion_g).toBe(210);
+    expect(Math.round((p.kcal_100g * p.portion_g) / 100)).toBeCloseTo(1140, -1);
+    expect(p.carbs_100g).toBeLessThanOrEqual(100);
+  });
+
+  it('keeps database sources, counts photo estimates as AI, and skips foods with no calories', () => {
+    expect(pantryFromEntry({ ...base, kcal: 100, protein_g: 1, carbs_g: 1, fat_g: 1, grams: 50, source: 'usda', source_ref: '123' })).toMatchObject({ source: 'usda', source_ref: '123' });
+    expect(pantryFromEntry({ ...base, kcal: 100, protein_g: 1, carbs_g: 1, fat_g: 1, grams: 50, source: 'photo', source_ref: null })?.source).toBe('ai');
+    expect(pantryFromEntry({ ...base, kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0, grams: null })).toBeNull();
+  });
+
+  it('says what was saved', () => {
+    expect(pantrySavedMessage({ added: 1, updated: 0, skipped: 0 }, 'Porridge')).toBe('Added Porridge to your pantry.');
+    expect(pantrySavedMessage({ added: 2, updated: 1, skipped: 1 })).toBe('Added 2 foods to your pantry, updated 1 food already in your pantry (1 without calories left out).');
+    expect(pantrySavedMessage({ added: 0, updated: 0, skipped: 2 })).toMatch(/^Nothing to save/);
   });
 });

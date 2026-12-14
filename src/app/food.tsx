@@ -31,6 +31,7 @@ import { countLabel, estimateFoods, per100gFromEntry, scale, type FoodResult, ty
 import { slotForMinutes, SLOT_KEYS } from '@/lib/meals';
 import { formatClock } from '@/lib/fasting';
 import { listPantry, pantryFromFood, savePantryItems, type PantryItem } from '@/lib/pantry';
+import { addEntriesToPantry } from '@/lib/pantry-notice';
 import { kcalFromMacros } from '@/lib/nutrition';
 
 const isMeal = (m: unknown): m is Meal => typeof m === 'string' && (SLOT_KEYS as readonly string[]).includes(m);
@@ -314,6 +315,30 @@ export default function FoodEditor() {
     ]);
   }
 
+  /** Editing a diary food by its values: saves it as it stands to the pantry, as the usual portion for this meal. */
+  async function manualToPantry() {
+    if (manualInvalid) return;
+    setError(null);
+    try {
+      const saved = await addEntriesToPantry([
+        {
+          name: name.trim(),
+          meal,
+          kcal: kcal.trim() === '' ? fromMacros : values.kcal,
+          protein_g: values.p,
+          carbs_g: values.c,
+          fat_g: values.f,
+          grams: values.g > 0 ? values.g : null,
+          source,
+          source_ref: sourceRef,
+        },
+      ]);
+      if (saved) setSavedToPantry(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   /** Saves the food being weighed to the pantry, with this amount as the usual portion for this meal. */
   async function saveToPantry(thenClose: boolean) {
     if (!basis || !Number.isFinite(g) || g <= 0) return;
@@ -434,6 +459,8 @@ export default function FoodEditor() {
       ? `log at ${formatClock(eatenAt)}`
       : 'log'
     : (slots.find((s) => s.key === meal)?.label ?? 'log');
+  // The pantry keeps foods by meal, even when you log by time.
+  const pantryLabel = `Save to pantry as my usual ${slots.find((s) => s.key === meal)?.label ?? 'meal'} portion`;
   const per = basis?.per100g;
 
   return (
@@ -603,9 +630,9 @@ export default function FoodEditor() {
               disabled={!!gramsInvalid}
             />
           )}
-          {!forPantry && !basis.pantry && !id ? (
+          {!forPantry && !basis.pantry ? (
             <Button
-              title={savedToPantry ? '✓ Saved to pantry' : `Save to pantry as my usual ${mealLabel} portion`}
+              title={savedToPantry ? '✓ Saved to pantry' : pantryLabel}
               variant="ghost"
               onPress={() => saveToPantry(false)}
               disabled={savedToPantry || !!gramsInvalid}
@@ -675,7 +702,16 @@ export default function FoodEditor() {
             }}
             loading={busy}
           />
-          {!id ? <Button title="Search the food database" variant="ghost" onPress={() => setMode('search')} /> : null}
+          {id ? (
+            <Button
+              title={savedToPantry ? '✓ Saved to pantry' : pantryLabel}
+              variant="ghost"
+              onPress={manualToPantry}
+              disabled={savedToPantry || !!manualInvalid || busy}
+            />
+          ) : (
+            <Button title="Search the food database" variant="ghost" onPress={() => setMode('search')} />
+          )}
         </>
       ) : null}
 

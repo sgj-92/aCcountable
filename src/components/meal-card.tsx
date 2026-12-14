@@ -7,6 +7,7 @@ import Svg, { Line } from 'react-native-svg';
 
 import { Icon } from '@/components/icon';
 import { showMenu } from '@/components/menu';
+import { addEntriesToPantry } from '@/lib/pantry-notice';
 import { PressableScale } from '@/components/pressable-scale';
 import { fmt, Num, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -528,6 +529,7 @@ function FoodRow({
         { label: 'Edit', onPress: () => router.push({ pathname: '/food', params: { id: entry.id } }) },
         { label: 'Move to meal', onPress: moveMenu },
         { label: 'Log again today', onPress: logAgain },
+        { label: 'Save to pantry', onPress: () => addEntriesToPantry([entry]).catch((e) => Alert.alert('Couldn’t save it', e instanceof Error ? e.message : String(e))) },
         { label: 'Delete', onPress: confirmDelete, destructive: true },
       ],
       entry.name,

@@ -136,6 +136,80 @@ export function pantryFromFood(
 }
 
 /**
+ * A food from your diary as a pantry food, its amount as the usual portion at that meal. Weighed
+ * foods keep their weight; one logged without a weight becomes "1 serving". Null when there's no
+ * nutrition to save (a food kept as written on a diary day).
+ */
+export function pantryFromEntry(e: Pick<FoodEntry, 'name' | 'meal' | 'kcal' | 'protein_g' | 'carbs_g' | 'fat_g' | 'grams' | 'source' | 'source_ref'>): NewPantryItem | null {
+  const kcal = Math.max(0, Number(e.kcal) || 0);
+  const p = Math.max(0, Number(e.protein_g) || 0);
+  const c = Math.max(0, Number(e.carbs_g) || 0);
+  const f = Math.max(0, Number(e.fat_g) || 0);
+  if (kcal <= 0 && p + c + f <= 0) return null;
+  const weighed = e.grams != null && Number(e.grams) > 0;
+  // Without a weight, one serving counts as at least 100 g, more if it wouldn't fit per 100 g.
+  const grams = weighed ? Number(e.grams) : Math.max(100, Math.ceil(kcal / 9.5), Math.ceil(p + c + f));
+  const per = (v: number, max: number) => round1(Math.min(max, (v * 100) / grams));
+  return {
+    name: e.name.trim().slice(0, 200),
+    kcal_100g: per(kcal, 950),
+    protein_100g: per(p, 100),
+    carbs_100g: per(c, 100),
+    fat_100g: per(f, 100),
+    portion_g: round1(Math.min(5000, Math.max(1, grams))),
+    unit_name: weighed ? null : 'serving',
+    unit_g: weighed ? null : round1(Math.min(5000, grams)),
+    meals: [e.meal],
+    source: e.source === 'usda' || e.source === 'off' ? e.source : e.source === 'photo' ? 'ai' : 'manual',
+    source_ref: e.source === 'usda' || e.source === 'off' ? (e.source_ref?.slice(0, 64) ?? null) : null,
+  };
+}
+
+/**
+ * Saves diary foods to the pantry. A food already there (same name) is updated, keeping the meals
+ * it was saved for. Returns how many were added, updated and skipped (no nutrition).
+ */
+export async function saveEntriesToPantry(
+  entries: Parameters<typeof pantryFromEntry>[0][],
+): Promise<{ added: number; updated: number; skipped: number }> {
+  const byName = new Map<string, NewPantryItem>();
+  let skipped = 0;
+  for (const e of entries) {
+    const item = pantryFromEntry(e);
+    if (!item) {
+      skipped++;
+      continue;
+    }
+    const key = item.name.toLowerCase();
+    const prev = byName.get(key);
+    byName.set(key, prev ? { ...item, meals: [...new Set([...prev.meals, ...item.meals])] } : item);
+  }
+  if (byName.size === 0) return { added: 0, updated: 0, skipped };
+  const existing = new Map((await listPantry()).map((p) => [p.name.toLowerCase(), p]));
+  let updated = 0;
+  const rows = [...byName.values()].map((item) => {
+    const old = existing.get(item.name.toLowerCase());
+    if (!old) return item;
+    updated++;
+    return { ...item, name: old.name, meals: [...new Set([...old.meals, ...item.meals])] };
+  });
+  await savePantryItems(rows);
+  return { added: rows.length - updated, updated, skipped };
+}
+
+/** "Added Porridge to your pantry." / "Added 2 foods to your pantry, updated 1 already there." */
+export function pantrySavedMessage(r: { added: number; updated: number; skipped: number }, onlyName?: string): string {
+  const foods = (n: number) => (onlyName && n === 1 ? onlyName : `${n} food${n === 1 ? '' : 's'}`);
+  if (!r.added && !r.updated) return 'Nothing to save: no calories logged for that.';
+  const parts: string[] = [];
+  if (r.added) parts.push(`added ${foods(r.added)} to your pantry`);
+  if (r.updated) parts.push(`updated ${foods(r.updated)} already in your pantry`);
+  const msg = parts.join(', ');
+  const left = r.skipped ? ` (${r.skipped} without calories left out)` : '';
+  return `${msg[0].toUpperCase()}${msg.slice(1)}${left}.`;
+}
+
+/**
  * A pantry food as a plan item: the solver may pick between half and one and a
  * half times the usual portion (whole units for countable foods).
  */
