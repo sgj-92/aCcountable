@@ -533,7 +533,11 @@ function FoodRow({
       entry.name,
     );
 
-  const meta = `${entry.serving ? `${entry.serving} · ` : ''}P ${fmt(entry.protein_g)} · C ${fmt(entry.carbs_g)} · F ${fmt(entry.fat_g)}`;
+  // Nothing counted (a food kept as written on a diary day, black coffee…): say so, not a row of zeros.
+  const blank = !entry.kcal && !entry.protein_g && !entry.carbs_g && !entry.fat_g;
+  const meta = blank
+    ? (entry.serving ?? 'No calories')
+    : `${entry.serving ? `${entry.serving} · ` : ''}P ${fmt(entry.protein_g)} · C ${fmt(entry.carbs_g)} · F ${fmt(entry.fat_g)}`;
 
   const row = (
     <SwipeToDelete enabled={!readOnly && !selecting} label="Delete" name={entry.name} onDelete={remove}>
@@ -585,7 +589,7 @@ function FoodRow({
             {meta}
           </T>
         </View>
-        <Num size="xs">{fmt(entry.kcal)}</Num>
+        {blank ? null : <Num size="xs">{fmt(entry.kcal)}</Num>}
         {grip}
       </Pressable>
     </SwipeToDelete>

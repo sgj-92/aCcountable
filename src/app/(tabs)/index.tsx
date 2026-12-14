@@ -5,6 +5,7 @@ import { Alert, Platform, RefreshControl, View } from 'react-native';
 
 import { CalendarSheet } from '@/components/calendar-sheet';
 import { CRing } from '@/components/c-ring';
+import { Icon } from '@/components/icon';
 import { DayStatusCard, OpenDayNudge } from '@/components/day-close';
 import { dayLabel } from '@/components/day-field';
 import { DayTypePicker } from '@/components/day-type-picker';
@@ -168,7 +169,7 @@ export default function TodayScreen() {
       }
       onLogSession={() => router.push({ pathname: '/training', params: { date } })}
       onWeighIn={() => router.push('/weigh-in')}
-      onLogDay={() => router.push({ pathname: '/log-day', params: { date } })}
+      onLogDay={() => router.push({ pathname: '/log-day', params: { date, ...(diaryDay ? { diary: '1' } : {}) } })}
       onBuildMeal={() => router.push({ pathname: '/build-meal', params: { date, meal: defaultMeal } })}
     />
   );
@@ -598,6 +599,34 @@ function TodayBody({
         </T>
       ) : (
         quickActions
+      )}
+      {selection?.active || food.length > 0 || date > today() ? null : (
+        // Nothing logged yet: type the day out in your own words (the + menu has it after that).
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityHint="Opens a box to type what you ate"
+          onPress={() => router.push({ pathname: '/log-day', params: { date, ...(diary ? { diary: '1' } : {}) } })}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: Spacing.md,
+            padding: Spacing.lg,
+            borderRadius: 20,
+            backgroundColor: pressed ? c.pressed : c.surface,
+          })}>
+          <View style={{ width: 36, height: 36, borderRadius: 12, backgroundColor: c.accentBg, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name="list" size={19} color={c.accentText} strokeWidth={2.2} />
+          </View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <T style={{ fontWeight: '700' }}>Write out your day</T>
+            <T variant="footnote">
+              {diary
+                ? 'Type what you ate, however you like. Keep it as written, or let AI add the calories.'
+                : 'Type what you ate, however you like, and AI works out the calories.'}
+            </T>
+          </View>
+          <Icon name="chevron-right" size={16} color={c.text3} strokeWidth={2.2} />
+        </PressableScale>
       )}
       {selection?.active ? null : (
         // Meals listed on the Plan tab that nothing's been logged into yet.
