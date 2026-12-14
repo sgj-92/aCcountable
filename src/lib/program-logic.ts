@@ -225,13 +225,13 @@ export function programAdjustments(args: {
 // ───────────── reminders to finish a day ─────────────
 
 /**
- * The most recent day before today still open (not closed, not diary only, not dismissed),
+ * The most recent day before today still open (not closed or dismissed; a diary-only day
+ * still needs closing once it's filled in),
  * looking back at most `lookback` days and not before `since`; plus how many others are open.
  */
 export function openDays(args: {
   today: string;
   closed: ReadonlySet<string>;
-  diary: ReadonlySet<string>;
   dismissed: ReadonlySet<string>;
   /** Don't remind about days before this (e.g. before the feature or the account existed). */
   since: string;
@@ -241,7 +241,7 @@ export function openDays(args: {
   for (let i = 1; i <= (args.lookback ?? 7); i++) {
     const d = addDays(args.today, -i);
     if (d < args.since) break;
-    if (!args.closed.has(d) && !args.diary.has(d) && !args.dismissed.has(d)) open.push(d);
+    if (!args.closed.has(d) && !args.dismissed.has(d)) open.push(d);
   }
   return { latest: open[0] ?? null, others: Math.max(0, open.length - 1) };
 }

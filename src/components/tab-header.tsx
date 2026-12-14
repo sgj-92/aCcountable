@@ -36,8 +36,10 @@ export function TabHeader({
   back?: { label: string; onPress: () => void } | null;
 }) {
   const c = useTheme();
+  // A date ("Wed 30 Dec") beside the controls: a little smaller so it fits on a phone.
+  const long = !!onPrev && title.length > 7;
   const titleText = (
-    <T variant="largeTitle" numberOfLines={1}>
+    <T variant="largeTitle" numberOfLines={1} style={long ? { fontSize: 28, lineHeight: 34 } : undefined}>
       {title}
     </T>
   );

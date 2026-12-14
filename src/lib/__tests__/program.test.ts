@@ -140,11 +140,12 @@ describe('programAdjustments', () => {
 describe('openDays', () => {
   const today = '2026-12-14';
   it('finds the latest open day and counts the rest', () => {
-    const r = openDays({ today, closed: new Set(['2026-12-12']), diary: new Set(['2026-12-11']), dismissed: new Set(), since: '2026-12-09' });
-    expect(r).toEqual({ latest: '2026-12-13', others: 2 });
+    const r = openDays({ today, closed: new Set(['2026-12-12']), dismissed: new Set(), since: '2026-12-09' });
+    // Diary-only days still need closing, so the 11th counts as open.
+    expect(r).toEqual({ latest: '2026-12-13', others: 3 });
   });
   it('skips dismissed days and nothing before `since`', () => {
-    const r = openDays({ today, closed: new Set(), diary: new Set(), dismissed: new Set(['2026-12-13']), since: '2026-12-13' });
+    const r = openDays({ today, closed: new Set(), dismissed: new Set(['2026-12-13']), since: '2026-12-13' });
     expect(r).toEqual({ latest: null, others: 0 });
   });
 });

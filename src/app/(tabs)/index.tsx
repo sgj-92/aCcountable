@@ -6,6 +6,7 @@ import { Alert, Platform, RefreshControl, View } from 'react-native';
 import { CalendarSheet } from '@/components/calendar-sheet';
 import { CRing } from '@/components/c-ring';
 import { DayStatusCard, OpenDayNudge } from '@/components/day-close';
+import { dayLabel } from '@/components/day-field';
 import { DayTypePicker } from '@/components/day-type-picker';
 import { FastingBar } from '@/components/fasting-card';
 import { OutlineList } from '@/components/outline-list';
@@ -142,7 +143,7 @@ export default function TodayScreen() {
   const header = (
     <TabHeader
       sub={formatLongDay(date)}
-      title={isToday ? 'Today' : formatDay(date)}
+      title={dayLabel(date)}
       onPrev={() => setDate(addDays(date, -1))}
       onNext={() => setDate(addDays(date, 1))}
       nextDim={isToday}
@@ -180,7 +181,7 @@ export default function TodayScreen() {
   // Tomorrow morning's reminder if today isn't finished (moved on a day once it is).
   const todayDone =
     fresh && fresh.weekStart === startOfWeek(today())
-      ? fresh.closedDays.includes(today()) || fresh.diaryDays.includes(today())
+      ? fresh.closedDays.includes(today())
       : null;
   useEffect(() => {
     if (todayDone != null) scheduleDayReminder(today(), todayDone);
@@ -299,7 +300,6 @@ function TodayBody({
     setDiaryOverride(on);
     try {
       await setDiaryDay(date, on);
-      if (date === today()) scheduleDayReminder(date, on || closed);
       onChanged();
     } catch (e) {
       setDiaryOverride(null);
@@ -313,7 +313,7 @@ function TodayBody({
       await setClosedDay(date, on);
       if (on && Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       // The first close asks to allow reminders, for days you forget.
-      if (date === today()) scheduleDayReminder(date, on || diary, on);
+      if (date === today()) scheduleDayReminder(date, on, on);
       onChanged();
     } catch (e) {
       setClosedOverride(null);
@@ -333,11 +333,11 @@ function TodayBody({
       Alert.alert('Couldn’t close that day', e instanceof Error ? e.message : String(e));
     }
   };
+  // Diary only from the reminder: mark it, then open the day to fill it in (close it from there).
   const diaryEarlier = async (d: string) => {
     try {
       await setDiaryDay(d, true);
-      await setClosedDay(d, true);
-      onChanged();
+      onOpenDate(d);
     } catch (e) {
       Alert.alert('Couldn’t change that day', e instanceof Error ? e.message : String(e));
     }

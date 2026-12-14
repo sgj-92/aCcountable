@@ -118,8 +118,8 @@ function useReminderState(): { dismissed: Set<string>; since: string | null; dis
 }
 
 /**
- * On Today: the latest earlier day you haven't finished. Logged something? Review and close it.
- * Nothing logged? Fill it in, or mark it Diary only so it doesn't skew the week.
+ * On Today: the latest earlier day you haven't finished. Logged something (or diary only)? Review
+ * and close it. Nothing logged? Fill it in, or mark it Diary only and fill it in from there.
  */
 export function OpenDayNudge({
   closed,
@@ -147,12 +147,14 @@ export function OpenDayNudge({
   const { latest, others } = openDays({
     today: todayISO(),
     closed,
-    diary,
     dismissed,
     since: since > firstLogged ? since : firstLogged,
   });
   if (!latest) return null;
   const kcal = loggedKcal.get(latest);
+  const isDiary = diary.has(latest);
+  // Something to review: food logged, or already marked diary only.
+  const started = kcal != null || isDiary;
   const label = dayLabel(latest);
   const run = (fn: () => Promise<void>) => async () => {
     setBusy(true);
@@ -173,9 +175,11 @@ export function OpenDayNudge({
           <View style={{ flex: 1, gap: 2 }}>
             <T style={{ fontWeight: '700' }}>{label} isn’t closed</T>
             <T variant="footnote">
-              {kcal != null
-                ? `${fmt(kcal)} kcal logged. Add anything you missed, then close it.`
-                : 'Nothing logged. Fill it in, or mark it Diary only so it doesn’t skew your week.'}
+              {isDiary
+                ? `Diary only${kcal != null ? `, ${fmt(kcal)} kcal logged` : ''}. Add anything you missed, then close it.`
+                : kcal != null
+                  ? `${fmt(kcal)} kcal logged. Add anything you missed, then close it.`
+                  : 'Nothing logged. Fill it in, or mark it Diary only and fill in what you remember.'}
               {others ? ` ${others} earlier day${others === 1 ? ' is' : 's are'} open too.` : ''}
             </T>
           </View>
@@ -184,8 +188,8 @@ export function OpenDayNudge({
           </Pressable>
         </Row>
         <Row gap={Spacing.sm}>
-          <Button title={kcal != null ? 'Review' : 'Fill it in'} variant="secondary" size="S" onPress={() => onOpen(latest)} style={{ flex: 1 }} />
-          {kcal != null ? (
+          <Button title={started ? 'Review' : 'Fill it in'} variant="secondary" size="S" onPress={() => onOpen(latest)} style={{ flex: 1 }} />
+          {started ? (
             <Button title="Close it" size="S" loading={busy} onPress={run(() => onClose(latest))} style={{ flex: 1 }} />
           ) : (
             <Button title="Diary only" size="S" loading={busy} onPress={run(() => onDiaryOnly(latest))} style={{ flex: 1 }} />
