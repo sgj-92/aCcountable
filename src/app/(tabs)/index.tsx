@@ -24,6 +24,7 @@ import { Skeleton } from '@/components/skeleton';
 import { TabHeader } from '@/components/tab-header';
 import { AddSlot, DotNote, Sparkline, Tile, TileValue } from '@/components/tiles';
 import { Button, Card, Divider, ErrorText, fmt, Num, Row, Screen, Segmented, T } from '@/components/ui';
+import { Overline } from '@/components/sheet';
 import { Spacing } from '@/constants/theme';
 import { useAsync } from '@/hooks/use-async';
 import { useAutoCorrect } from '@/hooks/use-auto-correct';
@@ -294,6 +295,7 @@ function TodayBody({
       ? { collapsed: true, onExpand: () => setOpened((o) => new Set(o).add(key)) }
       : {};
   const diary = diaryOverride ?? view.diary.has(date);
+  const note = data.notes?.[date];
   const closed = closedOverride ?? view.closed.has(date);
   const closedUnder = !diary && date < today() && food.length > 0 && eaten.kcal < target;
 
@@ -600,7 +602,28 @@ function TodayBody({
       ) : (
         quickActions
       )}
-      {selection?.active || food.length > 0 || date > today() ? null : (
+      {selection?.active ? null : note ? (
+        // The day as you wrote it (diary only); tap to change it.
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel={`The day as you wrote it: ${note}`}
+          accessibilityHint="Opens it to edit"
+          onPress={() => router.push({ pathname: '/log-day', params: { date, diary: '1' } })}
+          style={({ pressed }) => ({
+            gap: Spacing.sm,
+            padding: Spacing.lg,
+            borderRadius: 20,
+            backgroundColor: pressed ? c.pressed : c.surface,
+          })}>
+          <Row style={{ justifyContent: 'space-between' }}>
+            <Overline>As you wrote it</Overline>
+            <T variant="footnote" color={c.accentText} style={{ fontWeight: '700' }}>
+              Edit
+            </T>
+          </Row>
+          <T color={c.text}>{note}</T>
+        </PressableScale>
+      ) : food.length > 0 || date > today() ? null : (
         // Nothing logged yet: type the day out in your own words (the + menu has it after that).
         <PressableScale
           accessibilityRole="button"
@@ -621,7 +644,7 @@ function TodayBody({
             <T style={{ fontWeight: '700' }}>Write out your day</T>
             <T variant="footnote">
               {diary
-                ? 'Type what you ate, however you like. Keep it as written, or let AI add the calories.'
+                ? 'Type what you ate, however you like. It’s kept as written.'
                 : 'Type what you ate, however you like, and AI works out the calories.'}
             </T>
           </View>

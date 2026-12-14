@@ -141,6 +141,8 @@ interface ViewResponse {
   diaryDays: string[];
   /** Missing from older versions of the coach function. */
   closedDays?: string[];
+  /** Days written out as notes (missing from older versions). */
+  dayNotes?: { date: string; body: string }[];
   dayTypes: DayType[];
   assignments: { date: string; day_type_id: string; position?: number }[];
   plan: PlanItem[];
@@ -169,6 +171,7 @@ export async function loadClientWeek(
       food: r.food.map(normaliseFood),
       diaryDays: r.diaryDays,
       closedDays: r.closedDays ?? [],
+      notes: Object.fromEntries((r.dayNotes ?? []).map((n) => [n.date, n.body])),
       dayTypes: r.dayTypes.map(normaliseDayType),
       assignments,
       weighIns: r.weighIns.map((w) => ({ ...w, weight_kg: Number(w.weight_kg) })),

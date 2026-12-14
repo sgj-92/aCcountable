@@ -7,14 +7,15 @@ import { Icon } from '@/components/icon';
 import { FOOTER_SPACE, Overline, SheetFooter } from '@/components/sheet';
 import { Button, Card, ErrorText, fmt, IconButton, Num, Row, Screen, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
+import { useAsync } from '@/hooks/use-async';
 import { useMealSlots } from '@/hooks/use-profile';
 import { useTheme } from '@/hooks/use-theme';
-import { addFood, type Meal, type NewFoodEntry } from '@/lib/api';
+import { addFood, listDayNotes, setDayNote, type Meal, type NewFoodEntry } from '@/lib/api';
 import { formatDay, isValidISODate, today } from '@/lib/dates';
 import { countLabel, estimateMeals, scale, type FoodResult } from '@/lib/foods';
-import { SLOT_KEYS, slotsForData } from '@/lib/meals';
+import { SLOT_KEYS, slotForMinutes, slotsForData } from '@/lib/meals';
 import { formatClock } from '@/lib/fasting';
-import { parseWrittenDay } from '@/lib/written-day';
+import { splitWrittenDay } from '@/lib/written-day';
 
 interface Item {
   key: string;
@@ -29,7 +30,8 @@ const isMeal = (m: string): m is Meal => (SLOT_KEYS as readonly string[]).includ
 
 /**
  * Write the day out in your own words. The AI splits it into foods per meal to review and log at
- * once; on a diary-only day you can instead keep it as written, without calories.
+ * once; on a diary-only day you can instead keep it exactly as written, as the day's note (lines
+ * that start with a time also go on the timeline).
  */
 export default function LogDayScreen() {
   const c = useTheme();
@@ -37,7 +39,13 @@ export default function LogDayScreen() {
   const diaryOnly = params.diary === '1';
   const date = params.date && isValidISODate(params.date) ? params.date : today();
   const slots = useMealSlots();
-  const [text, setText] = useState('');
+  // Diary only: start from what you wrote before, if anything.
+  const saved = useAsync(
+    () => (diaryOnly ? listDayNotes(date, date).then((n) => n[date] ?? '') : Promise.resolve('')),
+    `${date}:${diaryOnly}`,
+  );
+  const [typed, setText] = useState<string | null>(null);
+  const text = typed ?? saved.data ?? '';
   const [focused, setFocused] = useState(false);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -121,33 +129,32 @@ export default function LogDayScreen() {
     }
   }
 
-  // Diary only: what "Save as written" will log, as you type.
-  const written = diaryOnly ? parseWrittenDay(text, slots) : [];
-  const writtenCount = written.reduce((n, m) => n + m.foods.length, 0);
+  // Diary only: kept as written, apart from lines that start with a time (those go on the timeline).
+  const written = diaryOnly ? splitWrittenDay(text) : { note: '', timed: [] };
+  const canSave = diaryOnly && (written.note.length > 0 || written.timed.length > 0 || !!saved.data);
 
   async function saveWritten() {
-    if (writtenCount === 0) return;
+    if (!canSave) return;
     setSaving(true);
     setError(null);
-    const entries: NewFoodEntry[] = written.flatMap((m) =>
-      m.foods.map((name) => ({
-        date,
-        meal: m.meal,
-        name,
-        serving: null,
-        kcal: 0,
-        protein_g: 0,
-        carbs_g: 0,
-        fat_g: 0,
-        grams: null,
-        source: 'manual' as const,
-        source_ref: null,
-        ai_confidence: null,
-        eaten_at: m.minutes,
-      })),
-    );
+    const entries: NewFoodEntry[] = written.timed.map((l) => ({
+      date,
+      meal: slotForMinutes(slots, l.minutes),
+      name: l.text,
+      serving: null,
+      kcal: 0,
+      protein_g: 0,
+      carbs_g: 0,
+      fat_g: 0,
+      grams: null,
+      source: 'manual' as const,
+      source_ref: null,
+      ai_confidence: null,
+      eaten_at: l.minutes,
+    }));
     try {
-      await addFood(entries);
+      await setDayNote(date, written.note);
+      if (entries.length) await addFood(entries);
       if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       router.back();
     } catch (e) {
@@ -168,7 +175,7 @@ export default function LogDayScreen() {
               <T variant="headline">{date === today() ? 'What have you eaten so far?' : 'What did you eat?'}</T>
               <T variant="footnote">
                 {diaryOnly
-                  ? 'Write it however you like, a line per meal (“Lunch: chicken wrap, apple”), times too if you know them (“13:00 …”). Keep it as written for your diary, or let the AI estimate the calories.'
+                  ? 'Write it however you like. It’s kept exactly as you type it. Start a line with a time (“13:00 chicken wrap”) to put it on your timeline instead.'
                   : 'Write it however you like, by meal if you want. Amounts are optional (“2 muffins”, “a bowl of”); the AI fills in the rest and you check it before anything is logged.'}
               </T>
             </View>
@@ -200,20 +207,22 @@ export default function LogDayScreen() {
                 textAlignVertical: 'top',
               }}
             />
-            {diaryOnly && writtenCount ? (
+            {diaryOnly && written.timed.length ? (
               <Card style={{ gap: Spacing.sm }}>
-                <Overline>As written</Overline>
-                {written.map((m, i) => (
+                <Overline>On your timeline</Overline>
+                {written.timed.map((l, i) => (
                   <Row key={i} gap={Spacing.sm} style={{ alignItems: 'flex-start' }}>
-                    <T variant="footnote" style={{ width: 118, fontWeight: '600' }}>
-                      {slots.find((s) => s.key === m.meal)?.label ?? m.meal} · {formatClock(m.minutes)}
+                    <T variant="footnote" style={{ width: 48, fontWeight: '600', fontVariant: ['tabular-nums'] }}>
+                      {formatClock(l.minutes)}
                     </T>
                     <T variant="footnote" color={c.text} style={{ flex: 1 }}>
-                      {m.foods.join(', ')}
+                      {l.text}
                     </T>
                   </Row>
                 ))}
-                <T variant="footnote">Saved without calories: this day is diary only, so it isn’t counted.</T>
+                <T variant="footnote">
+                  {written.note ? 'The rest stays as you wrote it. ' : ''}Saved without calories: this day is diary only.
+                </T>
               </Card>
             ) : null}
             <ErrorText message={error} />
@@ -267,11 +276,11 @@ export default function LogDayScreen() {
         ) : diaryOnly ? (
           <>
             <Button
-              title={writtenCount ? `Save as written · ${writtenCount} item${writtenCount === 1 ? '' : 's'}` : 'Save as written'}
+              title="Save as written"
               size="L"
               onPress={saveWritten}
               loading={saving}
-              disabled={writtenCount === 0 || busy}
+              disabled={!canSave || busy}
             />
             <Button
               title={busy ? 'Working it out…' : 'Estimate calories with AI'}

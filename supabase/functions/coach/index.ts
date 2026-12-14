@@ -267,7 +267,7 @@ async function signedIn(user: { id: string; email: string | null }, body: Record
       const weighFrom = visibleFrom && visibleFrom > weighBack ? visibleFrom : weighBack;
       const whoopFrom = visibleFrom ?? '0001-01-01';
       const planShown = !visibleFrom || planDate >= visibleFrom;
-      const [profile, sessions, food, weighIns, whoop, diary, dayTypes, assignments, plan, closed] = await Promise.all([
+      const [profile, sessions, food, weighIns, whoop, diary, dayTypes, assignments, plan, closed, notes] = await Promise.all([
         db.from('profiles').select('*').eq('id', clientId).single(),
         db.from('training_sessions').select('*').eq('user_id', clientId).gte('date', range.from).lte('date', range.to).order('date').order('created_at'),
         db.from('food_entries').select('*').eq('user_id', clientId).gte('date', range.from).lte('date', range.to).order('created_at'),
@@ -280,6 +280,7 @@ async function signedIn(user: { id: string; email: string | null }, body: Record
           ? db.from('plan_items').select('*').eq('user_id', clientId).eq('date', planDate).order('position')
           : Promise.resolve({ data: [] }),
         db.from('closed_days').select('date').eq('user_id', clientId).gte('date', range.from).lte('date', range.to),
+        db.from('day_notes').select('date,body').eq('user_id', clientId).gte('date', range.from).lte('date', range.to),
       ]);
       if (profile.error) return json({ error: profile.error.message }, 500);
       return json({
@@ -291,6 +292,7 @@ async function signedIn(user: { id: string; email: string | null }, body: Record
         whoop: whoop.data ?? [],
         diaryDays: (diary.data ?? []).map((d) => d.date),
         closedDays: (closed.data ?? []).map((d) => d.date),
+        dayNotes: notes.data ?? [],
         dayTypes: dayTypes.data ?? [],
         assignments: assignments.data ?? [],
         plan: plan.data ?? [],

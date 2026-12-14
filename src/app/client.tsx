@@ -95,6 +95,7 @@ export default function ClientScreen() {
   const eaten = sumTotals(food);
   const target = day.adjusted;
   const diary = view.diary.has(date);
+  const note = data.week.notes?.[date];
   const slots = resolveSlots(profile.meal_slots);
   const dayPlan = planDay(data.plan, food, { kcal: target, protein_g: day.proteinG, carbs_g: day.carbsG, fat_g: day.fatG });
   const shownSlots = slotsForData(slots, [...food.map((f) => f.meal), ...data.plan.map((i) => i.meal)]);
@@ -219,7 +220,13 @@ export default function ClientScreen() {
           {fmt(eaten.kcal)} kcal eaten{diary ? ' · diary only' : ''}
         </T>
       </Row>
-      {food.length === 0 && data.plan.length === 0 ? (
+      {note ? (
+        <Card style={{ gap: Spacing.sm }}>
+          <Overline>As they wrote it</Overline>
+          <T color={c.text}>{note}</T>
+        </Card>
+      ) : null}
+      {note && food.length === 0 && data.plan.length === 0 ? null : food.length === 0 && data.plan.length === 0 ? (
         <Card>
           <T variant="footnote">Nothing logged{isToday ? ' yet today' : ' this day'}.</T>
         </Card>

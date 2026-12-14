@@ -94,7 +94,7 @@ const n = (v: number) => Math.round(v).toLocaleString('en-GB');
  * The same day as plain text for a message: reads well in iMessage, WhatsApp or an email, with
  * no markup that only some apps render. Adherence-neutral, like the picture.
  */
-export function shareDayText(s: ShareDaySummary, opts: { dateLabel: string; title: string; note?: string | null }): string {
+export function shareDayText(s: ShareDaySummary, opts: { dateLabel: string; title: string; note?: string | null; written?: string | null }): string {
   const { eaten, target } = s;
   const diff = Math.round(eaten.kcal - target.kcal);
   const vs = diff === 0 ? 'on target' : diff > 0 ? `${n(diff)} over` : `${n(-diff)} left`;
@@ -115,10 +115,11 @@ export function shareDayText(s: ShareDaySummary, opts: { dateLabel: string; titl
   } else {
     lines.push('• Rest day');
   }
-  lines.push('', `🍽️ Food · ${s.foodCount} item${s.foodCount === 1 ? '' : 's'}`);
+  if (opts.written) lines.push('', '📝 As written', opts.written);
+  if (s.meals.length || !opts.written) lines.push('', `🍽️ Food · ${s.foodCount} item${s.foodCount === 1 ? '' : 's'}`);
   if (s.meals.length) {
     for (const m of s.meals) lines.push(`• ${m.title} · ${n(m.kcal)} kcal`, `   ${m.foods.join(', ')}`);
-  } else {
+  } else if (!opts.written) {
     lines.push('• Nothing logged');
   }
   lines.push('', 'Tracked with aCcountable');

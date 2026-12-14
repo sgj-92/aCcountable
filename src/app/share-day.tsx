@@ -57,6 +57,7 @@ export default function ShareDaySheet() {
     dateLabel: formatLongDay(date),
     title,
     note: diary ? 'Diary only: not counted' : null,
+    written: data.notes?.[date] ?? null,
   });
 
   async function shareText() {

@@ -6,6 +6,7 @@
 import {
   getProfile,
   listClosedDays,
+  listDayNotes,
   listDiaryDays,
   listFood,
   listSessions,
@@ -46,6 +47,8 @@ export interface WeekData {
   diaryDays: string[];
   /** Dates closed (finished logging), over the same range. */
   closedDays: string[];
+  /** Days written out in your own words (this week), by date. */
+  notes: Record<string, string>;
   /** Your day types, and which ones each date follows (this week, in the order picked). */
   dayTypes: DayType[];
   assignments: Record<string, string[]>;
@@ -61,7 +64,7 @@ export async function loadWeek(date: string): Promise<WeekData> {
   const weekEnd = addDays(weekStart, 6);
   const windowStart = addDays(todayISO(), -EXPENDITURE_WINDOW);
   const from = windowStart < weekStart ? windowStart : weekStart;
-  const [profile, sessions, food, weighIns, whoop, diaryDays, dayTypes, assignments, closedDays] = await Promise.all([
+  const [profile, sessions, food, weighIns, whoop, diaryDays, dayTypes, assignments, closedDays, notes] = await Promise.all([
     getProfile(),
     listSessions(from, weekEnd),
     listFood(from, weekEnd),
@@ -71,6 +74,7 @@ export async function loadWeek(date: string): Promise<WeekData> {
     listDayTypes(),
     listAssignments(weekStart, weekEnd),
     listClosedDays(from, weekEnd),
+    listDayNotes(weekStart, weekEnd),
   ]);
   const rates = ratesFromRows(whoop);
   return {
@@ -80,6 +84,7 @@ export async function loadWeek(date: string): Promise<WeekData> {
     food,
     diaryDays,
     closedDays,
+    notes,
     dayTypes,
     assignments,
     weighIns,

@@ -320,6 +320,26 @@ export async function setDiaryDay(date: string, diaryOnly: boolean): Promise<voi
   if (res.error) throw new Error(res.error.message);
 }
 
+// ───────────── written days ─────────────
+
+/** Days written out in your own words, by date, exactly as typed. Empty if the table isn't there yet. */
+export async function listDayNotes(from: string, to: string): Promise<Record<string, string>> {
+  const res = await supabase.from('day_notes').select('date,body').gte('date', from).lte('date', to);
+  if (res.error) return {};
+  return Object.fromEntries((res.data as { date: string; body: string }[]).map((n) => [n.date, n.body]));
+}
+
+/** Saves the day as written (an empty text removes it). */
+export async function setDayNote(date: string, body: string): Promise<void> {
+  const text = body.trim();
+  const res = text
+    ? await supabase
+        .from('day_notes')
+        .upsert({ date, body: text.slice(0, 4000), updated_at: new Date().toISOString() }, { onConflict: 'user_id,date' })
+    : await supabase.from('day_notes').delete().eq('date', date);
+  if (res.error) throw new Error(res.error.message);
+}
+
 // ───────────── closed days ─────────────
 
 /** Dates you've closed (finished logging). Empty if the table isn't there yet. */
