@@ -64,6 +64,7 @@ function RootNavigator() {
         <Stack.Screen name="pantry-item" options={{ ...sheet, title: 'Pantry food' }} />
         <Stack.Screen name="day-types" options={{ ...sheet, title: 'Day types' }} />
         <Stack.Screen name="day-type" options={{ ...sheet, title: 'Day type' }} />
+        <Stack.Screen name="program" options={{ ...sheet, title: 'Program' }} />
         <Stack.Screen name="meal-time" options={{ ...sheet, title: 'Meal' }} />
         <Stack.Screen name="invite" options={{ ...sheet, title: 'Invite someone' }} />
         <Stack.Screen name="share-day" options={{ ...sheet, title: 'Share your day' }} />

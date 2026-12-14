@@ -5,6 +5,7 @@
  */
 import {
   getProfile,
+  listClosedDays,
   listDiaryDays,
   listFood,
   listSessions,
@@ -43,6 +44,8 @@ export interface WeekData {
   food: FoodEntry[];
   /** Dates marked diary only, over the same range. */
   diaryDays: string[];
+  /** Dates closed (finished logging), over the same range. */
+  closedDays: string[];
   /** Your day types, and which ones each date follows (this week, in the order picked). */
   dayTypes: DayType[];
   assignments: Record<string, string[]>;
@@ -58,7 +61,7 @@ export async function loadWeek(date: string): Promise<WeekData> {
   const weekEnd = addDays(weekStart, 6);
   const windowStart = addDays(todayISO(), -EXPENDITURE_WINDOW);
   const from = windowStart < weekStart ? windowStart : weekStart;
-  const [profile, sessions, food, weighIns, whoop, diaryDays, dayTypes, assignments] = await Promise.all([
+  const [profile, sessions, food, weighIns, whoop, diaryDays, dayTypes, assignments, closedDays] = await Promise.all([
     getProfile(),
     listSessions(from, weekEnd),
     listFood(from, weekEnd),
@@ -67,6 +70,7 @@ export async function loadWeek(date: string): Promise<WeekData> {
     listDiaryDays(from, weekEnd),
     listDayTypes(),
     listAssignments(weekStart, weekEnd),
+    listClosedDays(from, weekEnd),
   ]);
   const rates = ratesFromRows(whoop);
   return {
@@ -75,6 +79,7 @@ export async function loadWeek(date: string): Promise<WeekData> {
     sessions,
     food,
     diaryDays,
+    closedDays,
     dayTypes,
     assignments,
     weighIns,
@@ -109,6 +114,8 @@ export interface WeekView {
   burn: BurnView;
   /** Dates in this week marked diary only. */
   diary: Set<string>;
+  /** Dates closed (finished logging). */
+  closed: Set<string>;
   rates: Rates;
   week: WeekBalance;
   days: Record<string, AdjustedDay>;
@@ -127,6 +134,7 @@ export function computeWeek(data: WeekData, today: string): WeekView | null {
   const rates = ratesForModel(data.whoopRates, data.whoopNamed);
 
   const diary = new Set(data.diaryDays ?? []);
+  const closed = new Set(data.closedDays ?? []);
   const dates = weekDates(weekStart);
   // A day that follows a day type uses the agreed numbers (nudged for training that differs from what it assumed).
   // Several day types on one day combine into one ("HIIT + Padel").
@@ -170,7 +178,13 @@ export function computeWeek(data: WeekData, today: string): WeekView | null {
     dates.map((date, i) => {
       const entries = food.filter((f) => f.date === date);
       // Diary-only days count as not tracked: left out of the balance.
-      return { date, target: raws[i].kcal, eaten: sumTotals(entries).kcal, logged: entries.length > 0 && !diary.has(date) };
+      return {
+        date,
+        target: raws[i].kcal,
+        eaten: sumTotals(entries).kcal,
+        logged: entries.length > 0 && !diary.has(date),
+        closed: closed.has(date),
+      };
     }),
     today,
     // Adherence-neutral unless "Balance the week" is on: a day over doesn't cut the days after it.
@@ -242,5 +256,5 @@ export function computeWeek(data: WeekData, today: string): WeekView | null {
       })
     : [];
 
-  return { burn, diary, rates, week: balance, days, trend, rate, pace, insights };
+  return { burn, diary, closed, rates, week: balance, days, trend, rate, pace, insights };
 }

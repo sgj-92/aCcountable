@@ -6,6 +6,7 @@ import Animated, { FadeInDown, LinearTransition } from 'react-native-reanimated'
 import { Icon } from '@/components/icon';
 import { Overline } from '@/components/sheet';
 import { Skeleton } from '@/components/skeleton';
+import { CalendarSheet } from '@/components/calendar-sheet';
 import { TabHeader } from '@/components/tab-header';
 import { Button, Card, ErrorText, fmt, Loading, Num, Row, Screen, T } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
@@ -45,6 +46,7 @@ export default function PlanScreen() {
   const [adding, setAdding] = useState(false);
   const [inputFocused, setInputFocused] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
+  const [calendarOpen, setCalendarOpen] = useState(false);
 
   const { data, error, reload, refreshing, refresh } = useAsync(async () => {
     const [week, items, outlines] = await Promise.all([loadWeek(date), listPlanItems(date), listOutlines(date)]);
@@ -58,13 +60,16 @@ export default function PlanScreen() {
       onPrev={() => setDate(addDays(date, -1))}
       onNext={() => setDate(addDays(date, 1))}
       back={date === today() ? null : { label: 'Back to today', onPress: () => setDate(today()) }}
+      onCalendar={() => setCalendarOpen(true)}
     />
   );
+  const calendar = <CalendarSheet visible={calendarOpen} value={date} onPick={setDate} onClose={() => setCalendarOpen(false)} />;
 
   if (!data) {
     return (
       <Screen>
         {stepper}
+        {calendar}
         {error ? <ErrorText message={error} /> : <Loading />}
       </Screen>
     );
@@ -373,6 +378,7 @@ export default function PlanScreen() {
           </T>
         </>
       )}
+      {calendar}
     </Screen>
   );
 }

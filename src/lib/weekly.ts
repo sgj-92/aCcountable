@@ -21,6 +21,8 @@ export interface WeekDayInput {
   eaten: number;
   /** Anything logged that day. */
   logged: boolean;
+  /** Closed (finished logging): today counts as done, like a past day. */
+  closed?: boolean;
 }
 
 export interface WeekDay extends WeekDayInput {
@@ -64,7 +66,7 @@ export function balanceWeek(days: WeekDayInput[], today: string, opts: BalanceOp
 
   let carried = 0;
   const out: WeekDay[] = days.map((d) => {
-    const past = d.date < today;
+    const past = d.date < today || (!!d.closed && d.date === today);
     const status: WeekDay['status'] = past ? (d.logged ? 'past' : 'untracked') : d.date === today ? 'today' : 'future';
     const difference = status === 'past' ? d.eaten - d.target : null;
     if (difference != null) carried += difference;

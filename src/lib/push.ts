@@ -68,7 +68,13 @@ export function useNotificationTaps(enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
     const open = (n: Notifications.Notification) => {
-      const d = n.request.content.data as { type?: string; other?: unknown; name?: unknown } | undefined;
+      const d = n.request.content.data as { type?: string; other?: unknown; name?: unknown; date?: unknown } | undefined;
+      // The morning reminder about an open day: open that day on Today.
+      if (d?.type === 'close-day' && typeof d.date === 'string') {
+        router.navigate({ pathname: '/', params: { date: d.date } });
+        Notifications.clearLastNotificationResponse();
+        return;
+      }
       if (d?.type !== 'message' || typeof d.other !== 'string') return;
       router.push({ pathname: '/messages', params: { other: d.other, name: typeof d.name === 'string' ? d.name : '' } });
       Notifications.clearLastNotificationResponse();

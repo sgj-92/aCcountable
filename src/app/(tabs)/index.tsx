@@ -1,12 +1,15 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useContext, useEffect, useState, type ReactNode } from 'react';
 import * as Haptics from 'expo-haptics';
-import { Alert, Platform, RefreshControl, Switch, View } from 'react-native';
+import { Alert, Platform, RefreshControl, View } from 'react-native';
 
+import { CalendarSheet } from '@/components/calendar-sheet';
 import { CRing } from '@/components/c-ring';
+import { DayStatusCard, OpenDayNudge } from '@/components/day-close';
 import { DayTypePicker } from '@/components/day-type-picker';
 import { FastingBar } from '@/components/fasting-card';
 import { OutlineList } from '@/components/outline-list';
+import { ProgramDayCard } from '@/components/program-card';
 import { MacroBars, TargetLedger } from '@/components/hero';
 import { MessagesCard, PeopleYouSeeCard } from '@/components/coach-card';
 import { FoodSelectionContext, MealCard, MealTimeline, pickedId, type FoodSelection, type Picked } from '@/components/meal-card';
@@ -30,7 +33,10 @@ import { useTheme } from '@/hooks/use-theme';
 import { computeWeek, loadWeek, type WeekData, type WeekView } from '@/lib/adaptive';
 import { planDay } from '@/lib/day-plan';
 import { listPlanItems, logPlanItem, type PlanItem } from '@/lib/plans';
-import { isProfileComplete, setDiaryDay, type Profile, type TrainingSession } from '@/lib/api';
+import { isProfileComplete, setClosedDay, setDiaryDay, type Profile, type TrainingSession } from '@/lib/api';
+import { scheduleDayReminder } from '@/lib/day-reminder';
+import { applyProgram, getProgram } from '@/lib/program';
+import type { Program } from '@/lib/program-logic';
 import { addDays, formatDay, formatLongDay, isValidISODate, startOfWeek, today } from '@/lib/dates';
 import { parseClock } from '@/lib/fasting';
 import { buildLedgerSnapshot, snapshotKey } from '@/lib/ledger';
@@ -101,13 +107,23 @@ export default function TodayScreen() {
   }
 
   const { data, error, reload, refreshing, refresh } = useAsync(async () => {
-    const [week, plan, outlines] = await Promise.all([
+    const [loaded, plan, outlines, saved] = await Promise.all([
       loadWeek(date),
       listPlanItems(date).catch(() => [] as PlanItem[]),
       listOutlines(date).catch(() => [] as MealOutline[]),
+      getProgram().catch(() => null),
     ]);
-    return { ...week, plan, outlines };
+    let week = loaded;
+    let program: Program | null = saved;
+    // Your program gives the days ahead their day types (once each); reload if it set any.
+    if (program && week.dayTypes.length) {
+      const changed = await applyProgram(program, week.dayTypes, today()).catch(() => false);
+      program = { ...program, applied_through: addDays(today(), 6) };
+      if (changed) week = await loadWeek(date);
+    }
+    return { ...week, plan, outlines, program };
   }, date);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const isToday = date === today();
 
   // Data from a different week is stale for this day: show the skeleton until it arrives.
@@ -132,7 +148,11 @@ export default function TodayScreen() {
       nextDim={isToday}
       back={isToday ? null : { label: 'Back to today', onPress: () => setDate(today()) }}
       onShare={() => router.push({ pathname: '/share-day', params: { date } })}
+      onCalendar={() => setCalendarOpen(true)}
     />
+  );
+  const calendar = (
+    <CalendarSheet visible={calendarOpen} value={date} onPick={setDate} onClose={() => setCalendarOpen(false)} />
   );
 
   // Only while selecting: the bar with what to do to the picked foods.
@@ -157,6 +177,14 @@ export default function TodayScreen() {
   useAutoCorrect(fresh?.profile, view, reload);
   // Workouts and weights from Apple Health / Health Connect, when linked.
   useHealthSync(fresh?.profile, reload);
+  // Tomorrow morning's reminder if today isn't finished (moved on a day once it is).
+  const todayDone =
+    fresh && fresh.weekStart === startOfWeek(today())
+      ? fresh.closedDays.includes(today()) || fresh.diaryDays.includes(today())
+      : null;
+  useEffect(() => {
+    if (todayDone != null) scheduleDayReminder(today(), todayDone);
+  }, [todayDone]);
 
   if (!fresh || !profile) {
     return (
@@ -173,6 +201,7 @@ export default function TodayScreen() {
           )}
         </Screen>
         {dock}
+        {calendar}
       </View>
     );
   }
@@ -204,12 +233,14 @@ export default function TodayScreen() {
               slots={slots}
               fastingWindow={fastingWindow}
               onChanged={reload}
+              onOpenDate={setDate}
               quickActions={quickActions}
             />
           </FoodSelectionContext>
         )}
       </Screen>
       {dock}
+      {calendar}
     </View>
   );
 }
@@ -222,9 +253,12 @@ function TodayBody({
   slots,
   fastingWindow,
   onChanged,
+  onOpenDate,
   quickActions,
 }: {
-  data: WeekData & { plan: PlanItem[]; outlines: MealOutline[] };
+  data: WeekData & { plan: PlanItem[]; outlines: MealOutline[]; program: Program | null };
+  /** Go to another day on Today (from the reminder about an open day). */
+  onOpenDate: (date: string) => void;
   view: WeekView;
   date: string;
   isToday: boolean;
@@ -242,6 +276,7 @@ function TodayBody({
   const eaten = sumTotals(food);
   const target = day.adjusted;
   const [diaryOverride, setDiaryOverride] = useState<boolean | null>(null);
+  const [closedOverride, setClosedOverride] = useState<boolean | null>(null);
   const [mealsLayout, setMealsLayout] = useMealsLayout();
   // Collapsed: each meal is one line naming its foods; tap one to open it. Selecting opens them all.
   const [collapsedPref, setCollapsedPref] = useMealsCollapsed();
@@ -257,18 +292,56 @@ function TodayBody({
       ? { collapsed: true, onExpand: () => setOpened((o) => new Set(o).add(key)) }
       : {};
   const diary = diaryOverride ?? view.diary.has(date);
+  const closed = closedOverride ?? view.closed.has(date);
   const closedUnder = !diary && date < today() && food.length > 0 && eaten.kcal < target;
 
   async function toggleDiary(on: boolean) {
     setDiaryOverride(on);
     try {
       await setDiaryDay(date, on);
+      if (date === today()) scheduleDayReminder(date, on || closed);
       onChanged();
     } catch (e) {
       setDiaryOverride(null);
       Alert.alert('Couldn’t change that', e instanceof Error ? e.message : String(e));
     }
   }
+
+  async function toggleClosed(on: boolean) {
+    setClosedOverride(on);
+    try {
+      await setClosedDay(date, on);
+      if (on && Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      // The first close asks to allow reminders, for days you forget.
+      if (date === today()) scheduleDayReminder(date, on || diary, on);
+      onChanged();
+    } catch (e) {
+      setClosedOverride(null);
+      Alert.alert('Couldn’t change that', e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  // Earlier days you haven't finished (for the reminder card).
+  const loggedKcal = new Map<string, number>();
+  for (const f of data.food) loggedKcal.set(f.date, (loggedKcal.get(f.date) ?? 0) + (f.kcal ?? 0));
+  const firstLogged = data.food.reduce<string | null>((m, f) => (m == null || f.date < m ? f.date : m), null);
+  const closeEarlier = async (d: string) => {
+    try {
+      await setClosedDay(d, true);
+      onChanged();
+    } catch (e) {
+      Alert.alert('Couldn’t close that day', e instanceof Error ? e.message : String(e));
+    }
+  };
+  const diaryEarlier = async (d: string) => {
+    try {
+      await setDiaryDay(d, true);
+      await setClosedDay(d, true);
+      onChanged();
+    } catch (e) {
+      Alert.alert('Couldn’t change that day', e instanceof Error ? e.message : String(e));
+    }
+  };
   const trainingLabel =
     sessions.length === 1 ? sessionLabel(sessions[0]).toLowerCase() : sessions.length > 1 ? 'training' : 'rest day';
   // How the day's training fuel was shaped (see lib/fuel): recovery in, a carb ceiling, shared fuel.
@@ -373,29 +446,33 @@ function TodayBody({
       <WeightTile view={view} date={date} isToday={isToday} />
     </Row>
   );
-  const diaryCard = (
-    <Card style={{ gap: 2, paddingVertical: 12 }}>
-      <Row style={{ justifyContent: 'space-between', minHeight: 36 }}>
-        <T style={{ fontWeight: '600' }}>Diary only</T>
-        <Switch
-          value={diary}
-          onValueChange={toggleDiary}
-          trackColor={{ true: c.switchOn, false: c.track }}
-          thumbColor="#FFFFFF"
-          accessibilityLabel="Diary only for this day"
-        />
-      </Row>
-      <T variant="footnote">
-        {diary
-          ? 'Log food for the record, with or without calories. This day is left out of your week balance and burn estimate.'
-          : 'Not tracking properly today? Turn this on and the day won’t skew your week or your burn estimate.'}
-      </T>
-    </Card>
+  const statusCard = (
+    <DayStatusCard
+      date={date}
+      closed={closed}
+      diary={diary}
+      eaten={eaten.kcal}
+      target={target}
+      logged={food.length > 0}
+      onClosed={toggleClosed}
+      onDiary={toggleDiary}
+    />
   );
 
   return (
     <>
       {isToday ? <MessagesCard show="unread" /> : null}
+      {isToday ? (
+        <OpenDayNudge
+          closed={view.closed}
+          diary={view.diary}
+          loggedKcal={loggedKcal}
+          firstLogged={firstLogged}
+          onOpen={onOpenDate}
+          onClose={closeEarlier}
+          onDiaryOnly={diaryEarlier}
+        />
+      ) : null}
       {/* The day's count, quietly; tap for how the target is made up. */}
       <DayCount
         kcal={{ value: eaten.kcal, target }}
@@ -405,9 +482,9 @@ function TodayBody({
         expanded={breakdown}
         onPress={() => setBreakdown((b) => !b)}
       />
-      {diary ? (
+      {diary || closed ? (
         <T variant="footnote" style={{ paddingHorizontal: 4, marginTop: -Spacing.sm }}>
-          Diary only · not counted
+          {[closed ? 'Day closed' : null, diary ? 'Diary only · not counted' : null].filter(Boolean).join(' · ')}
         </T>
       ) : null}
       {breakdown ? (
@@ -454,6 +531,24 @@ function TodayBody({
       ) : (
         <DayTypePicker date={date} dayTypes={data.dayTypes} selectedIds={data.assignments[date] ?? []} onChanged={onChanged} />
       )}
+      {data.program ? (
+        <ProgramDayCard
+          program={data.program}
+          date={date}
+          dayTypes={data.dayTypes}
+          assignedIds={data.assignments[date] ?? []}
+          sessions={sessions}
+          trainingDelta={day.raw.dayType ? day.raw.training : 0}
+          balance={day.adjustment}
+          eaten={eaten.kcal}
+          target={target}
+          logged={food.length > 0}
+          finished={date < today() || closed}
+          isToday={isToday}
+          diaryOnly={diary}
+          onChanged={onChanged}
+        />
+      ) : null}
 
       <Row style={{ justifyContent: 'space-between', alignItems: 'center', paddingTop: Spacing.md, paddingHorizontal: 4 }}>
         <Row gap={Spacing.md} style={{ alignItems: 'center' }}>
@@ -552,7 +647,7 @@ function TodayBody({
 
       <View style={{ height: Spacing.sm }} />
       {tiles}
-      {diaryCard}
+      {statusCard}
       {isToday ? <MessagesCard show="read" /> : null}
       {isToday ? <PeopleYouSeeCard /> : null}
     </>

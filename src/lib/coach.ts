@@ -139,6 +139,8 @@ interface ViewResponse {
   weighIns: { id: string; date: string; weight_kg: number }[];
   whoop: { started_at: string; date: string; activity_name: string; activity: ActivityRate['activity']; duration_min: number; kcal: number }[];
   diaryDays: string[];
+  /** Missing from older versions of the coach function. */
+  closedDays?: string[];
   dayTypes: DayType[];
   assignments: { date: string; day_type_id: string; position?: number }[];
   plan: PlanItem[];
@@ -166,6 +168,7 @@ export async function loadClientWeek(
       sessions: r.sessions.map(normaliseSession),
       food: r.food.map(normaliseFood),
       diaryDays: r.diaryDays,
+      closedDays: r.closedDays ?? [],
       dayTypes: r.dayTypes.map(normaliseDayType),
       assignments,
       weighIns: r.weighIns.map((w) => ({ ...w, weight_kg: Number(w.weight_kg) })),

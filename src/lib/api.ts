@@ -320,6 +320,29 @@ export async function setDiaryDay(date: string, diaryOnly: boolean): Promise<voi
   if (res.error) throw new Error(res.error.message);
 }
 
+// ───────────── closed days ─────────────
+
+/** Dates you've closed (finished logging). Empty if the table isn't there yet. */
+export async function listClosedDays(from: string, to: string): Promise<string[]> {
+  const res = await supabase.from('closed_days').select('date').gte('date', from).lte('date', to);
+  if (res.error) return [];
+  return (res.data as { date: string }[]).map((d) => d.date);
+}
+
+export async function setClosedDay(date: string, closed: boolean): Promise<void> {
+  const res = closed
+    ? await supabase.from('closed_days').upsert({ date }, { onConflict: 'user_id,date', ignoreDuplicates: true })
+    : await supabase.from('closed_days').delete().eq('date', date);
+  if (res.error) throw new Error(res.error.message);
+}
+
+/** The days in [from, to] with any food logged (for the calendar's dots). */
+export async function listLoggedDates(from: string, to: string): Promise<string[]> {
+  const res = await supabase.from('food_entries').select('date').gte('date', from).lte('date', to);
+  if (res.error) return [];
+  return [...new Set((res.data as { date: string }[]).map((d) => d.date))];
+}
+
 // ───────────── weigh-ins ─────────────
 
 export interface WeighInRow {

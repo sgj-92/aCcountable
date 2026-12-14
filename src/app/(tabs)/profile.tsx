@@ -371,7 +371,8 @@ export default function ProfileScreen() {
             </T>
           </SubSection>
           <View style={{ gap: 0, borderTopWidth: 1, borderTopColor: c.line }}>
-          <NavRow icon="clock" title="Day types" meta="Agreed days: targets, training and meals" onPress={() => router.push('/day-types')} />
+            <NavRow icon="clock" title="Day types" meta="Agreed days: targets, training and meals" onPress={() => router.push('/day-types')} />
+            <NavRow icon="calendar" title="Program" meta="The weeks you’re following, a day type each day" onPress={() => router.push('/program')} divider />
           </View>
         </CollapsibleSection>
 
