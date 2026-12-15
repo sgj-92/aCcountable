@@ -69,7 +69,11 @@ export default function PlanSessionScreen() {
       () =>
         Alert.alert('Tell your coach?', 'It can rearrange the coming days around it.', [
           { text: 'Not now', style: 'cancel' },
-          { text: 'Tell coach', onPress: () => ask(`I skipped ${s.title} on ${formatDay(s.date)}. `) },
+          {
+            text: 'Tell coach',
+            onPress: () =>
+              router.push({ pathname: '/ai-coach', params: { send: `I skipped ${s.title} on ${formatDay(s.date)}. Can you rework the next few days around it?` } }),
+          },
         ]),
     );
 
@@ -152,6 +156,13 @@ export default function PlanSessionScreen() {
             title="Ask the coach to change this session"
             variant="ghost"
             onPress={() => ask(`In the draft, about ${s.title} on ${formatDay(s.date)}: `)}
+            style={{ alignSelf: 'center' }}
+          />
+        ) : open && s.date === today() ? (
+          <Button
+            title="Can’t do it today? Ask the coach"
+            variant="ghost"
+            onPress={() => router.push({ pathname: '/ai-coach', params: { send: `I can’t do today’s ${s.title} as planned. What should I do instead?` } })}
             style={{ alignSelf: 'center' }}
           />
         ) : (

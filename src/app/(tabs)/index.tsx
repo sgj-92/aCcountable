@@ -40,6 +40,7 @@ import { planDay } from '@/lib/day-plan';
 import { listPlanItems, logPlanItem, type PlanItem } from '@/lib/plans';
 import { isProfileComplete, setClosedDay, setDiaryDay, type Profile, type TrainingSession } from '@/lib/api';
 import { scheduleDayReminder } from '@/lib/day-reminder';
+import { schedulePlanCheckIn } from '@/lib/plan-reminder';
 import { applyProgram, getProgram } from '@/lib/program';
 import { getActivePlan, listPlanSessions, syncPlanWithLogged } from '@/lib/training-plan';
 import type { PlanSession, TrainingPlan } from '@/lib/training-plan-logic';
@@ -202,6 +203,17 @@ export default function TodayScreen() {
   useEffect(() => {
     if (todayDone != null) scheduleDayReminder(today(), todayDone);
   }, [todayDone]);
+  // The evening check-in about today's planned training still to do.
+  const openToday =
+    fresh && fresh.weekStart === startOfWeek(today())
+      ? (fresh.trainingPlan ? fresh.planSessions : [])
+          .filter((s) => s.date === today() && s.status === 'planned')
+          .map((s) => s.title)
+          .join('\n')
+      : null;
+  useEffect(() => {
+    if (openToday != null) schedulePlanCheckIn(today(), openToday ? openToday.split('\n') : []);
+  }, [openToday]);
 
   if (!fresh || !profile) {
     return (

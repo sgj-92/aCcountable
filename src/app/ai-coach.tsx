@@ -5,11 +5,22 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
 import { showMenu } from '@/components/menu';
-import { ErrorText, Loading, T } from '@/components/ui';
+import { Button, ErrorText, Loading, Row, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { today } from '@/lib/dates';
-import { askCoach, clearCoachChat, getActivePlan, getDraftPlan, listCoachChat, startDraftPlan, type CoachChatMessage } from '@/lib/training-plan';
+import {
+  applyProposal,
+  askCoach,
+  clearCoachChat,
+  declineProposal,
+  getActivePlan,
+  getDraftPlan,
+  listCoachChat,
+  startDraftPlan,
+  type CoachChatMessage,
+  type CoachProposal,
+} from '@/lib/training-plan';
 import { coachBlocks, touchesDraft, type TrainingPlan } from '@/lib/training-plan-logic';
 
 const STARTERS = [
@@ -22,17 +33,21 @@ const STARTERS = [
 /**
  * The AI training coach: talk your training through with it, like a chat, until it drafts a plan
  * for a set number of weeks; keep shaping the draft, then start it. After that, tell it when things
- * change and it adjusts the plan. Opened with `prefill` to start a message ("I missed…").
+ * change and it suggests changes for you to apply. Opened with `prefill` to start a message
+ * ("I missed…"), or `send` to send one straight away ("I can't do today's session").
  */
 export default function AiCoachScreen() {
   const c = useTheme();
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ prefill?: string }>();
+  const params = useLocalSearchParams<{ prefill?: string; send?: string }>();
   const [messages, setMessages] = useState<CoachChatMessage[] | null>(null);
   const [text, setText] = useState(params.prefill ?? '');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const input = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const [answering, setAnswering] = useState<string | null>(null);
+  const autoSent = useRef(false);
   // The draft plan you're talking through (if any) and the plan it would replace.
   const [plans, setPlans] = useState<{ draft: TrainingPlan | null; active: TrainingPlan | null }>({ draft: null, active: null });
   const [starting, setStarting] = useState(false);
@@ -71,12 +86,39 @@ export default function AiCoachScreen() {
     setMessages((m) => [...(m ?? []), mine]);
     try {
       const { reply } = await askCoach(message, today());
-      setMessages((m) => [...(m ?? []), reply]);
+      // A new suggestion replaces any earlier one still waiting.
+      const replaced = (x: CoachChatMessage) => (reply.proposal && x.proposal?.status === 'pending' ? { ...x, proposal: { ...x.proposal, status: 'replaced' as const } } : x);
+      setMessages((m) => [...(m ?? []).map(replaced), reply]);
       if (reply.changes?.length) loadPlans();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setSending(false);
+    }
+  }
+
+  // Opened to send a message straight away (e.g. "I can't do today's session"), once the chat is in.
+  const loaded = messages !== null;
+  useEffect(() => {
+    if (!params.send || autoSent.current || !loaded) return;
+    autoSent.current = true;
+    send(params.send);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params.send, loaded]);
+
+  async function answer(m: CoachChatMessage, action: 'apply' | 'decline') {
+    if (answering) return;
+    setAnswering(m.id);
+    setError(null);
+    try {
+      const r = action === 'apply' ? await applyProposal(m.id, today()) : await declineProposal(m.id, today());
+      setMessages((ms) => [...(ms ?? []).map((x) => (x.id === m.id ? { ...x, proposal: r.proposal } : x)), r.reply]);
+      if (action === 'decline') input.current?.focus();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      listCoachChat().then(setMessages, () => {});
+    } finally {
+      setAnswering(null);
     }
   }
 
@@ -173,7 +215,7 @@ export default function AiCoachScreen() {
               ))}
             </View>
           ) : (
-            messages.map((m) => <Bubble key={m.id} message={m} />)
+            messages.map((m) => <Bubble key={m.id} message={m} answering={answering === m.id} onAnswer={(a) => answer(m, a)} />)
           )}
           {sending ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, alignSelf: 'flex-start', padding: 12, borderRadius: 18, backgroundColor: c.surface }}>
@@ -197,6 +239,7 @@ export default function AiCoachScreen() {
           {plans.draft ? <DraftBar plan={plans.draft} onStart={start} starting={starting} disabled={sending} /> : null}
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: Spacing.sm }}>
             <TextInput
+              ref={input}
               value={text}
               onChangeText={setText}
               placeholder="Message your coach…"
@@ -282,7 +325,47 @@ function DraftBar({ plan, onStart, starting, disabled }: { plan: TrainingPlan; o
   );
 }
 
-function Bubble({ message: m }: { message: CoachChatMessage }) {
+/** The changes the coach suggests to your plan, with Apply and Not quite while they're waiting. */
+function ProposalCard({ proposal, busy, onAnswer }: { proposal: CoachProposal; busy: boolean; onAnswer: (action: 'apply' | 'decline') => void }) {
+  const c = useTheme();
+  const pending = proposal.status === 'pending';
+  const done = proposal.status === 'applied';
+  return (
+    <View style={{ gap: 8, padding: 12, borderRadius: 14, backgroundColor: c.surface, borderWidth: 1, borderColor: pending ? c.accentLine : c.line }}>
+      <T variant="footnote" style={{ fontWeight: '700', letterSpacing: 0.6, textTransform: 'uppercase' }}>
+        {done ? 'Changes made' : 'Suggested changes'}
+      </T>
+      {proposal.changes.slice(0, 10).map((ch, i) => (
+        <View key={i} style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start', opacity: pending || done ? 1 : 0.6 }}>
+          {done ? <Icon name="check" size={14} color={c.good} strokeWidth={2.6} /> : <View style={{ width: 6, height: 6, borderRadius: 3, marginTop: 7, marginHorizontal: 4, backgroundColor: c.accent }} />}
+          <T variant="footnote" color={c.text} style={{ flex: 1, fontWeight: '600' }}>
+            {ch.text}
+          </T>
+        </View>
+      ))}
+      {proposal.changes.length > 10 ? <T variant="footnote">and {proposal.changes.length - 10} more</T> : null}
+      {pending ? (
+        <Row gap={Spacing.sm}>
+          <Button title="Apply changes" size="S" loading={busy} onPress={() => onAnswer('apply')} style={{ flex: 1 }} />
+          <Button title="Not quite" size="S" variant="secondary" disabled={busy} onPress={() => onAnswer('decline')} style={{ flex: 1 }} />
+        </Row>
+      ) : done ? (
+        <Pressable accessibilityRole="button" accessibilityHint="Opens your training plan" onPress={() => router.push('/training-plan')} hitSlop={6}>
+          <T variant="footnote">
+            Applied to your plan.{' '}
+            <T variant="footnote" color={c.accentText} style={{ fontWeight: '700' }}>
+              See the plan ›
+            </T>
+          </T>
+        </Pressable>
+      ) : (
+        <T variant="footnote">{proposal.status === 'declined' ? 'Not applied. Your plan stayed as it was.' : 'Replaced by a newer suggestion.'}</T>
+      )}
+    </View>
+  );
+}
+
+function Bubble({ message: m, answering, onAnswer }: { message: CoachChatMessage; answering: boolean; onAnswer: (action: 'apply' | 'decline') => void }) {
   const c = useTheme();
   const mine = m.role === 'user';
   const draft = touchesDraft(m.changes);
@@ -316,6 +399,7 @@ function Bubble({ message: m }: { message: CoachChatMessage }) {
           ))
         )}
       </View>
+      {m.proposal?.changes.length ? <ProposalCard proposal={m.proposal} busy={answering} onAnswer={onAnswer} /> : null}
       {m.changes?.length ? (
         <Pressable
           accessibilityRole="button"

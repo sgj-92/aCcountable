@@ -71,6 +71,15 @@ export const UpdateSessionsSchema = z.object({
     .max(60),
 });
 export type UpdateSessionsInput = z.infer<typeof UpdateSessionsSchema>;
+export type SessionOp = UpdateSessionsInput['changes'][number];
+
+/** A change the coach suggested to the current plan, waiting for the person to Apply it. */
+export const ProposalSchema = z.object({
+  status: z.enum(['pending', 'applied', 'declined', 'replaced']),
+  ops: UpdateSessionsSchema.shape.changes.element.array().max(120),
+  changes: z.array(z.object({ kind: z.string(), text: z.string() })),
+});
+export type Proposal = z.infer<typeof ProposalSchema>;
 
 /** The tools as Claude sees them (JSON Schema). */
 export const TOOLS = [
@@ -105,7 +114,7 @@ export const TOOLS = [
   {
     name: 'update_sessions',
     description:
-      'Change sessions in the current plan or the draft: add sessions, update one (move its date, change what it is, set its status to done/skipped/swapped, add a note), or remove one. Use the session ids from the context. For add, say which plan with plan ("current" or "draft"; by default the current plan, or the draft when there\'s no current plan). Don\'t change sessions already done unless asked.',
+      'Change sessions in the current plan or the draft: add sessions, update one (move its date, change what it is, set its status to done/skipped/swapped, add a note), or remove one. Use the session ids from the context. For add, say which plan with plan ("current" or "draft"; by default the current plan, or the draft when there\'s no current plan). Don\'t change sessions already done unless asked. Changes to the draft apply straight away. Changes to the CURRENT plan are only a suggestion: the app shows them under your reply with Apply and Not quite buttons, and nothing changes until they apply them. Put everything you suggest for this reply in one call; a new suggestion replaces any earlier one still waiting.',
     input_schema: {
       type: 'object',
       properties: {
@@ -128,6 +137,12 @@ export const TOOLS = [
       },
       required: ['changes'],
     },
+  },
+  {
+    name: 'apply_proposed_changes',
+    description:
+      'Apply the changes you suggested earlier to their current plan (listed in the context as waiting for them to confirm). Only call this when their latest message clearly agrees to that suggestion (e.g. "yes", "do it", "sounds good").',
+    input_schema: { type: 'object', properties: {} },
   },
 ];
 
@@ -222,4 +237,28 @@ export function issues(err: z.ZodError): string {
     .slice(0, 8)
     .map((i) => `${i.path.join('.') || 'input'}: ${i.message}`)
     .join('; ');
+}
+
+/** A date as people read it: "Tue 15 Dec". */
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const WEEKDAYS = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+export const niceDay = (iso: string) => `${WEEKDAYS[isoWeekday(iso)]} ${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
+
+/**
+ * One change in words, as a suggestion ("Move Padel to Thu 17 Dec") or done ("Moved …").
+ * `s` is the session it changes (for update and remove).
+ */
+export function describeOp(op: SessionOp, s: { title: string; date: string; duration_min?: number } | undefined, proposed: boolean): string {
+  const v = (suggest: string, done: string) => (proposed ? suggest : done);
+  if (op.op === 'add') return `${v('Add', 'Added')} ${op.title} on ${niceDay(op.date)} (${op.duration_min} min)`;
+  const title = s?.title ?? 'a session';
+  const day = s ? niceDay(s.date) : '';
+  if (op.op === 'remove') return `${v('Drop', 'Removed')} ${title} (${day})`;
+  if (op.status && op.status !== 'planned') return `${v('Mark', 'Marked')} ${title} (${day}) as ${op.status}`;
+  const renamed = op.title && op.title !== title ? op.title : null;
+  const minutes = op.duration_min && op.duration_min !== s?.duration_min ? `${op.duration_min} min` : null;
+  const what = [renamed, minutes].filter(Boolean).join(', ');
+  if (op.date && op.date !== s?.date) return `${v('Move', 'Moved')} ${title} to ${niceDay(op.date)}${what ? `, now ${what}` : ''}`;
+  if (what) return `${v('Change', 'Changed')} ${title} (${day}) to ${what}`;
+  return `${v('Adjust', 'Adjusted')} ${title} (${day})`;
 }

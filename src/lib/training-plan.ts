@@ -10,7 +10,14 @@ export interface CoachChatMessage {
   role: 'user' | 'assistant';
   content: string;
   changes: { kind: string; text: string }[];
+  /** Changes the coach suggests to your plan, waiting for you to apply them (or answered). */
+  proposal?: CoachProposal | null;
   created_at: string;
+}
+
+export interface CoachProposal {
+  status: 'pending' | 'applied' | 'declined' | 'replaced';
+  changes: { kind: string; text: string }[];
 }
 
 const SESSION_COLUMNS = 'id,plan_id,date,position,activity,title,duration_min,intensity,focus,exercises,done_exercises,status,session_id,note';
@@ -82,7 +89,7 @@ export async function syncPlanWithLogged(sessions: PlanSession[], logged: Traini
 }
 
 export async function listCoachChat(): Promise<CoachChatMessage[]> {
-  const res = await supabase.from('coach_chat').select('id,role,content,changes,created_at').order('created_at', { ascending: true }).limit(200);
+  const res = await supabase.from('coach_chat').select('id,role,content,changes,proposal,created_at').order('created_at', { ascending: true }).limit(200);
   if (res.error) throw new Error(res.error.message);
   return res.data as CoachChatMessage[];
 }
@@ -113,3 +120,11 @@ export const startDraftPlan = (today: string) => invokeCoach<{ reply: CoachChatM
 
 /** Throws the draft away. */
 export const discardDraftPlan = (today: string) => invokeCoach<{ reply: CoachChatMessage | null }>({ action: 'discard', today });
+
+/** Applies the changes the coach suggested on one of its replies; its note about it comes back. */
+export const applyProposal = (id: string, today: string) =>
+  invokeCoach<{ reply: CoachChatMessage; proposal: CoachProposal }>({ action: 'apply', id, today });
+
+/** Turns down a suggestion (nothing changes); the coach asks what would suit better. */
+export const declineProposal = (id: string, today: string) =>
+  invokeCoach<{ reply: CoachChatMessage; proposal: CoachProposal }>({ action: 'decline', id, today });

@@ -1,8 +1,11 @@
 // Supabase Edge Function: the in-app AI training coach. It chats with the person about their
 // goals, builds a training plan for a set number of weeks (sessions with exercises, day by day),
 // and adjusts it when they miss a day or do something else. A new plan is a draft the person
-// reviews and refines in the chat; it only starts when they start it ({ action: "start" }). Plans live in training_plans /
-// plan_sessions; the conversation in coach_chat. Everything runs as the signed-in person (RLS).
+// reviews and refines in the chat; it only starts when they start it ({ action: "start" }).
+// Changes to the running plan are suggestions saved on the reply (coach_chat.proposal) until the
+// person applies them ({ action: "apply", id }) or says no ({ action: "decline", id }).
+// Plans live in training_plans / plan_sessions; the conversation in coach_chat. Everything runs
+// as the signed-in person (RLS).
 //
 // Secrets: ANTHROPIC_API_KEY (required), DAILY_SCAN_LIMIT (optional, shared with the other AI
 // features, default 60 AI calls per user per day).
@@ -14,14 +17,19 @@ import { z } from 'zod';
 import {
   addDays,
   CreatePlanSchema,
+  describeOp,
   expandPlan,
   issues,
   isoWeekday,
   mondayOf,
+  niceDay,
+  ProposalSchema,
   startShiftDays,
   TOOLS,
   UpdateSessionsSchema,
   type CreatePlanInput,
+  type Proposal,
+  type SessionOp,
   type UpdateSessionsInput,
 } from './plan.ts';
 
@@ -40,7 +48,10 @@ const RequestSchema = z.union([
   z.object({ message: z.string().trim().min(1).max(4000), today: ISO }),
   // Start the draft (it becomes the plan), or throw it away.
   z.object({ action: z.enum(['start', 'discard']), today: ISO }),
+  // Apply, or turn down, the changes suggested on one of the coach's replies.
+  z.object({ action: z.enum(['apply', 'decline']), id: z.string().uuid(), today: ISO }),
 ]);
+const CHAT_COLUMNS = 'id,role,content,changes,proposal,created_at';
 
 const DAY = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const dayLabel = (iso: string) => `${DAY[isoWeekday(iso)]} ${iso}`;
@@ -54,9 +65,11 @@ How you work:
 - For fat loss alongside sport: combine strength (to keep muscle), conditioning and their sport; nutrition is handled elsewhere in the app, so only mention food briefly when it matters (e.g. fuelling a long match).
 - When you know enough (or they ask to see something), describe the shape in a few lines and save it with create_plan. That saves a DRAFT: the app shows it to them week by week, but nothing goes on their calendar and their current plan (if any) keeps running until they tap Start on the draft. Then keep refining it with them: create_plan again to rework it, update_sessions (draft session ids) for small tweaks. When it looks right, tell them they can tap Start. Never say the plan has started or is on their calendar; only they can start it. If they ask you to go ahead and start it, explain they just tap Start on the draft.
 - If they have a draft already (see the context), you're refining that one.
-- When they miss a session, do something else, feel tired or sore, or their week changes: acknowledge it without guilt, then adjust the coming days with update_sessions (move, swap, shorten or drop sessions; mark missed ones skipped and replaced ones swapped). Don't cram missed work in; protect recovery and the key sessions.
+- When they miss a session, do something else, feel tired or sore, or their week changes: acknowledge it without guilt, then suggest how to adjust the coming days with update_sessions (move, swap, shorten or drop sessions; mark missed ones skipped and replaced ones swapped). Don't cram missed work in; protect recovery and the key sessions.
+- If they can't do today's session as planned, offer a realistic option for today (shorter, easier, at home, or swap it with another day this week) and show how the rest of the week shifts. If what they can do is unclear (time, place, energy), ask one quick question first.
+- Changes to their CURRENT plan are suggestions until they confirm: the app shows them under your reply with Apply and Not quite buttons. So say in a line or two what you'd change and why, then ask if that works. Never say you've changed the plan when you've only suggested it. If they agree to your latest suggestion in their message, call apply_proposed_changes. If they want something different, suggest again with update_sessions; it replaces the earlier suggestion. Changes to a DRAFT apply straight away.
 - Logged training (from the app, Apple Health / Health Connect or WHOOP) is listed in the context. Use it to see what they actually did.
-- After changing the plan, say briefly what you changed. Never invent session ids; use the ids in the context.
+- After changing the draft or applying changes, say briefly what changed. Never invent session ids; use the ids in the context.
 - Dates: today is given in the context. Weeks run Monday to Sunday.`;
 
 function json(body: unknown, status = 200) {
@@ -89,7 +102,7 @@ interface PlanSessionRow {
 /** What the coach knows right now: the person, their plan, what they've logged. */
 async function loadContext(db: SupabaseClient, today: string) {
   const from = addDays(today, -28);
-  const [profile, plan, draftPlan, logged, weighIns] = await Promise.all([
+  const [profile, plan, draftPlan, logged, weighIns, waiting] = await Promise.all([
     db.from('profiles').select('display_name,sex,birth_date,height_cm,weight_kg,goal,goal_rate_kg_per_week,lifestyle').maybeSingle(),
     db.from('training_plans').select('id,name,goal,summary,start_date,weeks,phases').eq('status', 'active').maybeSingle(),
     db.from('training_plans').select('id,name,goal,summary,start_date,weeks,phases').eq('status', 'draft').maybeSingle(),
@@ -100,6 +113,7 @@ async function loadContext(db: SupabaseClient, today: string) {
       .lte('date', today)
       .order('date'),
     db.from('weigh_ins').select('date,weight_kg').gte('date', addDays(today, -90)).order('date'),
+    db.from('coach_chat').select('id,proposal').eq('proposal->>status', 'pending').order('created_at', { ascending: false }).limit(1).maybeSingle(),
   ]);
   const p = plan.data as PlanRow | null;
   const d = draftPlan.data as PlanRow | null;
@@ -115,6 +129,7 @@ async function loadContext(db: SupabaseClient, today: string) {
     draftSessions,
     logged: logged.data ?? [],
     weighIns: weighIns.data ?? [],
+    pending: (waiting.data?.proposal as Proposal | undefined) ?? null,
   };
 }
 
@@ -172,6 +187,10 @@ function contextText(ctx: Awaited<ReturnType<typeof loadContext>>, today: string
   }
   const later = ctx.sessions.filter((s) => s.date > addDays(today, 28)).length;
   if (later) lines.push(`(${later} more sessions after that.)`);
+  if (ctx.pending?.status === 'pending' && ctx.pending.changes.length) {
+    lines.push('', 'Your last suggestion for the current plan, waiting for them to confirm (Apply in the app, or apply_proposed_changes if they agree in chat):');
+    for (const ch of ctx.pending.changes) lines.push(`- ${ch.text}`);
+  }
   return lines.join('\n');
 }
 
@@ -234,80 +253,134 @@ async function createPlan(db: SupabaseClient, input: CreatePlanInput, today: str
   }
   return {
     result: `Saved the draft "${input.name}": ${weeks} weeks, ${sessions.length} sessions, ${dayLabel(input.start_date)} to ${dayLabel(endDate)}. It is not started: they can look through it in the app and tap Start when happy.`,
-    changes: [{ kind: 'draft', text: `Draft plan: ${input.name} · ${weeks} weeks from ${dayLabel(input.start_date)}` }],
+    changes: [{ kind: 'draft', text: `Draft plan: ${input.name} · ${weeks} weeks from ${niceDay(input.start_date)}` }],
   };
 }
 
-async function updateSessions(db: SupabaseClient, input: UpdateSessionsInput): Promise<{ result: string; changes: Change[] }> {
+interface Existing {
+  id: string;
+  date: string;
+  title: string;
+  duration_min: number;
+  plan_id: string;
+}
+
+/** The current plan, the draft, and their sessions by id. */
+async function sessionIndex(db: SupabaseClient) {
   const plans = (((await db.from('training_plans').select('id,status').in('status', ['active', 'draft'])).data ?? []) as { id: string; status: string }[]);
   const current = plans.find((p) => p.status === 'active') ?? null;
   const draft = plans.find((p) => p.status === 'draft') ?? null;
-  if (!plans.length) return { result: 'There is no plan or draft to change. Use create_plan first.', changes: [] };
-  const existing = new Map(
-    (((await db.from('plan_sessions').select('id,date,title,plan_id').in('plan_id', plans.map((p) => p.id))).data ?? []) as {
-      id: string;
-      date: string;
-      title: string;
-      plan_id: string;
-    }[]).map((s) => [s.id, s]),
-  );
-  const inDraft = (planId: string) => (draft?.id === planId ? ' (draft)' : '');
+  const rows = plans.length
+    ? (((await db.from('plan_sessions').select('id,date,title,duration_min,plan_id').in('plan_id', plans.map((p) => p.id))).data ?? []) as Existing[])
+    : [];
+  return { current, draft, existing: new Map(rows.map((s) => [s.id, s])) };
+}
+type Index = Awaited<ReturnType<typeof sessionIndex>>;
+
+/** Makes the changes (already checked against the index). */
+async function applyOps(db: SupabaseClient, ops: { op: SessionOp; planId: string }[], idx: Index) {
   const changes: Change[] = [];
   const problems: string[] = [];
-  for (const c of input.changes) {
-    if (c.op === 'add') {
-      const { op: _op, plan: which, ...fields } = c;
-      const target = which === 'draft' ? draft : which === 'current' ? current : (current ?? draft);
-      if (!target) {
-        problems.push(`add ${c.title}: there is no ${which === 'draft' ? 'draft' : 'current plan'}`);
-        continue;
-      }
-      const res = await db.from('plan_sessions').insert({ ...fields, plan_id: target.id, position: 9 });
-      if (res.error) problems.push(`add ${c.title}: ${res.error.message}`);
-      else changes.push({ kind: 'add', text: `Added ${c.title} on ${dayLabel(c.date)}${inDraft(target.id)}` });
-      continue;
+  for (const { op, planId } of ops) {
+    const s = op.op === 'add' ? undefined : idx.existing.get(op.id);
+    const label = op.op === 'add' ? op.title : (s?.title ?? op.id);
+    let res;
+    if (op.op === 'add') {
+      const { op: _op, plan: _plan, ...fields } = op;
+      res = await db.from('plan_sessions').insert({ ...fields, plan_id: planId, position: 9 });
+    } else if (op.op === 'remove') res = await db.from('plan_sessions').delete().eq('id', op.id);
+    else {
+      const { op: _op, id: _id, ...patch } = op;
+      res = await db.from('plan_sessions').update(patch).eq('id', op.id);
     }
-    const s = existing.get(c.id);
-    if (!s) {
-      problems.push(`${c.op} ${c.id}: no session with that id in the current plan or the draft`);
-      continue;
-    }
-    if (c.op === 'remove') {
-      const res = await db.from('plan_sessions').delete().eq('id', c.id);
-      if (res.error) problems.push(`remove ${s.title}: ${res.error.message}`);
-      else changes.push({ kind: 'remove', text: `Removed ${s.title} (${dayLabel(s.date)})${inDraft(s.plan_id)}` });
-      continue;
-    }
-    const { op: _op, id: _id, ...patch } = c;
-    const res = await db.from('plan_sessions').update(patch).eq('id', c.id);
-    if (res.error) {
-      problems.push(`update ${s.title}: ${res.error.message}`);
-      continue;
-    }
-    const title = patch.title ?? s.title;
-    changes.push({
-      kind: 'update',
-      text:
-        patch.status && patch.status !== 'planned'
-          ? `Marked ${title} (${dayLabel(s.date)}) as ${patch.status}`
-          : patch.date && patch.date !== s.date
-            ? `Moved ${title} to ${dayLabel(patch.date)}`
-            : `Updated ${title} (${dayLabel(patch.date ?? s.date)})`,
-    });
-    if (inDraft(s.plan_id)) changes[changes.length - 1].text += ' (draft)';
+    if (res.error) problems.push(`${op.op} ${label}: ${res.error.message}`);
+    else changes.push({ kind: op.op, text: `${describeOp(op, s, false)}${planId === idx.draft?.id ? ' (draft)' : ''}` });
   }
-  return {
-    result: `${changes.length} change${changes.length === 1 ? '' : 's'} made.${problems.length ? ` Problems: ${problems.join('; ')}` : ''}`,
-    changes,
-  };
+  return { changes, problems };
 }
 
-const niceDay = (iso: string) =>
-  new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+/**
+ * Changes to the draft happen now; changes to the current plan go in `suggested` (saved on the
+ * reply for the person to apply).
+ */
+async function updateSessions(db: SupabaseClient, input: UpdateSessionsInput, suggested: Proposal): Promise<{ result: string; changes: Change[] }> {
+  const idx = await sessionIndex(db);
+  if (!idx.current && !idx.draft) return { result: 'There is no plan or draft to change. Use create_plan first.', changes: [] };
+  const now: { op: SessionOp; planId: string }[] = [];
+  const later: { op: SessionOp; text: string }[] = [];
+  const problems: string[] = [];
+  for (const op of input.changes) {
+    let planId: string | undefined;
+    if (op.op === 'add') {
+      const target = op.plan === 'draft' ? idx.draft : op.plan === 'current' ? idx.current : (idx.current ?? idx.draft);
+      if (!target) {
+        problems.push(`add ${op.title}: there is no ${op.plan === 'draft' ? 'draft' : 'current plan'}`);
+        continue;
+      }
+      planId = target.id;
+    } else {
+      planId = idx.existing.get(op.id)?.plan_id;
+      if (!planId) {
+        problems.push(`${op.op} ${op.id}: no session with that id in the current plan or the draft`);
+        continue;
+      }
+    }
+    if (planId === idx.draft?.id) now.push({ op, planId });
+    else later.push({ op, text: describeOp(op, op.op === 'add' ? undefined : idx.existing.get(op.id), true) });
+  }
+  const done = await applyOps(db, now, idx);
+  problems.push(...done.problems);
+  if (later.length) {
+    // One suggestion per reply: a second call this turn replaces the first.
+    suggested.ops = later.map((l) => l.op);
+    suggested.changes = later.map((l) => ({ kind: 'suggest', text: l.text }));
+  }
+  const parts: string[] = [];
+  if (now.length) parts.push(`${done.changes.length} change${done.changes.length === 1 ? '' : 's'} made to the draft.`);
+  if (later.length) {
+    parts.push(
+      `Suggested ${later.length} change${later.length === 1 ? '' : 's'} to their current plan, NOT applied yet (the app shows them with Apply / Not quite): ${later.map((l) => l.text).join('; ')}. Ask them if that works.`,
+    );
+  }
+  if (problems.length) parts.push(`Problems: ${problems.join('; ')}`);
+  return { result: parts.join(' ') || 'Nothing changed.', changes: done.changes };
+}
+
+/** Applies a saved suggestion to the current plan (its sessions must still be in it). */
+async function applyProposal(db: SupabaseClient, rowId: string, proposal: Proposal) {
+  const idx = await sessionIndex(db);
+  if (!idx.current) return { changes: [] as Change[], problems: ['there is no current plan any more'] };
+  const ops: { op: SessionOp; planId: string }[] = [];
+  const problems: string[] = [];
+  for (const op of proposal.ops) {
+    if (op.op !== 'add' && idx.existing.get(op.id)?.plan_id !== idx.current.id) {
+      problems.push(`${op.op === 'remove' ? 'remove' : 'change'} a session that's no longer in your plan`);
+      continue;
+    }
+    ops.push({ op, planId: idx.current.id });
+  }
+  const done = await applyOps(db, ops, idx);
+  const saved = await db.from('coach_chat').update({ proposal: { ...proposal, status: 'applied' } }).eq('id', rowId);
+  if (saved.error) done.problems.push(saved.error.message);
+  return { changes: done.changes, problems: [...problems, ...done.problems] };
+}
+
+/** The latest suggestion still waiting for an answer. */
+async function pendingProposal(db: SupabaseClient) {
+  const r = await db.from('coach_chat').select('id,proposal').eq('proposal->>status', 'pending').order('created_at', { ascending: false }).limit(1).maybeSingle();
+  const parsed = ProposalSchema.safeParse(r.data?.proposal);
+  return r.data && parsed.success ? { id: r.data.id as string, proposal: parsed.data } : null;
+}
+
+/** Older suggestions nobody answered are replaced by a newer one. */
+async function replacePending(db: SupabaseClient) {
+  const rows = ((await db.from('coach_chat').select('id,proposal').eq('proposal->>status', 'pending')).data ?? []) as { id: string; proposal: Proposal }[];
+  for (const r of rows) await db.from('coach_chat').update({ proposal: { ...r.proposal, status: 'replaced' } }).eq('id', r.id);
+}
 
 /** Saves a note from the coach into the conversation (so it knows what happened), for the app to show. */
 async function note(db: SupabaseClient, userId: string, content: string, changes: Change[]) {
-  const r = await db.from('coach_chat').insert({ user_id: userId, role: 'assistant', content, changes }).select('id,role,content,changes,created_at').single();
+  const r = await db.from('coach_chat').insert({ user_id: userId, role: 'assistant', content, changes }).select(CHAT_COLUMNS).single();
   return r.data ?? { role: 'assistant', content, changes, created_at: new Date().toISOString() };
 }
 
@@ -345,6 +418,33 @@ async function startDraft(db: SupabaseClient, userId: string, today: string) {
   return json({ reply, started: true });
 }
 
+/** The person taps Apply (or Not quite) on a suggestion. */
+async function answerProposal(db: SupabaseClient, userId: string, id: string, action: 'apply' | 'decline') {
+  const row = await db.from('coach_chat').select('id,proposal').eq('id', id).maybeSingle();
+  const parsed = ProposalSchema.safeParse(row.data?.proposal);
+  if (!row.data || !parsed.success) return json({ error: 'That suggestion wasn’t found.' }, 404);
+  const proposal = parsed.data;
+  if (proposal.status !== 'pending') {
+    return json(
+      { error: proposal.status === 'applied' ? 'Those changes are already in your plan.' : 'That suggestion has been replaced. Ask your coach again.' },
+      409,
+    );
+  }
+  if (action === 'decline') {
+    const saved = await db.from('coach_chat').update({ proposal: { ...proposal, status: 'declined' } }).eq('id', id);
+    if (saved.error) return json({ error: saved.error.message }, 500);
+    const reply = await note(db, userId, 'No problem, I’ve left your plan as it is. What would suit you better?', []);
+    return json({ reply, proposal: { ...proposal, status: 'declined' } });
+  }
+  const done = await applyProposal(db, id, proposal);
+  const text = done.changes.length
+    ? `Done, your plan’s updated.${done.problems.length ? ` I couldn’t ${done.problems.join(', or ')}.` : ''}`
+    : `I couldn’t make those changes (${done.problems.join('; ')}). Tell me what you’d like and I’ll suggest something fresh.`;
+  // The suggestion's card already shows what changed; list it again only when some of it failed.
+  const reply = await note(db, userId, text, done.problems.length ? done.changes : []);
+  return json({ reply, proposal: { ...proposal, status: 'applied' } });
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
@@ -370,6 +470,7 @@ Deno.serve(async (req) => {
   }
   if ('action' in body) {
     if (body.action === 'start') return startDraft(db, userId, body.today);
+    if (body.action === 'apply' || body.action === 'decline') return answerProposal(db, userId, body.id, body.action);
     const gone = await db.from('training_plans').delete().eq('status', 'draft').select('id');
     if (gone.error) return json({ error: gone.error.message }, 500);
     const reply = gone.data?.length ? await note(db, userId, 'Fair enough, I’ve thrown that draft away. Tell me what you’d like instead.', []) : null;
@@ -400,6 +501,7 @@ Deno.serve(async (req) => {
   const client = new Anthropic({ apiKey });
   const replies: string[] = [];
   const changes: Change[] = [];
+  const suggested: Proposal = { status: 'pending', ops: [], changes: [] };
   let stop: string | null = null;
   try {
     for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
@@ -438,13 +540,20 @@ Deno.serve(async (req) => {
             out = parsed.success ? await createPlan(db, parsed.data, body.today) : { result: `Invalid input: ${issues(parsed.error)}`, changes: [] };
           } else if (b.name === 'update_sessions') {
             const parsed = UpdateSessionsSchema.safeParse(b.input);
-            out = parsed.success ? await updateSessions(db, parsed.data) : { result: `Invalid input: ${issues(parsed.error)}`, changes: [] };
+            out = parsed.success ? await updateSessions(db, parsed.data, suggested) : { result: `Invalid input: ${issues(parsed.error)}`, changes: [] };
+          } else if (b.name === 'apply_proposed_changes') {
+            const waiting = await pendingProposal(db);
+            if (!waiting) out = { result: 'There is no suggestion waiting to be applied.', changes: [] };
+            else {
+              const done = await applyProposal(db, waiting.id, waiting.proposal);
+              out = { result: `Applied ${done.changes.length} change(s).${done.problems.length ? ` Problems: ${done.problems.join('; ')}` : ''}`, changes: done.changes };
+            }
           } else out = { result: `Unknown tool ${b.name}`, changes: [] };
         } catch (e) {
           out = { result: `Failed: ${e instanceof Error ? e.message : String(e)}`, changes: [] };
         }
         changes.push(...out.changes);
-        results.push({ type: 'tool_result', tool_use_id: b.id, content: out.result, is_error: out.changes.length === 0 && /^(Invalid|Failed|Unknown|There is no)/.test(out.result) });
+        results.push({ type: 'tool_result', tool_use_id: b.id, content: out.result, is_error: out.changes.length === 0 && /^(Invalid|Failed|Unknown|There is no|Problems)/.test(out.result) });
       }
       messages.push({ role: 'user', content: results });
     }
@@ -465,12 +574,14 @@ Deno.serve(async (req) => {
   let reply = replies.join('\n\n');
   if (stop === 'refusal') reply = reply || 'Sorry, I can’t help with that one.';
   if (stop === 'max_tokens') reply = `${reply}\n\n(I ran out of room there. Ask me to carry on.)`.trim();
-  if (!reply) reply = changes.length ? 'Done.' : 'Sorry, I didn’t catch that. Could you say it another way?';
+  const proposal = suggested.ops.length ? suggested : null;
+  if (!reply) reply = proposal ? 'Here’s what I’d change. Does that work?' : changes.length ? 'Done.' : 'Sorry, I didn’t catch that. Could you say it another way?';
+  if (proposal) await replacePending(db);
   const out = await db
     .from('coach_chat')
-    .insert({ user_id: userId, role: 'assistant', content: reply.slice(0, 12000), changes })
-    .select('id,role,content,changes,created_at')
+    .insert({ user_id: userId, role: 'assistant', content: reply.slice(0, 12000), changes, proposal })
+    .select(CHAT_COLUMNS)
     .single();
   if (out.error) console.error('Failed to save the reply:', out.error.message);
-  return json({ reply: out.data ?? { role: 'assistant', content: reply, changes, created_at: new Date().toISOString() }, changes });
+  return json({ reply: out.data ?? { role: 'assistant', content: reply, changes, proposal, created_at: new Date().toISOString() }, changes });
 });

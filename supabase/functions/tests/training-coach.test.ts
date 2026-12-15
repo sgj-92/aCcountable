@@ -1,6 +1,6 @@
 import { assertEquals } from 'jsr:@std/assert@1';
 
-import { CreatePlanSchema, expandPlan, mondayOf, startShiftDays, UpdateSessionsSchema } from '../training-coach/plan.ts';
+import { CreatePlanSchema, describeOp, expandPlan, mondayOf, ProposalSchema, startShiftDays, UpdateSessionsSchema } from '../training-coach/plan.ts';
 
 const plan = CreatePlanSchema.parse({
   name: 'Lean and sharper at padel',
@@ -67,4 +67,31 @@ Deno.test('a session can be added to the draft', () => {
     changes: [{ op: 'add', plan: 'draft', date: '2026-12-24', activity: 'padel', title: 'Padel', duration_min: 90, intensity: 'moderate' }],
   });
   assertEquals(r.success, true);
+});
+
+Deno.test('describes suggested and applied changes in words', () => {
+  const s = { title: 'Lower-body strength', date: '2026-12-15', duration_min: 45 };
+  const id = '00000000-0000-4000-8000-000000000001';
+  const [move, shorten, skip, drop, add] = UpdateSessionsSchema.parse({
+    changes: [
+      { op: 'update', id, date: '2026-12-17' },
+      { op: 'update', id, duration_min: 25, title: 'Home strength' },
+      { op: 'update', id, status: 'skipped' },
+      { op: 'remove', id },
+      { op: 'add', date: '2026-12-19', activity: 'padel', title: 'Padel: match play', duration_min: 90, intensity: 'moderate' },
+    ],
+  }).changes;
+  assertEquals(describeOp(move, s, true), 'Move Lower-body strength to Thu 17 Dec');
+  assertEquals(describeOp(move, s, false), 'Moved Lower-body strength to Thu 17 Dec');
+  assertEquals(describeOp(shorten, s, true), 'Change Lower-body strength (Tue 15 Dec) to Home strength, 25 min');
+  assertEquals(describeOp(skip, s, true), 'Mark Lower-body strength (Tue 15 Dec) as skipped');
+  assertEquals(describeOp(drop, s, false), 'Removed Lower-body strength (Tue 15 Dec)');
+  assertEquals(describeOp(add, undefined, true), 'Add Padel: match play on Sat 19 Dec (90 min)');
+});
+
+Deno.test('a saved suggestion round-trips through its schema', () => {
+  const ops = UpdateSessionsSchema.parse({ changes: [{ op: 'update', id: '00000000-0000-4000-8000-000000000001', date: '2026-12-17' }] }).changes;
+  const p = ProposalSchema.parse({ status: 'pending', ops, changes: [{ kind: 'suggest', text: 'Move Padel to Thu 17 Dec' }] });
+  assertEquals(ProposalSchema.safeParse(JSON.parse(JSON.stringify(p))).success, true);
+  assertEquals(ProposalSchema.safeParse({ ...p, status: 'maybe' }).success, false);
 });

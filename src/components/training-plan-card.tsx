@@ -12,7 +12,8 @@ import { phaseFor, planWeek, type PlanSession, type TrainingPlan } from '@/lib/t
 
 /**
  * Today's sessions from your training plan, and (on today) yesterday's if it never got logged, with
- * quick ways to say how it went.
+ * quick ways to say how it went, or to have the coach rework the day or the week around it (it
+ * suggests the changes; you apply them in the chat).
  */
 export function TrainingPlanCard({
   plan,
@@ -65,16 +66,44 @@ export function TrainingPlanCard({
             <Button title="Did it" size="S" loading={busy === s.id} onPress={() => run(s.id, () => completePlanSession(s))} />
             <Button title="Skipped" size="S" variant="secondary" disabled={!!busy} onPress={() => run(s.id, () => updatePlanSession(s.id, { status: 'skipped' }))} />
             <Button
-              title="Tell coach"
+              title="Rework my week"
               size="S"
               variant="secondary"
-              onPress={() => router.push({ pathname: '/ai-coach', params: { prefill: `About yesterday’s ${s.title} (${formatDay(s.date)}): ` } })}
+              disabled={!!busy}
+              onPress={() =>
+                router.push({
+                  pathname: '/ai-coach',
+                  params: { send: `I missed yesterday’s ${s.title} (${formatDay(s.date)}). Can you rework the next few days around it?` },
+                })
+              }
             />
           </Row>
         </View>
       ))}
       {todays.length ? (
-        todays.map((s) => <SessionRow key={s.id} session={s} />)
+        <>
+          {todays.map((s) => (
+            <SessionRow key={s.id} session={s} />
+          ))}
+          {date === today() && todays.some((s) => s.status === 'planned') ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityHint="Asks your coach for another option for today"
+              hitSlop={8}
+              onPress={() => {
+                const open = todays.filter((s) => s.status === 'planned').map((s) => s.title);
+                router.push({
+                  pathname: '/ai-coach',
+                  params: { send: `I can’t do today’s ${open.join(' and ')} as planned. What should I do instead?` },
+                });
+              }}
+              style={({ pressed }) => ({ alignSelf: 'flex-end', paddingHorizontal: 4, opacity: pressed ? 0.6 : 1 })}>
+              <T variant="footnote" color={c.accentText} style={{ fontWeight: '600' }}>
+                Can’t do it today? Ask the coach ›
+              </T>
+            </Pressable>
+          ) : null}
+        </>
       ) : (
         <View style={{ padding: Spacing.lg, borderRadius: 18, backgroundColor: c.surface }}>
           <T variant="footnote">Rest day in your plan. Recovery is part of it.</T>
