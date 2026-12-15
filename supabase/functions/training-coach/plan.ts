@@ -50,7 +50,7 @@ export const UpdateSessionsSchema = z.object({
   changes: z
     .array(
       z.discriminatedUnion('op', [
-        z.object({ op: z.literal('add'), date: isoDate, ...SessionFields }),
+        z.object({ op: z.literal('add'), date: isoDate, plan: z.enum(['current', 'draft']).optional(), ...SessionFields }),
         z.object({
           op: z.literal('update'),
           id: z.string().uuid(),
@@ -77,7 +77,7 @@ export const TOOLS = [
   {
     name: 'create_plan',
     description:
-      'Create (or replace) the person\'s training plan. Lay it out as phases; each phase has a weekly template of sessions by weekday that repeats for that phase\'s weeks. The app turns it into dated sessions from start_date. Any current plan is archived. Only call this once the person has agreed to a plan (or asked you to just make one).',
+      'Save a DRAFT training plan for the person to look over. Lay it out as phases; each phase has a weekly template of sessions by weekday that repeats for that phase\'s weeks. The app turns it into dated sessions from start_date. It replaces any earlier draft; their current plan (if they have one) is untouched. Nothing goes on their calendar until they tap Start on the draft in the app, so draft once you know enough and rework it (call again) as the conversation goes.',
     input_schema: {
       type: 'object',
       properties: {
@@ -105,7 +105,7 @@ export const TOOLS = [
   {
     name: 'update_sessions',
     description:
-      'Change the current plan: add sessions, update one (move its date, change what it is, set its status to done/skipped/swapped, add a note), or remove one. Use the session ids from the context. Don\'t change sessions already done unless asked.',
+      'Change sessions in the current plan or the draft: add sessions, update one (move its date, change what it is, set its status to done/skipped/swapped, add a note), or remove one. Use the session ids from the context. For add, say which plan with plan ("current" or "draft"; by default the current plan, or the draft when there\'s no current plan). Don\'t change sessions already done unless asked.',
     input_schema: {
       type: 'object',
       properties: {
@@ -117,6 +117,7 @@ export const TOOLS = [
               op: { type: 'string', enum: ['add', 'update', 'remove'] },
               id: { type: 'string', description: 'Session id (update, remove).' },
               date: { type: 'string', description: 'YYYY-MM-DD (add; or update to move it).' },
+              plan: { type: 'string', enum: ['current', 'draft'], description: 'add: which plan it goes in.' },
               ...sessionJson({ weekday: false }).properties,
               status: { type: 'string', enum: [...STATUSES] },
               note: { type: 'string' },
@@ -204,6 +205,15 @@ export function expandPlan(plan: CreatePlanInput): { sessions: SessionRow[]; wee
     }
   }
   return { sessions, weeks: week, endDate: addDays(monday, week * 7 - 1) };
+}
+
+/**
+ * Starting a draft that was laid out to begin in an earlier week: how many days to move it on so
+ * its first week is this week (whole weeks, so each session keeps its weekday). 0 if it's not late.
+ */
+export function startShiftDays(startDate: string, today: string): number {
+  const late = (Date.parse(mondayOf(today)) - Date.parse(mondayOf(startDate))) / 86_400_000;
+  return late > 0 ? late : 0;
 }
 
 /** Error text for a tool's input that failed validation, for Claude to correct. */

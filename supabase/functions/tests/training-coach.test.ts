@@ -1,6 +1,6 @@
 import { assertEquals } from 'jsr:@std/assert@1';
 
-import { CreatePlanSchema, expandPlan, mondayOf, UpdateSessionsSchema } from '../training-coach/plan.ts';
+import { CreatePlanSchema, expandPlan, mondayOf, startShiftDays, UpdateSessionsSchema } from '../training-coach/plan.ts';
 
 const plan = CreatePlanSchema.parse({
   name: 'Lean and sharper at padel',
@@ -53,4 +53,18 @@ Deno.test('checks the changes Claude asks for', () => {
   assertEquals(ok.success, true);
   assertEquals(UpdateSessionsSchema.safeParse({ changes: [{ op: 'remove', id: 'not-an-id' }] }).success, false);
   assertEquals(UpdateSessionsSchema.safeParse({ changes: [{ op: 'add', date: '26/12', activity: 'walk', title: 'x', duration_min: 40, intensity: 'easy' }] }).success, false);
+});
+
+Deno.test('starting a draft laid out for an earlier week moves it on by whole weeks', () => {
+  assertEquals(startShiftDays('2026-12-14', '2026-12-16'), 0); // this week
+  assertEquals(startShiftDays('2026-12-21', '2026-12-16'), 0); // next week
+  assertEquals(startShiftDays('2026-12-09', '2026-12-16'), 7); // last Wednesday → this Wednesday
+  assertEquals(startShiftDays('2026-11-30', '2026-12-20'), 14);
+});
+
+Deno.test('a session can be added to the draft', () => {
+  const r = UpdateSessionsSchema.safeParse({
+    changes: [{ op: 'add', plan: 'draft', date: '2026-12-24', activity: 'padel', title: 'Padel', duration_min: 90, intensity: 'moderate' }],
+  });
+  assertEquals(r.success, true);
 });

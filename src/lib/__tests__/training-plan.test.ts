@@ -8,6 +8,7 @@ import {
   planProgress,
   planWeek,
   sessionState,
+  touchesDraft,
   weekDays,
   type PlanSession,
 } from '../training-plan-logic';
@@ -121,5 +122,15 @@ describe('coachBlocks', () => {
       { bullet: true, parts: [{ text: 'Padel', bold: false }] },
       { bullet: false, parts: [{ text: 'Week 1', bold: false }] },
     ]);
+  });
+});
+
+describe('touchesDraft', () => {
+  it('spots changes to the draft plan', () => {
+    expect(touchesDraft([{ kind: 'draft', text: 'Draft plan: Padel + fat loss · 12 weeks from Mon 4 Jan' }])).toBe(true);
+    expect(touchesDraft([{ kind: 'add', text: 'Added Mobility on Tue 5 Jan (draft)' }])).toBe(true);
+    expect(touchesDraft([{ kind: 'update', text: 'Moved Padel to Thu 7 Jan' }])).toBe(false);
+    expect(touchesDraft([{ kind: 'plan', text: 'Started: Padel + fat loss' }])).toBe(false);
+    expect(touchesDraft(null)).toBe(false);
   });
 });

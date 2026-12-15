@@ -19,7 +19,9 @@ import { sessionState, STATE_LABEL } from '@/lib/training-plan-logic';
 /** One session of your training plan: what to do, tick off the exercises, and how it went. */
 export default function PlanSessionScreen() {
   const c = useTheme();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // `draft`: a session in the draft you're still talking through (nothing to tick or log yet).
+  const { id, draft: draftParam } = useLocalSearchParams<{ id: string; draft?: string }>();
+  const draft = draftParam === '1';
   const { data: s, error: loadError, reload } = useAsync(() => getPlanSession(id), `plan-session:${id}`);
   const [ticked, setTicked] = useState<number[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -32,6 +34,7 @@ export default function PlanSessionScreen() {
   const open = s.status === 'planned';
   const due = s.date <= today();
   const ask = (prefill: string) => router.push({ pathname: '/ai-coach', params: { prefill } });
+  const actionable = open && due && !draft;
 
   async function tick(i: number) {
     const next = done.includes(i) ? done.filter((x) => x !== i) : [...done, i].sort((a, b) => a - b);
@@ -73,13 +76,13 @@ export default function PlanSessionScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <Stack.Screen options={{ title: formatDay(s.date) }} />
-      <Screen padTop={false} padBottom={FOOTER_SPACE + Spacing.xl + (open && due ? 56 : 0)}>
+      <Screen padTop={false} padBottom={draft ? undefined : FOOTER_SPACE + Spacing.xl + (actionable ? 56 : 0)}>
         <Card hero style={{ gap: Spacing.sm }}>
           <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }} gap={Spacing.sm}>
             <T variant="headline" style={{ flex: 1 }}>
               {s.title}
             </T>
-            <StatusPill label={STATE_LABEL[state]} tone={stateTone(state)} />
+            <StatusPill label={draft ? 'Draft' : STATE_LABEL[state]} tone={draft ? 'plain' : stateTone(state)} />
           </Row>
           <T variant="footnote">
             {formatLongDay(s.date)} · {ACTIVITY_LABELS[s.activity]} · {s.duration_min} min · {s.intensity}
@@ -90,31 +93,34 @@ export default function PlanSessionScreen() {
 
         {s.exercises.length ? (
           <>
-            <Overline>{`Exercises · ${done.length} of ${s.exercises.length} done`}</Overline>
+            <Overline>{draft ? 'Exercises' : `Exercises · ${done.length} of ${s.exercises.length} done`}</Overline>
             <Card style={{ gap: 0, paddingVertical: 4 }}>
               {s.exercises.map((e, i) => {
                 const on = done.includes(i);
                 return (
                   <Pressable
                     key={i}
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked: on }}
+                    accessibilityRole={draft ? undefined : 'checkbox'}
+                    accessibilityState={draft ? undefined : { checked: on }}
+                    disabled={draft}
                     accessibilityLabel={`${e.name}${e.detail ? `, ${e.detail}` : ''}`}
                     onPress={() => tick(i)}
                     style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: c.line }}>
-                    <View
-                      style={{
-                        width: 26,
-                        height: 26,
-                        borderRadius: 13,
-                        borderWidth: 2,
-                        borderColor: on ? c.good : c.line,
-                        backgroundColor: on ? c.good : 'transparent',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}>
-                      {on ? <Icon name="check" size={15} color={c.onAccent} strokeWidth={3} /> : null}
-                    </View>
+                    {draft ? null : (
+                      <View
+                        style={{
+                          width: 26,
+                          height: 26,
+                          borderRadius: 13,
+                          borderWidth: 2,
+                          borderColor: on ? c.good : c.line,
+                          backgroundColor: on ? c.good : 'transparent',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}>
+                        {on ? <Icon name="check" size={15} color={c.onAccent} strokeWidth={3} /> : null}
+                      </View>
+                    )}
                     <View style={{ flex: 1, gap: 2 }}>
                       <T style={{ fontWeight: '600', textDecorationLine: on ? 'line-through' : 'none' }}>{e.name}</T>
                       {e.detail ? <T variant="footnote">{e.detail}</T> : null}
@@ -128,7 +134,7 @@ export default function PlanSessionScreen() {
         ) : null}
 
         <ErrorText message={error} />
-        {open ? null : (
+        {open || draft ? null : (
           <Button
             title={s.status === 'done' ? 'Mark as not done' : 'Put it back in the plan'}
             variant="ghost"
@@ -141,9 +147,18 @@ export default function PlanSessionScreen() {
             Logged as training, so today’s targets count it.
           </T>
         ) : null}
-        <Button title="Ask the coach about this session" variant="ghost" onPress={() => ask(`About ${s.title} on ${formatDay(s.date)}: `)} style={{ alignSelf: 'center' }} />
+        {draft ? (
+          <Button
+            title="Ask the coach to change this session"
+            variant="ghost"
+            onPress={() => ask(`In the draft, about ${s.title} on ${formatDay(s.date)}: `)}
+            style={{ alignSelf: 'center' }}
+          />
+        ) : (
+          <Button title="Ask the coach about this session" variant="ghost" onPress={() => ask(`About ${s.title} on ${formatDay(s.date)}: `)} style={{ alignSelf: 'center' }} />
+        )}
       </Screen>
-      {open && due ? (
+      {actionable ? (
         <SheetFooter>
           <Button title="Done · log it" size="L" onPress={() => act(() => completePlanSession(s))} loading={busy} />
           <Row gap={Spacing.sm}>

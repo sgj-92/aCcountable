@@ -1,6 +1,7 @@
 // Supabase Edge Function: the in-app AI training coach. It chats with the person about their
 // goals, builds a training plan for a set number of weeks (sessions with exercises, day by day),
-// and adjusts it when they miss a day or do something else. Plans live in training_plans /
+// and adjusts it when they miss a day or do something else. A new plan is a draft the person
+// reviews and refines in the chat; it only starts when they start it ({ action: "start" }). Plans live in training_plans /
 // plan_sessions; the conversation in coach_chat. Everything runs as the signed-in person (RLS).
 //
 // Secrets: ANTHROPIC_API_KEY (required), DAILY_SCAN_LIMIT (optional, shared with the other AI
@@ -17,6 +18,7 @@ import {
   issues,
   isoWeekday,
   mondayOf,
+  startShiftDays,
   TOOLS,
   UpdateSessionsSchema,
   type CreatePlanInput,
@@ -33,10 +35,12 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
-const RequestSchema = z.object({
-  message: z.string().trim().min(1).max(4000),
-  today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-});
+const ISO = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const RequestSchema = z.union([
+  z.object({ message: z.string().trim().min(1).max(4000), today: ISO }),
+  // Start the draft (it becomes the plan), or throw it away.
+  z.object({ action: z.enum(['start', 'discard']), today: ISO }),
+]);
 
 const DAY = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const dayLabel = (iso: string) => `${DAY[isoWeekday(iso)]} ${iso}`;
@@ -45,10 +49,11 @@ const SYSTEM_PROMPT = `You are the training coach inside aCcountable, a calorie 
 
 How you work:
 - Talk like a good personal coach: warm, direct, practical, British English, short paragraphs. No lectures, no hype.
-- Before building a plan, make sure you know: their goal(s), how many days a week they can train and which days suit, how long sessions can be, what they enjoy and want to include (e.g. padel), their current level and any injuries, and the equipment they have (gym, home, courts). Ask for what's missing in one short message with a few questions, not one at a time. If they ask you to just make a plan, make sensible assumptions and say what they were.
+- Planning is a conversation, like talking it over with a coach in a chat. Don't rush to a plan. Find out their goal(s), how many days a week they can train and which days suit, how long sessions can be, what they enjoy and want to include (e.g. padel), their current level, any injuries, and the equipment they have (gym, home, courts). Ask for what's missing a few questions at a time, not one by one. Talk through options and trade-offs, suggest ideas, answer their questions, and push back kindly when something won't serve their goal.
 - Build plans as phases (e.g. Base → Build → Peak) with a weekly template each, progressing load sensibly. Fit sessions on the days they gave. Include rest and recovery. Give strength sessions real exercises with sets, reps and effort (RPE), conditioning sessions clear intervals, and padel sessions a skill focus with drills (or "match play" with a focus). Keep session titles short.
 - For fat loss alongside sport: combine strength (to keep muscle), conditioning and their sport; nutrition is handled elsewhere in the app, so only mention food briefly when it matters (e.g. fuelling a long match).
-- Propose the outline in words first and create it with create_plan once they're happy, unless they've asked you to go ahead.
+- When you know enough (or they ask to see something), describe the shape in a few lines and save it with create_plan. That saves a DRAFT: the app shows it to them week by week, but nothing goes on their calendar and their current plan (if any) keeps running until they tap Start on the draft. Then keep refining it with them: create_plan again to rework it, update_sessions (draft session ids) for small tweaks. When it looks right, tell them they can tap Start. Never say the plan has started or is on their calendar; only they can start it. If they ask you to go ahead and start it, explain they just tap Start on the draft.
+- If they have a draft already (see the context), you're refining that one.
 - When they miss a session, do something else, feel tired or sore, or their week changes: acknowledge it without guilt, then adjust the coming days with update_sessions (move, swap, shorten or drop sessions; mark missed ones skipped and replaced ones swapped). Don't cram missed work in; protect recovery and the key sessions.
 - Logged training (from the app, Apple Health / Health Connect or WHOOP) is listed in the context. Use it to see what they actually did.
 - After changing the plan, say briefly what you changed. Never invent session ids; use the ids in the context.
@@ -84,9 +89,10 @@ interface PlanSessionRow {
 /** What the coach knows right now: the person, their plan, what they've logged. */
 async function loadContext(db: SupabaseClient, today: string) {
   const from = addDays(today, -28);
-  const [profile, plan, logged, weighIns] = await Promise.all([
+  const [profile, plan, draftPlan, logged, weighIns] = await Promise.all([
     db.from('profiles').select('display_name,sex,birth_date,height_cm,weight_kg,goal,goal_rate_kg_per_week,lifestyle').maybeSingle(),
     db.from('training_plans').select('id,name,goal,summary,start_date,weeks,phases').eq('status', 'active').maybeSingle(),
+    db.from('training_plans').select('id,name,goal,summary,start_date,weeks,phases').eq('status', 'draft').maybeSingle(),
     db
       .from('training_sessions')
       .select('date,activity,duration_min,intensity,whoop_activity,notes,actual_duration_min')
@@ -96,11 +102,20 @@ async function loadContext(db: SupabaseClient, today: string) {
     db.from('weigh_ins').select('date,weight_kg').gte('date', addDays(today, -90)).order('date'),
   ]);
   const p = plan.data as PlanRow | null;
-  const sessions = p
-    ? (((await db.from('plan_sessions').select('id,date,position,activity,title,duration_min,intensity,focus,exercises,status,note').eq('plan_id', p.id).order('date').order('position')).data ??
-        []) as PlanSessionRow[])
-    : [];
-  return { profile: profile.data as Record<string, unknown> | null, plan: p, sessions, logged: logged.data ?? [], weighIns: weighIns.data ?? [] };
+  const d = draftPlan.data as PlanRow | null;
+  const sessionsOf = async (id: string) =>
+    (((await db.from('plan_sessions').select('id,date,position,activity,title,duration_min,intensity,focus,exercises,status,note').eq('plan_id', id).order('date').order('position')).data ??
+      []) as PlanSessionRow[]);
+  const [sessions, draftSessions] = await Promise.all([p ? sessionsOf(p.id) : [], d ? sessionsOf(d.id) : []]);
+  return {
+    profile: profile.data as Record<string, unknown> | null,
+    plan: p,
+    sessions,
+    draft: d,
+    draftSessions,
+    logged: logged.data ?? [],
+    weighIns: weighIns.data ?? [],
+  };
 }
 
 function contextText(ctx: Awaited<ReturnType<typeof loadContext>>, today: string): string {
@@ -128,8 +143,9 @@ function contextText(ctx: Awaited<ReturnType<typeof loadContext>>, today: string
     }
   } else lines.push('- nothing logged');
 
+  if (ctx.draft) lines.push('', ...draftText(ctx.draft, ctx.draftSessions));
   if (!ctx.plan) {
-    lines.push('', 'They have no training plan yet.');
+    lines.push('', 'They have no current training plan.');
     return lines.join('\n');
   }
   const p = ctx.plan;
@@ -159,8 +175,34 @@ function contextText(ctx: Awaited<ReturnType<typeof loadContext>>, today: string
   return lines.join('\n');
 }
 
+/** The draft for the coach: its shape, and the first two weeks of each phase with ids. */
+function draftText(d: PlanRow, sessions: PlanSessionRow[]): string[] {
+  const monday = mondayOf(d.start_date);
+  const lines = [
+    `DRAFT plan (not started; they start it by tapping Start): "${d.name}", ${d.weeks} weeks from ${dayLabel(d.start_date)}.`,
+    `Goal: ${d.goal || '-'}`,
+    `Summary: ${d.summary || '-'}`,
+    `Phases: ${d.phases.map((ph) => `${ph.name} (${ph.weeks} wk${ph.focus ? `: ${ph.focus}` : ''})`).join(' → ') || '-'}`,
+    `Draft sessions (${sessions.length} in all). The first two weeks of each phase (id | day | activity | title | minutes | intensity | exercises):`,
+  ];
+  let week = 0;
+  for (const ph of d.phases) {
+    const from = addDays(monday, week * 7);
+    const to = addDays(monday, (week + Math.min(2, ph.weeks)) * 7 - 1);
+    lines.push(`  ${ph.name}:`);
+    for (const s of sessions.filter((x) => x.date >= from && x.date <= to)) {
+      lines.push(
+        `  - ${s.id} | ${dayLabel(s.date)} | ${s.activity} | ${s.title} | ${s.duration_min} | ${s.intensity} | ${s.exercises.map((e) => `${e.name}${e.detail ? ` (${e.detail})` : ''}`).join('; ') || '-'}`,
+      );
+    }
+    week += ph.weeks;
+  }
+  lines.push('For changes across many weeks, rework the draft with create_plan rather than editing sessions one by one.');
+  return lines;
+}
+
 interface Change {
-  kind: 'plan' | 'add' | 'update' | 'remove';
+  kind: 'plan' | 'draft' | 'add' | 'update' | 'remove';
   text: string;
 }
 
@@ -168,16 +210,13 @@ async function createPlan(db: SupabaseClient, input: CreatePlanInput, today: str
   if (input.start_date < addDays(today, -7)) return { result: 'start_date is too far in the past; start today or later.', changes: [] };
   const { sessions, weeks, endDate } = expandPlan(input);
   if (sessions.length === 0) return { result: 'That plan has no sessions. Add sessions to the phases.', changes: [] };
-  // The current plan is kept for history; its sessions from the new start onwards that weren't done go.
-  const old = await db.from('training_plans').select('id').eq('status', 'active').maybeSingle();
-  if (old.data) {
-    await db.from('plan_sessions').delete().eq('plan_id', old.data.id).eq('status', 'planned').gte('date', input.start_date);
-    const archived = await db.from('training_plans').update({ status: 'archived' }).eq('id', old.data.id);
-    if (archived.error) throw new Error(archived.error.message);
-  }
+  // A new draft replaces the old one (its sessions go with it); the current plan is untouched.
+  const gone = await db.from('training_plans').delete().eq('status', 'draft');
+  if (gone.error) throw new Error(gone.error.message);
   const plan = await db
     .from('training_plans')
     .insert({
+      status: 'draft',
       name: input.name,
       goal: input.goal,
       summary: input.summary,
@@ -194,36 +233,49 @@ async function createPlan(db: SupabaseClient, input: CreatePlanInput, today: str
     if (res.error) throw new Error(res.error.message);
   }
   return {
-    result: `Created "${input.name}": ${weeks} weeks, ${sessions.length} sessions, ${dayLabel(input.start_date)} to ${dayLabel(endDate)}.`,
-    changes: [{ kind: 'plan', text: `New plan: ${input.name} · ${weeks} weeks from ${dayLabel(input.start_date)}` }],
+    result: `Saved the draft "${input.name}": ${weeks} weeks, ${sessions.length} sessions, ${dayLabel(input.start_date)} to ${dayLabel(endDate)}. It is not started: they can look through it in the app and tap Start when happy.`,
+    changes: [{ kind: 'draft', text: `Draft plan: ${input.name} · ${weeks} weeks from ${dayLabel(input.start_date)}` }],
   };
 }
 
 async function updateSessions(db: SupabaseClient, input: UpdateSessionsInput): Promise<{ result: string; changes: Change[] }> {
-  const plan = await db.from('training_plans').select('id').eq('status', 'active').maybeSingle();
-  if (!plan.data) return { result: 'There is no current plan to change. Use create_plan first.', changes: [] };
+  const plans = (((await db.from('training_plans').select('id,status').in('status', ['active', 'draft'])).data ?? []) as { id: string; status: string }[]);
+  const current = plans.find((p) => p.status === 'active') ?? null;
+  const draft = plans.find((p) => p.status === 'draft') ?? null;
+  if (!plans.length) return { result: 'There is no plan or draft to change. Use create_plan first.', changes: [] };
   const existing = new Map(
-    (((await db.from('plan_sessions').select('id,date,title').eq('plan_id', plan.data.id)).data ?? []) as { id: string; date: string; title: string }[]).map((s) => [s.id, s]),
+    (((await db.from('plan_sessions').select('id,date,title,plan_id').in('plan_id', plans.map((p) => p.id))).data ?? []) as {
+      id: string;
+      date: string;
+      title: string;
+      plan_id: string;
+    }[]).map((s) => [s.id, s]),
   );
+  const inDraft = (planId: string) => (draft?.id === planId ? ' (draft)' : '');
   const changes: Change[] = [];
   const problems: string[] = [];
   for (const c of input.changes) {
     if (c.op === 'add') {
-      const { op: _op, ...fields } = c;
-      const res = await db.from('plan_sessions').insert({ ...fields, plan_id: plan.data.id, position: 9 });
+      const { op: _op, plan: which, ...fields } = c;
+      const target = which === 'draft' ? draft : which === 'current' ? current : (current ?? draft);
+      if (!target) {
+        problems.push(`add ${c.title}: there is no ${which === 'draft' ? 'draft' : 'current plan'}`);
+        continue;
+      }
+      const res = await db.from('plan_sessions').insert({ ...fields, plan_id: target.id, position: 9 });
       if (res.error) problems.push(`add ${c.title}: ${res.error.message}`);
-      else changes.push({ kind: 'add', text: `Added ${c.title} on ${dayLabel(c.date)}` });
+      else changes.push({ kind: 'add', text: `Added ${c.title} on ${dayLabel(c.date)}${inDraft(target.id)}` });
       continue;
     }
     const s = existing.get(c.id);
     if (!s) {
-      problems.push(`${c.op} ${c.id}: no session with that id in the current plan`);
+      problems.push(`${c.op} ${c.id}: no session with that id in the current plan or the draft`);
       continue;
     }
     if (c.op === 'remove') {
       const res = await db.from('plan_sessions').delete().eq('id', c.id);
       if (res.error) problems.push(`remove ${s.title}: ${res.error.message}`);
-      else changes.push({ kind: 'remove', text: `Removed ${s.title} (${dayLabel(s.date)})` });
+      else changes.push({ kind: 'remove', text: `Removed ${s.title} (${dayLabel(s.date)})${inDraft(s.plan_id)}` });
       continue;
     }
     const { op: _op, id: _id, ...patch } = c;
@@ -242,11 +294,55 @@ async function updateSessions(db: SupabaseClient, input: UpdateSessionsInput): P
             ? `Moved ${title} to ${dayLabel(patch.date)}`
             : `Updated ${title} (${dayLabel(patch.date ?? s.date)})`,
     });
+    if (inDraft(s.plan_id)) changes[changes.length - 1].text += ' (draft)';
   }
   return {
     result: `${changes.length} change${changes.length === 1 ? '' : 's'} made.${problems.length ? ` Problems: ${problems.join('; ')}` : ''}`,
     changes,
   };
+}
+
+const niceDay = (iso: string) =>
+  new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+/** Saves a note from the coach into the conversation (so it knows what happened), for the app to show. */
+async function note(db: SupabaseClient, userId: string, content: string, changes: Change[]) {
+  const r = await db.from('coach_chat').insert({ user_id: userId, role: 'assistant', content, changes }).select('id,role,content,changes,created_at').single();
+  return r.data ?? { role: 'assistant', content, changes, created_at: new Date().toISOString() };
+}
+
+/** The person starts the draft: it becomes their plan (the old one is kept for history). */
+async function startDraft(db: SupabaseClient, userId: string, today: string) {
+  const found = await db.from('training_plans').select('id,name,start_date,weeks').eq('status', 'draft').maybeSingle();
+  const d = found.data as { id: string; name: string; start_date: string; weeks: number } | null;
+  if (!d) return json({ error: 'There’s no draft to start. Ask your coach for one.' }, 404);
+  // Laid out for an earlier week: move it on to this week, each session keeping its weekday.
+  const shift = startShiftDays(d.start_date, today);
+  if (shift) {
+    const rows = ((await db.from('plan_sessions').select('id,date').eq('plan_id', d.id)).data ?? []) as { id: string; date: string }[];
+    for (let i = 0; i < rows.length; i += 20) {
+      await Promise.all(rows.slice(i, i + 20).map((r) => db.from('plan_sessions').update({ date: addDays(r.date, shift) }).eq('id', r.id)));
+    }
+  }
+  // It starts today at the earliest: days before that weren't part of it.
+  const start = addDays(d.start_date, shift) < today ? today : addDays(d.start_date, shift);
+  await db.from('plan_sessions').delete().eq('plan_id', d.id).lt('date', start);
+  // The current plan is kept for history; its sessions from the new start that weren't done go.
+  const old = await db.from('training_plans').select('id').eq('status', 'active').maybeSingle();
+  if (old.data) {
+    await db.from('plan_sessions').delete().eq('plan_id', old.data.id).eq('status', 'planned').gte('date', start);
+    const archived = await db.from('training_plans').update({ status: 'archived' }).eq('id', old.data.id);
+    if (archived.error) return json({ error: archived.error.message }, 500);
+  }
+  const started = await db.from('training_plans').update({ status: 'active', start_date: start }).eq('id', d.id);
+  if (started.error) return json({ error: started.error.message }, 500);
+  const reply = await note(
+    db,
+    userId,
+    `You’ve started “${d.name}”. It’s on your Plan and Today from ${niceDay(start)}. Tell me whenever things change and we’ll adjust it.`,
+    [{ kind: 'plan', text: `Started: ${d.name} · ${d.weeks} weeks from ${niceDay(start)}` }],
+  );
+  return json({ reply, started: true });
 }
 
 Deno.serve(async (req) => {
@@ -271,6 +367,13 @@ Deno.serve(async (req) => {
     body = RequestSchema.parse(await req.json());
   } catch {
     return json({ error: 'Invalid request: expected { message, today }' }, 400);
+  }
+  if ('action' in body) {
+    if (body.action === 'start') return startDraft(db, userId, body.today);
+    const gone = await db.from('training_plans').delete().eq('status', 'draft').select('id');
+    if (gone.error) return json({ error: gone.error.message }, 500);
+    const reply = gone.data?.length ? await note(db, userId, 'Fair enough, I’ve thrown that draft away. Tell me what you’d like instead.', []) : null;
+    return json({ reply });
   }
 
   const limit = Number(Deno.env.get('DAILY_SCAN_LIMIT') ?? '60');

@@ -215,7 +215,14 @@ async function handle(me: string, body: Record<string, unknown>) {
           .gte('date', weekFrom)
           .lte('date', date)
           .order('date'),
-        db.from('plan_sessions').select('user_id,date,title,activity,duration_min,status').in('user_id', ids).eq('date', date).order('position'),
+        // Only sessions of a plan they've started (not a draft they're still talking through).
+        db
+          .from('plan_sessions')
+          .select('user_id,date,title,activity,duration_min,status,training_plans!inner(status)')
+          .in('user_id', ids)
+          .eq('date', date)
+          .eq('training_plans.status', 'active')
+          .order('position'),
         db.from('daily_steps').select('user_id,date,steps').in('user_id', ids).gte('date', weekFrom).lte('date', date),
         db.from('weigh_ins').select('user_id,date,weight_kg').in('user_id', ids).gte('date', weighFrom).lte('date', date).order('date'),
         db.from('closed_days').select('user_id,date').in('user_id', ids).gte('date', weekFrom).lte('date', date),
@@ -231,7 +238,7 @@ async function handle(me: string, body: Record<string, unknown>) {
         targets: targets.data ?? [],
         food: food.data ?? [],
         sessions: sessions.data ?? [],
-        planned: planned.data ?? [],
+        planned: (planned.data ?? []).map(({ training_plans: _p, ...s }) => s),
         steps: steps.data ?? [],
         weighIns: weighIns.data ?? [],
         closed: closed.data ?? [],

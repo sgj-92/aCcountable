@@ -26,6 +26,13 @@ export async function getActivePlan(): Promise<TrainingPlan | null> {
   return (res.data as TrainingPlan | null) ?? null;
 }
 
+/** The plan you're still talking through with the coach (not started), or null. */
+export async function getDraftPlan(): Promise<TrainingPlan | null> {
+  const res = await supabase.from('training_plans').select('id,name,goal,summary,start_date,weeks,phases').eq('status', 'draft').maybeSingle();
+  if (res.error) return null;
+  return (res.data as TrainingPlan | null) ?? null;
+}
+
 export async function listPlanSessions(planId: string, from?: string, to?: string): Promise<PlanSession[]> {
   let q = supabase.from('plan_sessions').select(SESSION_COLUMNS).eq('plan_id', planId);
   if (from) q = q.gte('date', from);
@@ -85,15 +92,24 @@ export async function clearCoachChat(): Promise<void> {
   if (res.error) throw new Error(res.error.message);
 }
 
-/** Sends a message to the coach; resolves with its reply (it may have changed your plan). */
-export async function askCoach(message: string, today: string): Promise<{ reply: CoachChatMessage; changes: CoachChatMessage['changes'] }> {
-  const { data, error } = await supabase.functions.invoke('training-coach', { body: { message, today } });
+async function invokeCoach<T>(body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.functions.invoke('training-coach', { body });
   if (error) {
     if (error instanceof FunctionsHttpError) {
-      const body = await error.context.json().catch(() => null);
-      throw new Error(body?.error ?? 'The coach couldn’t reply. Try again.');
+      const b = await error.context.json().catch(() => null);
+      throw new Error(b?.error ?? 'The coach couldn’t reply. Try again.');
     }
     throw new Error('The coach couldn’t be reached. Check your connection and try again.');
   }
-  return data as { reply: CoachChatMessage; changes: CoachChatMessage['changes'] };
+  return data as T;
 }
+
+/** Sends a message to the coach; resolves with its reply (it may have drafted or changed your plan). */
+export const askCoach = (message: string, today: string) =>
+  invokeCoach<{ reply: CoachChatMessage; changes: CoachChatMessage['changes'] }>({ message, today });
+
+/** Starts the draft: it becomes your plan (the coach's note about it comes back). */
+export const startDraftPlan = (today: string) => invokeCoach<{ reply: CoachChatMessage }>({ action: 'start', today });
+
+/** Throws the draft away. */
+export const discardDraftPlan = (today: string) => invokeCoach<{ reply: CoachChatMessage | null }>({ action: 'discard', today });

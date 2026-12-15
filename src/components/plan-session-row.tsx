@@ -13,14 +13,15 @@ export const stateTone = (state: ReturnType<typeof sessionState>) =>
   state === 'done' || state === 'swapped' ? ('good' as const) : state === 'today' ? ('training' as const) : state === 'missed' ? ('info' as const) : ('plain' as const);
 
 /** A planned session: what it is, how long, and how it went. Opens the session. */
-export function SessionRow({ session: s }: { session: PlanSession }) {
+export function SessionRow({ session: s, draft }: { session: PlanSession; draft?: boolean }) {
   const c = useTheme();
   const state = sessionState(s, today());
+  const label = draft ? 'Draft' : STATE_LABEL[state];
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${s.title}, ${s.duration_min} minutes, ${STATE_LABEL[state]}`}
-      onPress={() => router.push({ pathname: '/plan-session', params: { id: s.id } })}
+      accessibilityLabel={`${s.title}, ${s.duration_min} minutes, ${label}`}
+      onPress={() => router.push({ pathname: '/plan-session', params: { id: s.id, ...(draft ? { draft: '1' } : {}) } })}
       style={({ pressed }) => ({
         flexDirection: 'row',
         alignItems: 'center',
@@ -38,7 +39,7 @@ export function SessionRow({ session: s }: { session: PlanSession }) {
           {s.exercises.length ? ` · ${s.exercises.length} exercise${s.exercises.length === 1 ? '' : 's'}` : ''}
         </T>
       </View>
-      <StatusPill label={STATE_LABEL[state]} tone={stateTone(state)} />
+      {draft ? null : <StatusPill label={label} tone={stateTone(state)} />}
     </Pressable>
   );
 }

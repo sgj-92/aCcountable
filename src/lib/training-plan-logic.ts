@@ -151,3 +151,8 @@ export function coachBlocks(text: string): { bullet: boolean; parts: { text: str
       return { bullet: !!m, parts };
     });
 }
+
+/** Whether a coach reply's changes were to the draft plan (so its card should open the draft). */
+export function touchesDraft(changes: { kind: string; text: string }[] | null | undefined): boolean {
+  return (changes ?? []).some((ch) => ch.kind === 'draft' || ch.text.endsWith(' (draft)'));
+}
