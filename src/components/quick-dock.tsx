@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { Text, View } from 'react-native';
 
 import { Icon } from '@/components/icon';
@@ -69,6 +70,7 @@ export function QuickActions({
             ...(onBuildMeal ? [{ label: 'Build a meal (scan each food)', onPress: onBuildMeal }] : []),
             ...(onLogDay ? [{ label: 'Write out your day', onPress: onLogDay }] : []),
             { label: 'Log session', onPress: onLogSession },
+            { label: 'Training plan & coach', onPress: () => router.push('/training-plan') },
             { label: 'Weigh in', onPress: onWeighIn },
           ])
         }

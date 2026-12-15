@@ -483,6 +483,7 @@ export default function ProfileScreen() {
 
         <CollapsibleSection id="profile-devices" title="Training & connected apps" icon="stopwatch" summary={devicesSummary(whoop, ledgerOn)}>
           <View style={{ gap: 0 }}>
+            <NavRow icon="calendar" title="Training plan & coach" meta="Plan your weeks with the AI coach and track them" onPress={() => router.push('/training-plan')} />
             <Row gap={Spacing.md} style={{ minHeight: 56, borderTopWidth: 1, borderTopColor: c.line }}>
               <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: c.raised, alignItems: 'center', justifyContent: 'center' }}>
                 <Icon name="stopwatch" size={18} color={c.text2} />

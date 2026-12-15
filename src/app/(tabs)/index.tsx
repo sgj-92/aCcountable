@@ -12,6 +12,7 @@ import { DayTypePicker } from '@/components/day-type-picker';
 import { FastingBar } from '@/components/fasting-card';
 import { OutlineList } from '@/components/outline-list';
 import { ProgramDayCard } from '@/components/program-card';
+import { TrainingPlanCard } from '@/components/training-plan-card';
 import { MacroBars, TargetLedger } from '@/components/hero';
 import { MessagesCard, PeopleYouSeeCard } from '@/components/coach-card';
 import { FoodSelectionContext, MealCard, MealTimeline, pickedId, type FoodSelection, type Picked } from '@/components/meal-card';
@@ -39,6 +40,8 @@ import { listPlanItems, logPlanItem, type PlanItem } from '@/lib/plans';
 import { isProfileComplete, setClosedDay, setDiaryDay, type Profile, type TrainingSession } from '@/lib/api';
 import { scheduleDayReminder } from '@/lib/day-reminder';
 import { applyProgram, getProgram } from '@/lib/program';
+import { getActivePlan, listPlanSessions, syncPlanWithLogged } from '@/lib/training-plan';
+import type { PlanSession, TrainingPlan } from '@/lib/training-plan-logic';
 import type { Program } from '@/lib/program-logic';
 import { addDays, formatDay, formatLongDay, isValidISODate, startOfWeek, today } from '@/lib/dates';
 import { parseClock } from '@/lib/fasting';
@@ -110,11 +113,12 @@ export default function TodayScreen() {
   }
 
   const { data, error, reload, refreshing, refresh } = useAsync(async () => {
-    const [loaded, plan, outlines, saved] = await Promise.all([
+    const [loaded, plan, outlines, saved, trainingPlan] = await Promise.all([
       loadWeek(date),
       listPlanItems(date).catch(() => [] as PlanItem[]),
       listOutlines(date).catch(() => [] as MealOutline[]),
       getProgram().catch(() => null),
+      getActivePlan().catch(() => null),
     ]);
     let week = loaded;
     let program: Program | null = saved;
@@ -124,7 +128,16 @@ export default function TodayScreen() {
       program = { ...program, applied_through: addDays(today(), 6) };
       if (changed) week = await loadWeek(date);
     }
-    return { ...week, plan, outlines, program };
+    // The training plan's sessions this week (and the day before), ticked off by what you logged.
+    let planSessions: PlanSession[] = [];
+    if (trainingPlan) {
+      const range = [addDays(week.weekStart, -1), addDays(week.weekStart, 6)] as const;
+      planSessions = await listPlanSessions(trainingPlan.id, ...range).catch(() => []);
+      if (await syncPlanWithLogged(planSessions, week.sessions, today()).catch(() => 0)) {
+        planSessions = await listPlanSessions(trainingPlan.id, ...range).catch(() => planSessions);
+      }
+    }
+    return { ...week, plan, outlines, program, trainingPlan, planSessions };
   }, date);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const isToday = date === today();
@@ -259,7 +272,13 @@ function TodayBody({
   onOpenDate,
   quickActions,
 }: {
-  data: WeekData & { plan: PlanItem[]; outlines: MealOutline[]; program: Program | null };
+  data: WeekData & {
+    plan: PlanItem[];
+    outlines: MealOutline[];
+    program: Program | null;
+    trainingPlan: TrainingPlan | null;
+    planSessions: PlanSession[];
+  };
   /** Go to another day on Today (from the reminder about an open day). */
   onOpenDate: (date: string) => void;
   view: WeekView;
@@ -552,6 +571,7 @@ function TodayBody({
           onChanged={onChanged}
         />
       ) : null}
+      {data.trainingPlan ? <TrainingPlanCard plan={data.trainingPlan} sessions={data.planSessions} date={date} onChanged={onChanged} /> : null}
 
       <Row style={{ justifyContent: 'space-between', alignItems: 'center', paddingTop: Spacing.md, paddingHorizontal: 4 }}>
         <Row gap={Spacing.md} style={{ alignItems: 'center' }}>

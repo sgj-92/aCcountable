@@ -1,0 +1,99 @@
+/** Training plans and the AI coach: reading and changing them in Supabase. */
+import { FunctionsHttpError } from '@supabase/supabase-js';
+
+import type { TrainingSession } from './api';
+import { supabase } from './supabase';
+import { matchLogged, type PlanSession, type TrainingPlan } from './training-plan-logic';
+
+export interface CoachChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  changes: { kind: string; text: string }[];
+  created_at: string;
+}
+
+const SESSION_COLUMNS = 'id,plan_id,date,position,activity,title,duration_min,intensity,focus,exercises,done_exercises,status,session_id,note';
+
+function normalise(s: PlanSession): PlanSession {
+  return { ...s, exercises: s.exercises ?? [], done_exercises: s.done_exercises ?? [], duration_min: Number(s.duration_min) };
+}
+
+/** The plan you're following, or null (also if the tables aren't there yet). */
+export async function getActivePlan(): Promise<TrainingPlan | null> {
+  const res = await supabase.from('training_plans').select('id,name,goal,summary,start_date,weeks,phases').eq('status', 'active').maybeSingle();
+  if (res.error) return null;
+  return (res.data as TrainingPlan | null) ?? null;
+}
+
+export async function listPlanSessions(planId: string, from?: string, to?: string): Promise<PlanSession[]> {
+  let q = supabase.from('plan_sessions').select(SESSION_COLUMNS).eq('plan_id', planId);
+  if (from) q = q.gte('date', from);
+  if (to) q = q.lte('date', to);
+  const res = await q.order('date').order('position');
+  if (res.error) throw new Error(res.error.message);
+  return (res.data as PlanSession[]).map(normalise);
+}
+
+export async function getPlanSession(id: string): Promise<PlanSession> {
+  const res = await supabase.from('plan_sessions').select(SESSION_COLUMNS).eq('id', id).single();
+  if (res.error) throw new Error(res.error.message);
+  return normalise(res.data as PlanSession);
+}
+
+export async function updatePlanSession(
+  id: string,
+  patch: Partial<Pick<PlanSession, 'status' | 'done_exercises' | 'note' | 'session_id' | 'date'>>,
+): Promise<void> {
+  const res = await supabase.from('plan_sessions').update(patch).eq('id', id);
+  if (res.error) throw new Error(res.error.message);
+}
+
+/** Done: logs it as training (so your targets count it) and links it, unless it's linked already. */
+export async function completePlanSession(s: PlanSession): Promise<void> {
+  let sessionId = s.session_id;
+  if (!sessionId) {
+    const res = await supabase
+      .from('training_sessions')
+      .insert({ date: s.date, activity: s.activity, duration_min: s.duration_min, intensity: s.intensity, notes: s.title.slice(0, 200) })
+      .select('id')
+      .single();
+    if (res.error) throw new Error(res.error.message);
+    sessionId = (res.data as { id: string }).id;
+  }
+  await updatePlanSession(s.id, { status: 'done', session_id: sessionId });
+}
+
+/**
+ * Marks planned sessions done where logged training (by hand, Health or WHOOP) did them.
+ * Returns how many changed.
+ */
+export async function syncPlanWithLogged(sessions: PlanSession[], logged: TrainingSession[], today: string): Promise<number> {
+  const matches = matchLogged(sessions, logged, today);
+  for (const m of matches) await updatePlanSession(m.planId, { status: 'done', session_id: m.sessionId });
+  return matches.length;
+}
+
+export async function listCoachChat(): Promise<CoachChatMessage[]> {
+  const res = await supabase.from('coach_chat').select('id,role,content,changes,created_at').order('created_at', { ascending: true }).limit(200);
+  if (res.error) throw new Error(res.error.message);
+  return res.data as CoachChatMessage[];
+}
+
+export async function clearCoachChat(): Promise<void> {
+  const res = await supabase.from('coach_chat').delete().gte('created_at', '1970-01-01');
+  if (res.error) throw new Error(res.error.message);
+}
+
+/** Sends a message to the coach; resolves with its reply (it may have changed your plan). */
+export async function askCoach(message: string, today: string): Promise<{ reply: CoachChatMessage; changes: CoachChatMessage['changes'] }> {
+  const { data, error } = await supabase.functions.invoke('training-coach', { body: { message, today } });
+  if (error) {
+    if (error instanceof FunctionsHttpError) {
+      const body = await error.context.json().catch(() => null);
+      throw new Error(body?.error ?? 'The coach couldn’t reply. Try again.');
+    }
+    throw new Error('The coach couldn’t be reached. Check your connection and try again.');
+  }
+  return data as { reply: CoachChatMessage; changes: CoachChatMessage['changes'] };
+}

@@ -21,3 +21,6 @@ verify_jwt = false
 [functions.coach]
 # Joining with an invite happens before the coach has a login; every other action checks the user itself.
 verify_jwt = false
+
+[functions.training-coach]
+verify_jwt = true

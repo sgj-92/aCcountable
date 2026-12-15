@@ -1,0 +1,215 @@
+// The coach's plan logic, kept apart from the request handling so it can be tested:
+// the tools Claude can call, their input schemas, and turning a phased plan into dated sessions.
+
+import { z } from 'zod';
+
+export const ACTIVITIES = ['run', 'cycle', 'swim', 'strength', 'hiit', 'row', 'sport', 'padel', 'tennis', 'walk', 'yoga', 'other'] as const;
+export const INTENSITIES = ['easy', 'moderate', 'hard'] as const;
+export const STATUSES = ['planned', 'done', 'skipped', 'swapped'] as const;
+
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+const text = (max: number) => z.string().trim().max(max);
+
+export const ExerciseSchema = z.object({
+  name: text(80).min(1),
+  detail: text(120).default(''),
+  notes: text(200).optional(),
+});
+
+const SessionFields = {
+  activity: z.enum(ACTIVITIES),
+  title: text(80).min(1),
+  duration_min: z.number().int().min(5).max(600),
+  intensity: z.enum(INTENSITIES),
+  focus: text(300).default(''),
+  exercises: z.array(ExerciseSchema).max(20).default([]),
+};
+
+export const TemplateSessionSchema = z.object({ weekday: z.number().int().min(1).max(7), ...SessionFields });
+
+export const CreatePlanSchema = z.object({
+  name: text(80).min(1),
+  goal: text(500).default(''),
+  summary: text(2000).default(''),
+  start_date: isoDate,
+  phases: z
+    .array(
+      z.object({
+        name: text(60).min(1),
+        weeks: z.number().int().min(1).max(16),
+        focus: text(300).default(''),
+        sessions: z.array(TemplateSessionSchema).max(14),
+      }),
+    )
+    .min(1)
+    .max(6),
+});
+export type CreatePlanInput = z.infer<typeof CreatePlanSchema>;
+
+export const UpdateSessionsSchema = z.object({
+  changes: z
+    .array(
+      z.discriminatedUnion('op', [
+        z.object({ op: z.literal('add'), date: isoDate, ...SessionFields }),
+        z.object({
+          op: z.literal('update'),
+          id: z.string().uuid(),
+          date: isoDate.optional(),
+          activity: SessionFields.activity.optional(),
+          title: SessionFields.title.optional(),
+          duration_min: SessionFields.duration_min.optional(),
+          intensity: SessionFields.intensity.optional(),
+          focus: text(300).optional(),
+          exercises: z.array(ExerciseSchema).max(20).optional(),
+          status: z.enum(STATUSES).optional(),
+          note: text(500).optional(),
+        }),
+        z.object({ op: z.literal('remove'), id: z.string().uuid() }),
+      ]),
+    )
+    .min(1)
+    .max(60),
+});
+export type UpdateSessionsInput = z.infer<typeof UpdateSessionsSchema>;
+
+/** The tools as Claude sees them (JSON Schema). */
+export const TOOLS = [
+  {
+    name: 'create_plan',
+    description:
+      'Create (or replace) the person\'s training plan. Lay it out as phases; each phase has a weekly template of sessions by weekday that repeats for that phase\'s weeks. The app turns it into dated sessions from start_date. Any current plan is archived. Only call this once the person has agreed to a plan (or asked you to just make one).',
+    input_schema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Short plan name, e.g. "12 weeks: lean and sharper at padel".' },
+        goal: { type: 'string', description: 'The goal in the person\'s words.' },
+        summary: { type: 'string', description: 'A few sentences on how the plan works and progresses.' },
+        start_date: { type: 'string', description: 'YYYY-MM-DD. Usually the coming Monday, or today if they want to start now.' },
+        phases: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', description: 'e.g. "Base", "Build", "Peak".' },
+              weeks: { type: 'integer', description: 'How many weeks this phase lasts.' },
+              focus: { type: 'string' },
+              sessions: { type: 'array', items: sessionJson({ weekday: true }) },
+            },
+            required: ['name', 'weeks', 'sessions'],
+          },
+        },
+      },
+      required: ['name', 'start_date', 'phases'],
+    },
+  },
+  {
+    name: 'update_sessions',
+    description:
+      'Change the current plan: add sessions, update one (move its date, change what it is, set its status to done/skipped/swapped, add a note), or remove one. Use the session ids from the context. Don\'t change sessions already done unless asked.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        changes: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              op: { type: 'string', enum: ['add', 'update', 'remove'] },
+              id: { type: 'string', description: 'Session id (update, remove).' },
+              date: { type: 'string', description: 'YYYY-MM-DD (add; or update to move it).' },
+              ...sessionJson({ weekday: false }).properties,
+              status: { type: 'string', enum: [...STATUSES] },
+              note: { type: 'string' },
+            },
+            required: ['op'],
+          },
+        },
+      },
+      required: ['changes'],
+    },
+  },
+];
+
+function sessionJson({ weekday }: { weekday: boolean }) {
+  return {
+    type: 'object',
+    properties: {
+      ...(weekday ? { weekday: { type: 'integer', description: '1 = Monday … 7 = Sunday.' } } : {}),
+      activity: { type: 'string', enum: [...ACTIVITIES] },
+      title: { type: 'string', description: 'e.g. "Lower-body strength", "Padel: net play drills".' },
+      duration_min: { type: 'integer' },
+      intensity: { type: 'string', enum: [...INTENSITIES] },
+      focus: { type: 'string', description: 'One line on the point of the session.' },
+      exercises: {
+        type: 'array',
+        description: 'Exercises or drills in order. detail is the prescription, e.g. "3 × 8–10 @ RPE 7", "10 min easy", "4 × 30 s on / 30 s off".',
+        items: {
+          type: 'object',
+          properties: { name: { type: 'string' }, detail: { type: 'string' }, notes: { type: 'string' } },
+          required: ['name', 'detail'],
+        },
+      },
+    },
+    required: weekday ? ['weekday', 'activity', 'title', 'duration_min', 'intensity'] : [],
+  };
+}
+
+// ───────────── dates ─────────────
+
+export function addDays(iso: string, n: number): string {
+  const d = new Date(`${iso}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/** 1 = Monday … 7 = Sunday. */
+export function isoWeekday(iso: string): number {
+  const day = new Date(`${iso}T12:00:00Z`).getUTCDay();
+  return day === 0 ? 7 : day;
+}
+
+export const mondayOf = (iso: string) => addDays(iso, 1 - isoWeekday(iso));
+
+export interface SessionRow {
+  date: string;
+  position: number;
+  activity: (typeof ACTIVITIES)[number];
+  title: string;
+  duration_min: number;
+  intensity: (typeof INTENSITIES)[number];
+  focus: string;
+  exercises: z.infer<typeof ExerciseSchema>[];
+}
+
+/**
+ * The plan's dated sessions: each phase's weekly template repeated for its weeks, from the
+ * week of start_date (days before start_date in that first week are left out).
+ */
+export function expandPlan(plan: CreatePlanInput): { sessions: SessionRow[]; weeks: number; endDate: string } {
+  const monday = mondayOf(plan.start_date);
+  const sessions: SessionRow[] = [];
+  let week = 0;
+  for (const phase of plan.phases) {
+    for (let w = 0; w < phase.weeks && week < 16; w++, week++) {
+      const perDay = new Map<string, number>();
+      const ordered = [...phase.sessions].sort((a, b) => a.weekday - b.weekday);
+      for (const s of ordered) {
+        const date = addDays(monday, week * 7 + s.weekday - 1);
+        if (date < plan.start_date) continue;
+        const position = perDay.get(date) ?? 0;
+        perDay.set(date, position + 1);
+        const { weekday: _w, ...fields } = s;
+        sessions.push({ date, position, ...fields });
+      }
+    }
+  }
+  return { sessions, weeks: week, endDate: addDays(monday, week * 7 - 1) };
+}
+
+/** Error text for a tool's input that failed validation, for Claude to correct. */
+export function issues(err: z.ZodError): string {
+  return err.issues
+    .slice(0, 8)
+    .map((i) => `${i.path.join('.') || 'input'}: ${i.message}`)
+    .join('; ');
+}

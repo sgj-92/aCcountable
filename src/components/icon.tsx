@@ -23,7 +23,8 @@ export type IconName =
   | 'calendar'
   | 'person'
   | 'flame'
-  | 'share';
+  | 'share'
+  | 'more';
 
 export function Icon({
   name,
@@ -46,6 +47,13 @@ export function Icon({
         <>
           <Path d="M12 3.5v11M8 7.5l4-4 4 4" {...p} />
           <Path d="M7 10.5H5.5v9.5h13v-9.5H17" {...p} />
+        </>
+      ) : null}
+      {name === 'more' ? (
+        <>
+          <Circle cx={5.5} cy={12} r={1.6} fill={color} />
+          <Circle cx={12} cy={12} r={1.6} fill={color} />
+          <Circle cx={18.5} cy={12} r={1.6} fill={color} />
         </>
       ) : null}
       {name === 'chevron-left' ? <Path d="M14.5 6l-6 6 6 6" {...p} /> : null}
