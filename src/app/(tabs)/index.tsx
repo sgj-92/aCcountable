@@ -288,7 +288,7 @@ function TodayBody({
   slots: ReturnType<typeof resolveSlots>;
   fastingWindow: { startMin: number; endMin: number } | null;
   onChanged: () => void;
-  /** Scan meal, Add food, +: under the Meals heading. */
+  /** Scan meal, Add food, +: beside the Meals heading. */
   quickActions: ReactNode;
 }) {
   const c = useTheme();
@@ -581,7 +581,7 @@ function TodayBody({
       {data.trainingPlan ? <TrainingPlanCard plan={data.trainingPlan} sessions={data.planSessions} date={date} onChanged={onChanged} /> : null}
 
       <Row style={{ justifyContent: 'space-between', alignItems: 'center', paddingTop: Spacing.md, paddingHorizontal: 4 }}>
-        <Row gap={Spacing.md} style={{ alignItems: 'center' }}>
+        <Row gap={Spacing.md} style={{ alignItems: 'center', flexShrink: 1 }}>
           <T variant="title" style={{ fontSize: 20, lineHeight: 25 }}>
             Meals
           </T>
@@ -608,8 +608,14 @@ function TodayBody({
             </PressableScale>
           ) : null}
         </Row>
-        {profile.meal_mode === 'time' ? null : (
-        <View style={{ width: 150 }}>
+        {selection?.active ? null : quickActions}
+      </Row>
+      {selection?.active ? (
+        <T variant="footnote" style={{ paddingHorizontal: 4 }}>
+          Tick foods to act on them together, or hold a food’s ≡ and drag it into place.
+        </T>
+      ) : profile.meal_mode === 'time' ? null : (
+        <View style={{ width: 150, alignSelf: 'flex-end' }}>
           <Segmented
             height={32}
             value={mealsLayout}
@@ -620,14 +626,6 @@ function TodayBody({
             ]}
           />
         </View>
-        )}
-      </Row>
-      {selection?.active ? (
-        <T variant="footnote" style={{ paddingHorizontal: 4 }}>
-          Tick foods to act on them together, or hold a food’s ≡ and drag it into place.
-        </T>
-      ) : (
-        quickActions
       )}
       {selection?.active ? null : note ? (
         // The day as you wrote it (diary only); tap to change it.
