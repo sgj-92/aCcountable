@@ -166,25 +166,17 @@ export function pantryFromEntry(e: Pick<FoodEntry, 'name' | 'meal' | 'kcal' | 'p
 }
 
 /**
- * Saves diary foods to the pantry. A food already there (same name) is updated, keeping the meals
- * it was saved for. Returns how many were added, updated and skipped (no nutrition).
+ * Saves foods to the pantry. A food already there (same name, any case) is updated, keeping the
+ * meals it was saved for; the same food twice in one go is saved once.
  */
-export async function saveEntriesToPantry(
-  entries: Parameters<typeof pantryFromEntry>[0][],
-): Promise<{ added: number; updated: number; skipped: number }> {
+export async function savePantryDrafts(items: NewPantryItem[]): Promise<{ added: number; updated: number }> {
   const byName = new Map<string, NewPantryItem>();
-  let skipped = 0;
-  for (const e of entries) {
-    const item = pantryFromEntry(e);
-    if (!item) {
-      skipped++;
-      continue;
-    }
+  for (const item of items) {
     const key = item.name.toLowerCase();
     const prev = byName.get(key);
     byName.set(key, prev ? { ...item, meals: [...new Set([...prev.meals, ...item.meals])] } : item);
   }
-  if (byName.size === 0) return { added: 0, updated: 0, skipped };
+  if (byName.size === 0) return { added: 0, updated: 0 };
   const existing = new Map((await listPantry()).map((p) => [p.name.toLowerCase(), p]));
   let updated = 0;
   const rows = [...byName.values()].map((item) => {
@@ -194,7 +186,16 @@ export async function saveEntriesToPantry(
     return { ...item, name: old.name, meals: [...new Set([...old.meals, ...item.meals])] };
   });
   await savePantryItems(rows);
-  return { added: rows.length - updated, updated, skipped };
+  return { added: rows.length - updated, updated };
+}
+
+/** Diary foods straight to the pantry as logged. Returns how many were added, updated and skipped (no nutrition). */
+export async function saveEntriesToPantry(
+  entries: Parameters<typeof pantryFromEntry>[0][],
+): Promise<{ added: number; updated: number; skipped: number }> {
+  const items = entries.map((e) => pantryFromEntry(e));
+  const kept = items.filter((i): i is NewPantryItem => i != null);
+  return { ...(await savePantryDrafts(kept)), skipped: items.length - kept.length };
 }
 
 /** "Added Porridge to your pantry." / "Added 2 foods to your pantry, updated 1 already there." */

@@ -220,6 +220,13 @@ export async function getFood(id: string): Promise<FoodEntry> {
   return normaliseFood(unwrap(res) as FoodEntry);
 }
 
+export async function getFoods(ids: string[]): Promise<FoodEntry[]> {
+  if (ids.length === 0) return [];
+  const res = await supabase.from('food_entries').select(FOOD_COLUMNS).in('id', ids);
+  const rows = (unwrap(res) as FoodEntry[]).map(normaliseFood);
+  return ids.flatMap((id) => rows.filter((r) => r.id === id));
+}
+
 export async function addFood(entries: NewFoodEntry[]): Promise<void> {
   const res = await supabase.from('food_entries').insert(entries);
   if (res.error) throw new Error(res.error.message);

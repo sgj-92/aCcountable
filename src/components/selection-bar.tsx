@@ -13,7 +13,6 @@ import { useTheme } from '@/hooks/use-theme';
 import { addFood, copyEntries, deleteFood, ungroupFoods, updateFoods, type Meal } from '@/lib/api';
 import { today } from '@/lib/dates';
 import type { MealSlot } from '@/lib/meals';
-import { addEntriesToPantry } from '@/lib/pantry-notice';
 import { deletePlanItems, logPlanItem, updatePlanItem } from '@/lib/plans';
 
 const ABOVE_TAB_BAR = Platform.OS === 'web' ? 16 : 62 + 12;
@@ -63,7 +62,11 @@ export function SelectionBar({
     run('log them', async () => {
       for (const p of planned) await logPlanItem(p.item, p.grams);
     });
-  const toPantry = () => run('save them to your pantry', () => addEntriesToPantry(foods));
+  // Review the amounts first.
+  const toPantry = () => {
+    router.push({ pathname: '/pantry-save', params: { ids: foods.map((f) => f.id).join(',') } });
+    selection.stop();
+  };
   const setTime = () => {
     router.push({ pathname: '/meal-time', params: { date, ids: foods.map((f) => f.id).join(',') } });
     selection.stop();
@@ -128,7 +131,7 @@ export function SelectionBar({
               },
             ]),
         ...(foods.length ? [{ label: date === today() ? 'Log again (copy)' : 'Log again today', onPress: logAgain }] : []),
-        ...(foods.length ? [{ label: 'Save to pantry', onPress: toPantry }] : []),
+        ...(foods.length ? [{ label: 'Save to pantry…', onPress: toPantry }] : []),
         { label: planned.length && !foods.length ? 'Remove from plan' : 'Delete', onPress: remove, destructive: true },
       ],
       `${all.length} selected`,

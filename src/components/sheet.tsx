@@ -217,10 +217,13 @@ export function CountStepper({
   unit,
   grams,
   onChange,
+  showWeight = true,
 }: {
   unit: { name: string; grams: number };
   grams: number;
   onChange: (grams: number) => void;
+  /** Off when the unit's weight is only a stand-in (a "serving" logged without one). */
+  showWeight?: boolean;
 }) {
   const c = useTheme();
   const count = Math.round((grams / unit.grams) * 2) / 2;
@@ -235,9 +238,11 @@ export function CountStepper({
       <IconButton glyph="−" label={`One less ${unit.name}`} onPress={() => step(-0.5)} disabled={count <= 0.5} background={c.surface} />
       <View style={{ alignItems: 'center' }}>
         <Num size="l">{countLabel(count, unit.name)}</Num>
-        <T variant="caption" style={{ fontWeight: '400' }}>
-          about {fmt(unit.grams)} g each
-        </T>
+        {showWeight ? (
+          <T variant="caption" style={{ fontWeight: '400' }}>
+            about {fmt(unit.grams)} g each
+          </T>
+        ) : null}
       </View>
       <IconButton glyph="+" label={`One more ${unit.name}`} onPress={() => step(0.5)} background={c.surface} />
     </Row>
