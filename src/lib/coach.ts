@@ -130,7 +130,8 @@ export function myClients(refresh = false): Promise<Person[]> {
   return clientsCache;
 }
 
-interface ViewResponse {
+/** One person's diary as the coach and groups functions send it. */
+export interface ViewResponse {
   /** They share their diary from this date: nothing earlier comes back. */
   visibleFrom?: string | null;
   profile: Profile;
@@ -148,16 +149,15 @@ interface ViewResponse {
   plan: PlanItem[];
 }
 
-/** A client's week (same shape as your own, so the numbers match what they see) and the day's plan. */
-export async function loadClientWeek(
-  clientId: string,
-  date: string,
-): Promise<{ week: WeekData; plan: PlanItem[]; visibleFrom: string | null }> {
+/** The dates to ask for so the week's numbers match the person's own Today (expenditure window included). */
+export function viewWindow(date: string): { weekStart: string; from: string; to: string } {
   const weekStart = startOfWeek(date);
-  const weekEnd = addDays(weekStart, 6);
   const windowStart = addDays(today(), -28);
-  const from = windowStart < weekStart ? windowStart : weekStart;
-  const r = await call<ViewResponse>({ action: 'view', clientId, from, to: weekEnd, planDate: date });
+  return { weekStart, from: windowStart < weekStart ? windowStart : weekStart, to: addDays(weekStart, 6) };
+}
+
+/** Someone else's week (same shape as your own, so the numbers match what they see) and the day's plan. */
+export function weekFromView(r: ViewResponse, weekStart: string): { week: WeekData; plan: PlanItem[]; visibleFrom: string | null } {
   const rates = ratesFromRows(r.whoop.map((w) => ({ ...w, duration_min: Number(w.duration_min), kcal: Number(w.kcal) })));
   const assignments: Record<string, string[]> = {};
   for (const a of [...r.assignments].sort((x, y) => (x.position ?? 0) - (y.position ?? 0))) {
@@ -181,6 +181,13 @@ export async function loadClientWeek(
     plan: r.plan.map(normalisePlanItem),
     visibleFrom: r.visibleFrom ?? null,
   };
+}
+
+/** A client's week and the day's plan. */
+export async function loadClientWeek(clientId: string, date: string) {
+  const { weekStart, from, to } = viewWindow(date);
+  const r = await call<ViewResponse>({ action: 'view', clientId, from, to, planDate: date });
+  return weekFromView(r, weekStart);
 }
 
 /** Your coaches (fetched once per app session unless refreshed), for names in messages. */

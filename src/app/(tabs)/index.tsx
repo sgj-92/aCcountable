@@ -30,6 +30,7 @@ import { Spacing } from '@/constants/theme';
 import { useAsync } from '@/hooks/use-async';
 import { useAutoCorrect } from '@/hooks/use-auto-correct';
 import { useHealthSync } from '@/hooks/use-health-sync';
+import { publishTarget } from '@/lib/groups';
 import { writeFoodToHealth } from '@/lib/health-sync';
 import { useMealsCollapsed, useMealsLayout } from '@/hooks/use-meals-layout';
 import { useWhoopEnabled } from '@/lib/whoop-pref';
@@ -451,6 +452,12 @@ function TodayBody({
     const t = setTimeout(() => writeFoodToHealth(JSON.parse(healthKey)), 2000);
     return () => clearTimeout(t);
   }, [healthKey]);
+
+  // The day's target as worked out here, for your groups (they see the number you see).
+  const targetProtein = day.proteinG;
+  useEffect(() => {
+    if (date <= today()) publishTarget(date, target, targetProtein).catch(() => {});
+  }, [date, target, targetProtein]);
 
   async function logPlanned(item: PlanItem, grams: number) {
     try {

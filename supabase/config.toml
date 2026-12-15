@@ -24,3 +24,6 @@ verify_jwt = false
 
 [functions.training-coach]
 verify_jwt = true
+
+[functions.groups]
+verify_jwt = true

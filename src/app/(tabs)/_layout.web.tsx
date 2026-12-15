@@ -38,6 +38,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="index" options={{ title: 'Today', tabBarIcon: icon('ring') }} />
       <Tabs.Screen name="plan" options={{ title: 'Plan', tabBarIcon: icon('list') }} />
       <Tabs.Screen name="week" options={{ title: 'Week', tabBarIcon: icon('calendar') }} />
+      <Tabs.Screen name="community" options={{ title: 'Community', tabBarIcon: icon('people') }} />
       <Tabs.Screen name="profile" options={{ title: 'Profile', tabBarIcon: icon('person') }} />
     </Tabs>
   );

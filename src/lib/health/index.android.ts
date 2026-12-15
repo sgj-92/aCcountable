@@ -11,7 +11,7 @@ import {
   SdkAvailabilityStatus,
 } from 'react-native-health-connect';
 
-import { humanize } from '../health-sync-logic';
+import { humanize, localDate } from '../health-sync-logic';
 import type { HealthBridge, HealthDay } from './types';
 
 const PERMISSIONS = [
@@ -19,6 +19,8 @@ const PERMISSIONS = [
   { accessType: 'read', recordType: 'TotalCaloriesBurned' },
   { accessType: 'read', recordType: 'ActiveCaloriesBurned' },
   { accessType: 'read', recordType: 'Weight' },
+  // Steps: add { read, Steps } here with android.permission.health.READ_STEPS in app.json (a new
+  // native build); until then steps() finds no permission and reads nothing.
   { accessType: 'write', recordType: 'Nutrition' },
 ] as const;
 
@@ -69,6 +71,23 @@ export const health: HealthBridge = {
     if (!(await init())) return [];
     const { records } = await readRecords('Weight', { timeRangeFilter: range(from, to) });
     return records.map((r) => ({ at: new Date(r.time), kg: r.weight.inKilograms }));
+  },
+  async steps(days) {
+    if (!(await init())) return [];
+    // Builds before step access was added don't have the permission: nothing to read.
+    const granted = await getGrantedPermissions().catch(() => []);
+    if (!granted.some((g) => 'recordType' in g && g.recordType === 'Steps')) return [];
+    const now = new Date();
+    const out = [];
+    for (let i = days - 1; i >= 0; i--) {
+      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i + 1);
+      // Aggregating removes steps counted by both a phone and a watch.
+      const r = await aggregateRecord({ recordType: 'Steps', timeRangeFilter: range(start, end) }).catch(() => null);
+      const steps = Math.round(r?.COUNT_TOTAL ?? 0);
+      if (steps > 0) out.push({ date: localDate(start), steps });
+    }
+    return out;
   },
   async writeDay(day: HealthDay) {
     if (!(await init())) return;

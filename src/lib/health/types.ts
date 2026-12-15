@@ -12,6 +12,12 @@ export interface HealthWorkout {
   kcalIsTotal: boolean;
 }
 
+/** Steps on one day (local date 'YYYY-MM-DD'). */
+export interface HealthSteps {
+  date: string;
+  steps: number;
+}
+
 export interface HealthWeight {
   at: Date;
   kg: number;
@@ -34,6 +40,8 @@ export interface HealthBridge {
   connect(): Promise<boolean>;
   workouts(from: Date, to: Date): Promise<HealthWorkout[]>;
   weights(from: Date, to: Date): Promise<HealthWeight[]>;
+  /** Steps per day for the `days` days ending today (days with none are left out). */
+  steps(days: number): Promise<HealthSteps[]>;
   /** Replaces what aCcountable wrote for that day. */
   writeDay(day: HealthDay): Promise<void>;
 }

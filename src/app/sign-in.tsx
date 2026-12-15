@@ -1,4 +1,5 @@
 import * as Haptics from 'expo-haptics';
+import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Linking, Platform, Text, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
@@ -10,6 +11,7 @@ import { useKeyboardHeight } from '@/components/sheet';
 import { Button, Card, Field, Row, Screen, Segmented, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { peekGroupCode } from '@/lib/groups';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 
 type Mode = 'sign-in' | 'sign-up';
@@ -31,10 +33,12 @@ export default function SignIn() {
   const c = useTheme();
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardHeight();
-  const [mode, setMode] = useState<Mode>('sign-in');
+  // From a group invite link: its code, and whether they're new.
+  const params = useLocalSearchParams<{ code?: string; mode?: string }>();
+  const [mode, setMode] = useState<Mode>(params.code && params.mode !== 'sign-in' ? 'sign-up' : 'sign-in');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [invite, setInvite] = useState('');
+  const [invite, setInvite] = useState(params.code ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ text: string; flip?: boolean } | null>(null);
   const [sent, setSent] = useState<'confirm' | 'reset' | null>(null);
@@ -42,6 +46,21 @@ export default function SignIn() {
   const minPassword = mode === 'sign-up' ? 8 : 6;
   const emailOk = EMAIL.test(email.trim());
   const code = invite.trim().toUpperCase();
+  // A group's code works as the invite code too, and puts them in the group: say which.
+  const groupCode = code.replace(/[^A-Z0-9]/g, '');
+  const [group, setGroup] = useState<{ code: string; name: string; members: number } | null>(null);
+  useEffect(() => {
+    if (mode !== 'sign-up' || groupCode.length !== 8 || !isSupabaseConfigured) return;
+    let live = true;
+    const t = setTimeout(() => {
+      peekGroupCode(groupCode).then((g) => live && setGroup(g ? { code: groupCode, ...g } : null));
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [groupCode, mode]);
+  const joining = group && group.code === groupCode ? group : null;
   const canSubmit = emailOk && password.length >= minPassword && (mode === 'sign-in' || !!code) && isSupabaseConfigured;
 
   function fail(e: unknown) {
@@ -181,7 +200,11 @@ export default function SignIn() {
             autoComplete="off"
             returnKeyType="go"
             onSubmitEditing={submit}
-            hint="aCcountable is invite-only for now."
+            hint={
+              joining
+                ? `You’ll join “${joining.name}” (${joining.members} member${joining.members === 1 ? '' : 's'}): everyone in it sees each other’s food, training, steps and weigh-ins.`
+                : 'aCcountable is invite-only for now.'
+            }
             invalid={!!error && error.text.includes('invite code')}
           />
         ) : null}

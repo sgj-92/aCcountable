@@ -24,7 +24,9 @@ export type IconName =
   | 'person'
   | 'flame'
   | 'share'
-  | 'more';
+  | 'more'
+  | 'people'
+  | 'hand';
 
 export function Icon({
   name,
@@ -145,6 +147,20 @@ export function Icon({
           <Circle cx={12} cy={8.5} r={3.8} {...p} />
           <Path d="M4.5 20.5c1.2-3.6 4-5.5 7.5-5.5s6.3 1.9 7.5 5.5" {...p} />
         </>
+      ) : null}
+      {name === 'people' ? (
+        <>
+          <Circle cx={9} cy={8.5} r={3.3} {...p} />
+          <Path d="M2.8 19.5c1-3.2 3.4-4.9 6.2-4.9s5.2 1.7 6.2 4.9" {...p} />
+          <Path d="M15.2 5.6a3.3 3.3 0 0 1 0 5.8" {...p} />
+          <Path d="M17.4 14.9c1.7.6 3 2.1 3.8 4.6" {...p} />
+        </>
+      ) : null}
+      {name === 'hand' ? (
+        <Path
+          d="M8 11V5.5a1.5 1.5 0 0 1 3 0V10m0-5.5V4a1.5 1.5 0 0 1 3 0v6m0-4.5a1.5 1.5 0 0 1 3 0V12m-9-1a1.5 1.5 0 0 0-3 0v2.5c0 4.1 2.9 7.5 7 7.5s6-3.1 6-6.8V8.5a1.5 1.5 0 0 0-3 0"
+          {...p}
+        />
       ) : null}
     </Svg>
   );

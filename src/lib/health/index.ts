@@ -7,6 +7,7 @@ export const health: HealthBridge = {
   connect: async () => false,
   workouts: async () => [],
   weights: async () => [],
+  steps: async () => [],
   writeDay: async () => {},
 };
 export type * from './types';

@@ -22,6 +22,7 @@
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
+import { diaryView, pushTo } from '../_shared/diary-view.ts';
 import { cleanCode, inviteProblem, MIN_PASSWORD, newCode, shareFrom, validEmail, viewRange, visibleRange, type Invite } from './logic.ts';
 
 const corsHeaders = {
@@ -221,32 +222,13 @@ async function signedIn(user: { id: string; email: string | null }, body: Record
       const senderId = m.data.sender === 'coach' ? m.data.coach_id : m.data.owner_id;
       if (senderId !== user.id) return json({ error: 'Not your message' }, 403);
       const to = m.data.sender === 'coach' ? m.data.owner_id : m.data.coach_id;
-      const tokens = await db.from('push_tokens').select('token').eq('user_id', to);
-      const list = (tokens.data ?? []).map((t) => t.token as string);
-      if (!list.length) return json({ ok: true, sent: 0 });
       const from = await nameOf(db, user.id);
-      const res = await fetch('https://exp.host/--/api/v2/push/send', {
-        method: 'POST',
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-        body: JSON.stringify(
-          list.map((t) => ({
-            to: t,
-            title: from.name || from.email || 'aCcountable',
-            body: String(m.data!.body).slice(0, 180),
-            sound: 'default',
-            channelId: 'messages',
-            data: { type: 'message', other: user.id, name: from.name || from.email || '' },
-          })),
-        ),
-      }).catch((e) => {
-        console.error('push failed', e instanceof Error ? e.message : e);
-        return null;
+      const sent = await pushTo(db, to, {
+        title: from.name || from.email || 'aCcountable',
+        body: String(m.data.body),
+        data: { type: 'message', other: user.id, name: from.name || from.email || '' },
       });
-      // Forget phones Expo says are gone.
-      const tickets = res && res.ok ? ((await res.json()) as { data?: { status: string; details?: { error?: string } }[] }).data ?? [] : [];
-      const gone = list.filter((_, i) => tickets[i]?.details?.error === 'DeviceNotRegistered');
-      if (gone.length) await db.from('push_tokens').delete().in('token', gone);
-      return json({ ok: true, sent: list.length - gone.length });
+      return json({ ok: true, sent });
     }
     case 'view': {
       const clientId = typeof body.clientId === 'string' ? body.clientId : '';
@@ -263,40 +245,9 @@ async function signedIn(user: { id: string; email: string | null }, body: Record
       const visibleFrom = (linked.data.visible_from as string | null) ?? null;
       const range = visibleRange(asked, visibleFrom);
       const planDate = typeof body.planDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.planDate) ? body.planDate : range.to;
-      const weighBack = new Date(Date.parse(range.to) - 120 * 86_400_000).toISOString().slice(0, 10);
-      const weighFrom = visibleFrom && visibleFrom > weighBack ? visibleFrom : weighBack;
-      const whoopFrom = visibleFrom ?? '0001-01-01';
-      const planShown = !visibleFrom || planDate >= visibleFrom;
-      const [profile, sessions, food, weighIns, whoop, diary, dayTypes, assignments, plan, closed, notes] = await Promise.all([
-        db.from('profiles').select('*').eq('id', clientId).single(),
-        db.from('training_sessions').select('*').eq('user_id', clientId).gte('date', range.from).lte('date', range.to).order('date').order('created_at'),
-        db.from('food_entries').select('*').eq('user_id', clientId).gte('date', range.from).lte('date', range.to).order('created_at'),
-        db.from('weigh_ins').select('id,date,weight_kg').eq('user_id', clientId).gte('date', weighFrom).order('date'),
-        db.from('whoop_workouts').select('started_at,date,activity_name,activity,duration_min,kcal').eq('user_id', clientId).gte('date', whoopFrom).order('started_at', { ascending: false }).limit(400),
-        db.from('diary_days').select('date').eq('user_id', clientId).gte('date', range.from).lte('date', range.to),
-        db.from('day_types').select('id,name,position,kcal,protein_g,carbs_g,fat_g,sessions,meals,notes').eq('user_id', clientId).order('position'),
-        db.from('day_assignments').select('*').eq('user_id', clientId).gte('date', range.from).lte('date', range.to),
-        planShown
-          ? db.from('plan_items').select('*').eq('user_id', clientId).eq('date', planDate).order('position')
-          : Promise.resolve({ data: [] }),
-        db.from('closed_days').select('date').eq('user_id', clientId).gte('date', range.from).lte('date', range.to),
-        db.from('day_notes').select('date,body').eq('user_id', clientId).gte('date', range.from).lte('date', range.to),
-      ]);
-      if (profile.error) return json({ error: profile.error.message }, 500);
-      return json({
-        visibleFrom,
-        profile: profile.data,
-        sessions: sessions.data ?? [],
-        food: food.data ?? [],
-        weighIns: weighIns.data ?? [],
-        whoop: whoop.data ?? [],
-        diaryDays: (diary.data ?? []).map((d) => d.date),
-        closedDays: (closed.data ?? []).map((d) => d.date),
-        dayNotes: notes.data ?? [],
-        dayTypes: dayTypes.data ?? [],
-        assignments: assignments.data ?? [],
-        plan: plan.data ?? [],
-      });
+      const view = await diaryView(db, clientId, range, visibleFrom, planDate);
+      if (view.error) return json({ error: view.error }, 500);
+      return json(view.data);
     }
     default:
       return json({ error: 'Unknown action' }, 400);

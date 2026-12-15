@@ -63,12 +63,23 @@ export async function signOut() {
   await supabase.auth.signOut();
 }
 
-/** Tapping a message notification opens that conversation (also when it launched the app). */
+/** Tapping a notification opens what it's about (also when it launched the app). */
 export function useNotificationTaps(enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
     const open = (n: Notifications.Notification) => {
-      const d = n.request.content.data as { type?: string; other?: unknown; name?: unknown; date?: unknown } | undefined;
+      const d = n.request.content.data as
+        | { type?: string; other?: unknown; name?: unknown; date?: unknown; groupId?: unknown }
+        | undefined;
+      // Someone high-fived your day: open the group on that day.
+      if (d?.type === 'cheer') {
+        router.navigate({
+          pathname: '/community',
+          params: { ...(typeof d.date === 'string' ? { date: d.date } : {}), ...(typeof d.groupId === 'string' ? { group: d.groupId } : {}) },
+        });
+        Notifications.clearLastNotificationResponse();
+        return;
+      }
       // The morning reminder about an open day: open that day on Today.
       if (d?.type === 'close-day' && typeof d.date === 'string') {
         router.navigate({ pathname: '/', params: { date: d.date } });

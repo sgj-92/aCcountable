@@ -1,0 +1,80 @@
+// One person's diary for a date range, as the app's week view needs it: shared by coach access
+// and groups. The caller has already checked the viewer may see it, and passes the date it's
+// shared from (nothing earlier comes back).
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+export interface Range {
+  from: string;
+  to: string;
+}
+
+export async function diaryView(db: SupabaseClient, ownerId: string, range: Range, visibleFrom: string | null, planDate: string) {
+  const weighBack = new Date(Date.parse(range.to) - 120 * 86_400_000).toISOString().slice(0, 10);
+  const weighFrom = visibleFrom && visibleFrom > weighBack ? visibleFrom : weighBack;
+  const whoopFrom = visibleFrom ?? '0001-01-01';
+  const planShown = !visibleFrom || planDate >= visibleFrom;
+  const [profile, sessions, food, weighIns, whoop, diary, dayTypes, assignments, plan, closed, notes] = await Promise.all([
+    db.from('profiles').select('*').eq('id', ownerId).single(),
+    db.from('training_sessions').select('*').eq('user_id', ownerId).gte('date', range.from).lte('date', range.to).order('date').order('created_at'),
+    db.from('food_entries').select('*').eq('user_id', ownerId).gte('date', range.from).lte('date', range.to).order('created_at'),
+    db.from('weigh_ins').select('id,date,weight_kg').eq('user_id', ownerId).gte('date', weighFrom).order('date'),
+    db.from('whoop_workouts').select('started_at,date,activity_name,activity,duration_min,kcal').eq('user_id', ownerId).gte('date', whoopFrom).order('started_at', { ascending: false }).limit(400),
+    db.from('diary_days').select('date').eq('user_id', ownerId).gte('date', range.from).lte('date', range.to),
+    db.from('day_types').select('id,name,position,kcal,protein_g,carbs_g,fat_g,sessions,meals,notes').eq('user_id', ownerId).order('position'),
+    db.from('day_assignments').select('*').eq('user_id', ownerId).gte('date', range.from).lte('date', range.to),
+    planShown
+      ? db.from('plan_items').select('*').eq('user_id', ownerId).eq('date', planDate).order('position')
+      : Promise.resolve({ data: [] }),
+    db.from('closed_days').select('date').eq('user_id', ownerId).gte('date', range.from).lte('date', range.to),
+    db.from('day_notes').select('date,body').eq('user_id', ownerId).gte('date', range.from).lte('date', range.to),
+  ]);
+  if (profile.error) return { error: profile.error.message };
+  return {
+    data: {
+      visibleFrom,
+      profile: profile.data,
+      sessions: sessions.data ?? [],
+      food: food.data ?? [],
+      weighIns: weighIns.data ?? [],
+      whoop: whoop.data ?? [],
+      diaryDays: (diary.data ?? []).map((d) => d.date),
+      closedDays: (closed.data ?? []).map((d) => d.date),
+      dayNotes: notes.data ?? [],
+      dayTypes: dayTypes.data ?? [],
+      assignments: assignments.data ?? [],
+      plan: plan.data ?? [],
+    },
+  };
+}
+
+/** Sends a push notification to each of a person's phones; forgets phones Expo says are gone. */
+export async function pushTo(
+  db: SupabaseClient,
+  userId: string,
+  message: { title: string; body: string; channelId?: string; data: Record<string, unknown> },
+): Promise<number> {
+  const tokens = await db.from('push_tokens').select('token').eq('user_id', userId);
+  const list = (tokens.data ?? []).map((t) => t.token as string);
+  if (!list.length) return 0;
+  const res = await fetch('https://exp.host/--/api/v2/push/send', {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify(
+      list.map((t) => ({
+        to: t,
+        title: message.title,
+        body: message.body.slice(0, 180),
+        sound: 'default',
+        channelId: message.channelId ?? 'messages',
+        data: message.data,
+      })),
+    ),
+  }).catch((e) => {
+    console.error('push failed', e instanceof Error ? e.message : e);
+    return null;
+  });
+  const tickets = res && res.ok ? ((await res.json()) as { data?: { status: string; details?: { error?: string } }[] }).data ?? [] : [];
+  const gone = list.filter((_, i) => tickets[i]?.details?.error === 'DeviceNotRegistered');
+  if (gone.length) await db.from('push_tokens').delete().in('token', gone);
+  return list.length - gone.length;
+}

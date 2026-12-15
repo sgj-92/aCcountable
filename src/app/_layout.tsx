@@ -1,5 +1,5 @@
 import { Archivo_700Bold, Archivo_800ExtraBold, useFonts } from '@expo-google-fonts/archivo';
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, DefaultTheme, router, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
@@ -13,6 +13,7 @@ import { AuthProvider, useAuth } from '@/hooks/use-auth';
 import { ProfileProvider } from '@/hooks/use-profile';
 import { AppThemeProvider, useTheme, useThemeMode } from '@/hooks/use-theme';
 import { getAccess } from '@/lib/coach';
+import { takePendingGroupCode } from '@/lib/groups';
 import { registerForPush, useNotificationTaps } from '@/lib/push';
 
 SplashScreen.preventAutoHideAsync();
@@ -39,6 +40,17 @@ function RootNavigator() {
   // phone's registration if they're already allowed.
   const userId = session?.user.id;
   useNotificationTaps(ready && !!userId);
+  // Signed in after opening a group invite link: carry on joining it.
+  useEffect(() => {
+    if (!ready || !userId) return;
+    const signedUpWith = String(session?.user.user_metadata?.invite_code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    takePendingGroupCode().then((code) => {
+      if (!code) return;
+      // Signing up with the code put them in the group already.
+      if (code === signedUpWith) router.navigate('/community');
+      else router.push({ pathname: '/group-join', params: { code } });
+    });
+  }, [ready, userId, session?.user.user_metadata?.invite_code]);
   useEffect(() => {
     if (!userId) return;
     getAccess()
@@ -74,6 +86,8 @@ function RootNavigator() {
         <Stack.Screen name="share-day" options={{ ...sheet, title: 'Share your day' }} />
         <Stack.Screen name="group-foods" options={{ ...sheet, title: 'Group as one' }} />
         <Stack.Screen name="build-meal" options={{ ...sheet, title: 'Build a meal' }} />
+        <Stack.Screen name="group-new" options={{ ...sheet, title: 'Start a group' }} />
+        <Stack.Screen name="group" options={{ ...sheet, title: 'Group' }} />
         {/* A client's diary, as their coach sees it (read-only). */}
         <Stack.Screen name="client" options={{ title: 'Client', headerBackTitle: 'Back' }} />
         <Stack.Screen name="messages" options={{ title: 'Messages', headerBackTitle: 'Back' }} />
@@ -83,6 +97,8 @@ function RootNavigator() {
       </Stack.Protected>
       {/* Coach invite links open here, signed in or not. */}
       <Stack.Screen name="coach-join" options={{ headerShown: false }} />
+      {/* Group invite links too: signed out, it leads to creating a login with the code. */}
+      <Stack.Screen name="group-join" options={signedIn ? { ...sheet, title: 'Join a group' } : { headerShown: false }} />
     </Stack>
   );
 }

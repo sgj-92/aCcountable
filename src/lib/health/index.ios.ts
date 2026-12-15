@@ -4,13 +4,14 @@ import {
   deleteObjects,
   isHealthDataAvailableAsync,
   queryQuantitySamples,
+  queryStatisticsForQuantity,
   queryWorkoutSamples,
   requestAuthorization,
   saveQuantitySample,
   WorkoutActivityType,
 } from '@kingstinct/react-native-healthkit';
 
-import { humanize } from '../health-sync-logic';
+import { humanize, localDate } from '../health-sync-logic';
 import type { HealthBridge, HealthDay } from './types';
 
 const FOOD = [
@@ -30,7 +31,12 @@ export const health: HealthBridge = {
     if (!(await isHealthDataAvailableAsync().catch(() => false))) return false;
     // iOS doesn't say which permissions were granted (only that it asked); reads just come back empty.
     return requestAuthorization({
-      toRead: ['HKWorkoutTypeIdentifier', 'HKQuantityTypeIdentifierBodyMass', 'HKQuantityTypeIdentifierActiveEnergyBurned'],
+      toRead: [
+        'HKWorkoutTypeIdentifier',
+        'HKQuantityTypeIdentifierBodyMass',
+        'HKQuantityTypeIdentifierActiveEnergyBurned',
+        'HKQuantityTypeIdentifierStepCount',
+      ],
       toShare: FOOD.map((f) => f.id),
     });
   },
@@ -53,6 +59,22 @@ export const health: HealthBridge = {
       filter: { date: { startDate: from, endDate: to } },
     });
     return samples.map((s) => ({ at: new Date(s.startDate), kg: s.quantity }));
+  },
+  async steps(days) {
+    const now = new Date();
+    const out = [];
+    for (let i = days - 1; i >= 0; i--) {
+      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i + 1);
+      // A statistics query merges iPhone and Watch without counting the same steps twice.
+      const r = await queryStatisticsForQuantity('HKQuantityTypeIdentifierStepCount', ['cumulativeSum'], {
+        unit: 'count',
+        filter: { date: { startDate: start, endDate: end } },
+      }).catch(() => null);
+      const steps = Math.round(r?.sumQuantity?.quantity ?? 0);
+      if (steps > 0) out.push({ date: localDate(start), steps });
+    }
+    return out;
   },
   async writeDay(day: HealthDay) {
     const sig = JSON.stringify([day.kcal, day.proteinG, day.carbsG, day.fatG].map(Math.round));

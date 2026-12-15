@@ -5,6 +5,7 @@
  * - Workouts in: kept as workout history (personal burn rates), they confirm the planned session
  *   they match with its actual calories, and recent ones with nothing planned become sessions.
  * - Weight in: fills days with no weigh-in yet; the profile weight follows the trend.
+ * - Steps in: the last week's, for your groups.
  * - Food out: each day's calories and macros, replaced whenever they change.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -22,6 +23,7 @@ import {
   type Profile,
 } from './api';
 import { addDays, today } from './dates';
+import { saveSteps } from './groups';
 import { health, type HealthDay } from './health';
 import {
   duplicateSessions,
@@ -43,6 +45,7 @@ const ENABLED = 'health-enabled';
 const LAST_SYNC = 'health-last-sync';
 const PROCESSED = 'health-processed';
 const OTHER_AS = 'health-other-as';
+const STEPS_ASKED = 'health-steps-asked';
 /** Don't read Health more often than this, unless asked. */
 const MIN_GAP_MS = 10 * 60 * 1000;
 
@@ -78,8 +81,29 @@ async function learnOtherAs(activity: Activity) {
 export async function connectHealth(): Promise<boolean> {
   if (!(await health.available())) return false;
   const ok = await health.connect();
-  if (ok) await AsyncStorage.setItem(ENABLED, '1').catch(() => {});
+  if (ok) await AsyncStorage.multiSet([[ENABLED, '1'], [STEPS_ASKED, '1']]).catch(() => {});
   return ok;
+}
+
+/** Saves the last week's steps (for your groups). Quiet when Health isn't linked or has none. */
+export async function syncSteps(): Promise<number> {
+  if (!(await healthEnabled())) return 0;
+  const steps = await health.steps(7).catch(() => []);
+  if (steps.length) await saveSteps(steps).catch(() => {});
+  return steps.length;
+}
+
+/**
+ * Health linked before steps were read: asks once more (the system sheet lists only what's new),
+ * then saves the steps. Nothing happens if Health isn't linked or it has asked before.
+ */
+export async function askForSteps(): Promise<void> {
+  if (!(await healthEnabled())) return;
+  if ((await AsyncStorage.getItem(STEPS_ASKED).catch(() => null)) !== '1') {
+    await AsyncStorage.setItem(STEPS_ASKED, '1').catch(() => {});
+    await health.connect().catch(() => false);
+  }
+  await syncSteps();
 }
 
 export async function disconnectHealth(): Promise<void> {
@@ -229,6 +253,9 @@ async function run(profile: Profile, force: boolean): Promise<HealthSyncResult |
     if (latest) await updateProfile(profile.id, { weight_kg: Math.round(latest.trend * 10) / 10 });
   }
   result.weighIns = toAdd.length;
+
+  // ── steps ──
+  await syncSteps();
 
   await AsyncStorage.setItem(LAST_SYNC, now.toISOString()).catch(() => {});
   return result;
