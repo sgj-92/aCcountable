@@ -286,6 +286,27 @@ export function pantryFromGroup(
 }
 
 /**
+ * Diary foods as the pantry foods they'd become: a group from the diary (two or more of its foods
+ * picked together) stays one food named after it; everything else is a food of its own.
+ * With `groupName`, all the foods are that one group.
+ */
+export function pantryClusters<E extends { id: string; name: string; group_id?: string | null; group_name?: string | null }>(
+  entries: E[],
+  groupName?: string | null,
+): { key: string; name: string; entries: E[]; group: boolean }[] {
+  if (groupName && entries.length) return [{ key: `group:${entries[0].group_id ?? entries[0].id}`, name: groupName, entries, group: true }];
+  const out: { key: string; name: string; entries: E[]; group: boolean }[] = [];
+  for (const e of entries) {
+    const same = e.group_id ? out.find((c) => c.key === `group:${e.group_id}`) : undefined;
+    if (same) same.entries.push(e);
+    else if (e.group_id) out.push({ key: `group:${e.group_id}`, name: e.group_name?.trim() || e.name, entries: [e], group: true });
+    else out.push({ key: e.id, name: e.name, entries: [e], group: false });
+  }
+  // One food picked out of a group is just that food.
+  return out.map((c) => (c.group && c.entries.length < 2 ? { key: c.entries[0].id, name: c.entries[0].name, entries: c.entries, group: false } : c));
+}
+
+/**
  * Saves foods to the pantry. A food already there (same name, any case) is updated, keeping the
  * meals it was saved for; the same food twice in one go is saved once.
  */

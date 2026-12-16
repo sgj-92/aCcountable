@@ -9,7 +9,7 @@ import { useAsync } from '@/hooks/use-async';
 import { useMealSlots } from '@/hooks/use-profile';
 import { useTheme } from '@/hooks/use-theme';
 import { getFoods, type FoodEntry, type Meal } from '@/lib/api';
-import { pantryFromEntry, pantryFromGroup, savePantryDrafts, type NewPantryItem } from '@/lib/pantry';
+import { pantryClusters, pantryFromEntry, pantryFromGroup, savePantryDrafts, type NewPantryItem } from '@/lib/pantry';
 import { notifyPantrySaved } from '@/lib/pantry-notice';
 
 interface Draft {
@@ -24,8 +24,8 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 
 /**
  * Diary foods on their way to the pantry: change the name, the usual portion and the meals it's
- * for, or leave one out, before anything is saved. With ?group=<name> the foods are a group from
- * the diary, saved as one pantry food (1 serving of everything in it).
+ * for, or leave one out, before anything is saved. A group from the diary is saved as one pantry
+ * food (1 serving of everything in it); with ?group=<name> all the foods are that group.
  */
 export default function PantrySaveScreen() {
   const c = useTheme();
@@ -43,11 +43,16 @@ export default function PantrySaveScreen() {
   }
 
   // A group is one row: a stand-in entry named after it, with everything in it added up.
-  const sources: { entry: FoodEntry; base: NewPantryItem | null }[] =
-    group && entries.length
-      ? [{ entry: { ...entries[0], id: 'group', name: group, grams: null }, base: pantryFromGroup(group, entries) }]
-      : entries.map((e) => ({ entry: e, base: pantryFromEntry(e) }));
-  const rows = sources.map(({ entry: e, base }) => {
+  const sources: { entry: FoodEntry; base: NewPantryItem | null; parts?: string[] }[] = pantryClusters(entries, group).map((cl) =>
+    cl.group
+      ? {
+          entry: { ...cl.entries[0], id: cl.key, name: cl.name, grams: null },
+          base: pantryFromGroup(cl.name, cl.entries),
+          parts: cl.entries.map((x) => x.name),
+        }
+      : { entry: cl.entries[0], base: pantryFromEntry(cl.entries[0]) },
+  );
+  const rows = sources.map(({ entry: e, base, parts }) => {
     const draft: Draft = {
       name: base?.name ?? e.name,
       grams: base ? String(base.portion_g) : '',
@@ -55,7 +60,7 @@ export default function PantrySaveScreen() {
       include: !!base,
       ...edits[e.id],
     };
-    return { entry: e, base, draft };
+    return { entry: e, base, draft, parts };
   });
   const set = (id: string, patch: Partial<Draft>) => setEdits((all) => ({ ...all, [id]: { ...all[id], ...patch } }));
 
@@ -92,12 +97,11 @@ export default function PantrySaveScreen() {
       <Stack.Screen options={{ title: 'Save to pantry' }} />
       <Screen padTop={false} padBottom={FOOTER_SPACE + Spacing.xl}>
         <T variant="footnote" style={{ paddingHorizontal: 4 }}>
-          {group
-            ? `Everything in ${group} saved as one food, 1 serving: ${entries.map((e) => e.name).join(', ')}. Change the servings if you usually have more or less.`
-            : 'Set the portion you usually have. Calories and macros follow the amount you change it to.'}
+          Set the portion you usually have. Calories and macros follow the amount you change it to.
+          {rows.some((r) => r.parts) ? ' A group is saved as one food: 1 serving of everything in it.' : ''}
         </T>
         {rows.map((r) => (
-          <FoodDraft key={r.entry.id} entry={r.entry} base={r.base} draft={r.draft} slots={slots} onChange={(p) => set(r.entry.id, p)} />
+          <FoodDraft key={r.entry.id} entry={r.entry} base={r.base} draft={r.draft} parts={r.parts} slots={slots} onChange={(p) => set(r.entry.id, p)} />
         ))}
         <ErrorText message={invalid ?? error} />
       </Screen>
@@ -118,12 +122,15 @@ function FoodDraft({
   entry,
   base,
   draft,
+  parts,
   slots,
   onChange,
 }: {
   entry: FoodEntry;
   base: NewPantryItem | null;
   draft: Draft;
+  /** For a group: the foods in it. */
+  parts?: string[];
   slots: ReturnType<typeof useMealSlots>;
   onChange: (patch: Partial<Draft>) => void;
 }) {
@@ -171,6 +178,11 @@ function FoodDraft({
       </Row>
       {off ? null : (
         <>
+          {parts ? (
+            <T variant="footnote" numberOfLines={3}>
+              Group of {parts.length}: {parts.join(', ')}
+            </T>
+          ) : null}
           <Overline>Usual portion</Overline>
           {unit ? (
             <CountStepper unit={unit} grams={Number.isFinite(g) ? g : unit.grams} onChange={(v) => onChange({ grams: String(round1(v)) })} showWeight={false} />

@@ -8,6 +8,7 @@ import {
   matchesSearch,
   pantryCategories,
   pantryFromEntry,
+  pantryClusters,
   pantryFromGroup,
   pantrySavedMessage,
   pantryToFood,
@@ -171,5 +172,28 @@ describe('pantryFromGroup', () => {
 
   it('has nothing to save for an empty group', () => {
     expect(pantryFromGroup('Empty', [])).toBeNull();
+  });
+});
+
+describe('pantryClusters', () => {
+  const e = (id: string, name: string, group_id: string | null = null, group_name: string | null = null) => ({ id, name, group_id, group_name });
+
+  it('keeps a picked group together and other foods on their own', () => {
+    const out = pantryClusters([e('a', 'Porridge'), e('m', 'Milk', 'g1', 'Protein Shake'), e('w', 'Whey', 'g1', 'Protein Shake'), e('b', 'Banana')]);
+    expect(out.map((c) => [c.name, c.group, c.entries.map((x) => x.id)])).toEqual([
+      ['Porridge', false, ['a']],
+      ['Protein Shake', true, ['m', 'w']],
+      ['Banana', false, ['b']],
+    ]);
+  });
+
+  it('treats one food from a group as itself', () => {
+    expect(pantryClusters([e('m', 'Milk', 'g1', 'Protein Shake')])).toEqual([{ key: 'm', name: 'Milk', entries: [e('m', 'Milk', 'g1', 'Protein Shake')], group: false }]);
+  });
+
+  it('makes everything one group when named', () => {
+    const out = pantryClusters([e('m', 'Milk'), e('w', 'Whey')], 'Shake');
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ name: 'Shake', group: true });
   });
 });
