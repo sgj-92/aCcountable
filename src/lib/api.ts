@@ -34,6 +34,8 @@ export interface Profile {
    * is just recorded, and weigh-ins correct the base from what was actually eaten.
    */
   week_balancing: boolean;
+  /** Pantry categories in order; null = Foods / Drinks / Snacks. */
+  pantry_categories?: string[] | null;
 }
 
 export interface TrainingSession {
@@ -109,6 +111,7 @@ export function normaliseProfile(p: Profile): Profile {
     maintenance_adjusted_on: p.maintenance_adjusted_on ?? null,
     meal_mode: p.meal_mode === 'time' ? 'time' : 'meals',
     week_balancing: p.week_balancing === true,
+    pantry_categories: Array.isArray(p.pantry_categories) && p.pantry_categories.length ? p.pantry_categories : null,
   };
 }
 

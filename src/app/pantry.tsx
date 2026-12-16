@@ -1,15 +1,16 @@
 import * as Haptics from 'expo-haptics';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Platform, Pressable, TextInput, View } from 'react-native';
+import { Alert, Platform, Pressable, TextInput, View } from 'react-native';
 
 import { Icon } from '@/components/icon';
+import { showMenu } from '@/components/menu';
 import { FOOTER_SPACE, Overline, SheetFooter } from '@/components/sheet';
 import { Skeleton } from '@/components/skeleton';
 import { Button, Card, ErrorText, fmt, IconButton, Num, Row, Screen, T } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useAsync } from '@/hooks/use-async';
-import { useMealSlots } from '@/hooks/use-profile';
+import { useMealSlots, useProfile } from '@/hooks/use-profile';
 import { useTheme } from '@/hooks/use-theme';
 import type { Meal } from '@/lib/api';
 import { isValidISODate, today } from '@/lib/dates';
@@ -17,11 +18,19 @@ import { countLabel, estimateMeals, type FoodResult } from '@/lib/foods';
 import { SLOT_KEYS } from '@/lib/meals';
 import {
   addPantryToPlan,
+  categoryOf,
+  cleanCategory,
+  groupPantry,
   listPantry,
+  matchesSearch,
+  MAX_CATEGORIES,
+  pantryCategories,
   pantryFromFood,
   portionKcal,
   portionLabel,
+  savePantryCategories,
   savePantryItems,
+  setPantryCategory,
   type PantryItem,
 } from '@/lib/pantry';
 import { listPlanItems } from '@/lib/plans';
@@ -37,7 +46,8 @@ interface Draft {
 const isMeal = (m: string): m is Meal => (SLOT_KEYS as readonly string[]).includes(m);
 
 /**
- * Your pantry: the foods in your diet with their usual portions, grouped by meal.
+ * Your pantry: the foods in your diet with their usual portions, grouped by category
+ * (Foods, Drinks, Snacks and any you add) and searchable.
  * With ?pick=plan it becomes a picker that adds the chosen foods to that day's plan.
  */
 export default function PantryScreen() {
@@ -46,6 +56,7 @@ export default function PantryScreen() {
   const picking = params.pick === 'plan';
   const date = params.date && isValidISODate(params.date) ? params.date : today();
   const slots = useMealSlots();
+  const { profile, reload: reloadProfile } = useProfile();
   const { data, error, reload } = useAsync(listPantry, 'pantry');
   const [query, setQuery] = useState('');
   const [adding, setAdding] = useState(false);
@@ -54,15 +65,92 @@ export default function PantryScreen() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  /** Adding a category (from null) or renaming one. */
+  const [catEdit, setCatEdit] = useState<{ from: string | null; text: string } | null>(null);
 
   const missing = error != null && /isn’t set up/.test(error);
   const items = data ?? [];
-  const q = query.trim().toLowerCase();
-  const shown = q ? items.filter((p) => p.name.toLowerCase().includes(q)) : items;
-  const groups = [
-    ...slots.map((s) => ({ key: s.key as string, label: s.label, rows: shown.filter((p) => p.meals.includes(s.key)) })),
-    { key: 'any', label: 'Any time', rows: shown.filter((p) => p.meals.length === 0) },
-  ].filter((g) => g.rows.length > 0);
+  const searching = query.trim().length > 0;
+  const categories = pantryCategories(profile?.pantry_categories, items);
+  const shown = searching ? items.filter((p) => matchesSearch(p.name, query)) : items;
+  // Empty categories show while browsing, so a new one has somewhere to appear.
+  const groups = groupPantry(shown, categories).filter((g) => g.rows.length > 0 || (!searching && !picking && items.length > 0));
+  const draftGroups = categories
+    .map((name) => ({ name, rows: (drafts ?? []).filter((d) => categoryOf({ name: d.food.name, category: null }, categories) === name) }))
+    .filter((g) => g.rows.length > 0);
+
+  async function saveCategory() {
+    if (!catEdit || !profile) return;
+    const name = cleanCategory(catEdit.text);
+    if (!name) return;
+    const clash = categories.find((c) => c.toLowerCase() === name.toLowerCase() && c !== catEdit.from);
+    if (clash) {
+      setActionError(`You already have “${clash}”.`);
+      return;
+    }
+    setBusy(true);
+    setActionError(null);
+    try {
+      if (catEdit.from == null) {
+        await savePantryCategories(profile.id, [...categories, name]);
+      } else {
+        const from = catEdit.from;
+        // Foods only guessed into it move with it, so renaming "Drinks" keeps the drinks together.
+        const ids = items.filter((p) => categoryOf(p, categories) === from).map((p) => p.id);
+        await savePantryCategories(profile.id, categories.map((c) => (c === from ? name : c)));
+        await setPantryCategory(ids, name);
+      }
+      setCatEdit(null);
+      await reloadProfile();
+      reload();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function removeCategory(name: string) {
+    if (!profile || categories.length <= 1) return;
+    const ids = items.filter((p) => categoryOf(p, categories) === name).map((p) => p.id);
+    const go = async () => {
+      setBusy(true);
+      setActionError(null);
+      try {
+        await savePantryCategories(profile.id, categories.filter((c) => c !== name));
+        await setPantryCategory(ids, null);
+        await reloadProfile();
+        reload();
+      } catch (e) {
+        setActionError(e instanceof Error ? e.message : String(e));
+      } finally {
+        setBusy(false);
+      }
+    };
+    if (ids.length === 0) {
+      go();
+      return;
+    }
+    Alert.alert(
+      `Remove “${name}”?`,
+      ids.length === 1
+        ? 'The food in it stays in your pantry and moves to another category.'
+        : `The ${ids.length} foods in it stay in your pantry and move to another category.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Remove', style: 'destructive', onPress: go },
+      ],
+    );
+  }
+
+  const categoryMenu = (name: string) =>
+    showMenu(
+      [
+        { label: 'Rename', onPress: () => setCatEdit({ from: name, text: name }) },
+        ...(categories.length > 1 ? [{ label: 'Remove category', destructive: true, onPress: () => removeCategory(name) }] : []),
+      ],
+      name,
+    );
 
   async function estimate() {
     if (text.trim().length < 2) return;
@@ -170,28 +258,24 @@ export default function PantryScreen() {
         ) : drafts ? (
           <>
             <T variant="footnote" style={{ paddingHorizontal: 4 }}>
-              Check the usual portions (− / +) and leave out anything wrong (✕). Each food is filed under the meal you listed it
-              for; you can change that on the food afterwards.
+              Check the usual portions (− / +) and leave out anything wrong (✕). Each food is filed by what it is; you can
+              move it to another category afterwards.
             </T>
-            {slots
-              .filter((s) => drafts.some((d) => d.meal === s.key))
-              .map((s) => (
-                <View key={s.key} style={{ gap: Spacing.sm }}>
-                  <Overline>{s.label}</Overline>
-                  <Card style={{ gap: 0, paddingVertical: 4, paddingRight: Spacing.sm }}>
-                    {drafts
-                      .filter((d) => d.meal === s.key)
-                      .map((d, n) => (
-                        <DraftRow
-                          key={d.key}
-                          draft={d}
-                          first={n === 0}
-                          onChange={(patch) => setDrafts((all) => (all ?? []).map((x) => (x.key === d.key ? { ...x, ...patch } : x)))}
-                        />
-                      ))}
-                  </Card>
-                </View>
-              ))}
+            {draftGroups.map((g) => (
+              <View key={g.name} style={{ gap: Spacing.sm }}>
+                <Overline>{g.name}</Overline>
+                <Card style={{ gap: 0, paddingVertical: 4, paddingRight: Spacing.sm }}>
+                  {g.rows.map((d, n) => (
+                    <DraftRow
+                      key={d.key}
+                      draft={d}
+                      first={n === 0}
+                      onChange={(patch) => setDrafts((all) => (all ?? []).map((x) => (x.key === d.key ? { ...x, ...patch } : x)))}
+                    />
+                  ))}
+                </Card>
+              </View>
+            ))}
             <ErrorText message={actionError} />
             <Button title="Start over" variant="ghost" onPress={() => setDrafts(null)} style={{ alignSelf: 'center' }} />
           </>
@@ -243,12 +327,12 @@ export default function PantryScreen() {
               )
             ) : (
               <T variant="footnote" style={{ paddingHorizontal: 4 }}>
-                Tick the foods you’re planning to eat. They go under their usual meal, and the plan works out amounts around
-                your usual portions.
+                Tick the foods you’re planning to eat. They go under the meal you usually have them at, and the plan works out
+                amounts around your usual portions.
               </T>
             )}
 
-            {items.length > 5 ? (
+            {items.length > 0 ? (
               <Row gap={Spacing.sm} style={{ height: 44, backgroundColor: c.raised, borderRadius: Radius.md, paddingHorizontal: 12 }}>
                 <Icon name="search" size={16} color={c.text3} />
                 <TextInput
@@ -259,9 +343,20 @@ export default function PantryScreen() {
                   selectionColor={c.accentLine}
                   autoCorrect={false}
                   accessibilityLabel="Search your pantry"
+                  returnKeyType="search"
                   style={{ flex: 1, height: '100%', color: c.text, fontSize: 16 }}
                 />
+                {searching ? (
+                  <Pressable accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={8} onPress={() => setQuery('')}>
+                    <Icon name="close" size={16} color={c.text3} strokeWidth={2.4} />
+                  </Pressable>
+                ) : null}
               </Row>
+            ) : null}
+            {searching && data && shown.length === 0 ? (
+              <T variant="footnote" style={{ paddingHorizontal: 4 }}>
+                Nothing in your pantry matches “{query.trim()}”.
+              </T>
             ) : null}
 
             {!data && !error ? (
@@ -284,8 +379,35 @@ export default function PantryScreen() {
             ) : null}
 
             {groups.map((g) => (
-              <View key={g.key} style={{ gap: Spacing.sm }}>
-                <Overline>{g.label}</Overline>
+              <View key={g.name} style={{ gap: Spacing.sm }}>
+                <Row style={{ justifyContent: 'space-between', minHeight: 24 }}>
+                  <Overline>{`${g.name} · ${g.rows.length}`}</Overline>
+                  {!picking && !searching ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Options for ${g.name}`}
+                      hitSlop={10}
+                      onPress={() => categoryMenu(g.name)}
+                      style={{ paddingHorizontal: 6 }}>
+                      <Icon name="more" size={18} color={c.text3} />
+                    </Pressable>
+                  ) : null}
+                </Row>
+                {catEdit?.from === g.name ? (
+                  <CategoryField
+                    value={catEdit.text}
+                    onChange={(text) => setCatEdit({ ...catEdit, text })}
+                    onSave={saveCategory}
+                    onCancel={() => setCatEdit(null)}
+                    busy={busy}
+                    label={`Rename ${g.name}`}
+                  />
+                ) : null}
+                {g.rows.length === 0 ? (
+                  <T variant="footnote" style={{ paddingHorizontal: 4 }}>
+                    Nothing here yet. Open a food and pick “{g.name}” to move it here.
+                  </T>
+                ) : (
                 <Card style={{ gap: 0, paddingVertical: 4, paddingRight: Spacing.sm }}>
                   {g.rows.map((p, n) => (
                     <PantryRow
@@ -299,14 +421,73 @@ export default function PantryScreen() {
                     />
                   ))}
                 </Card>
+                )}
               </View>
             ))}
-            {picking ? <ErrorText message={actionError} /> : null}
+            {!picking && !searching && data && items.length > 0 && !adding ? (
+              catEdit?.from === null ? (
+                <CategoryField
+                  value={catEdit.text}
+                  onChange={(text) => setCatEdit({ ...catEdit, text })}
+                  onSave={saveCategory}
+                  onCancel={() => setCatEdit(null)}
+                  busy={busy}
+                  label="New category"
+                />
+              ) : categories.length < MAX_CATEGORIES ? (
+                <Button
+                  title="Add category"
+                  variant="ghost"
+                  icon="+"
+                  disabled={!profile}
+                  onPress={() => setCatEdit({ from: null, text: '' })}
+                  style={{ alignSelf: 'center' }}
+                />
+              ) : null
+            ) : null}
+            {picking || (!adding && !drafts) ? <ErrorText message={actionError} /> : null}
           </>
         )}
       </Screen>
       {footer ? <SheetFooter>{footer}</SheetFooter> : null}
     </View>
+  );
+}
+
+function CategoryField({
+  value,
+  onChange,
+  onSave,
+  onCancel,
+  busy,
+  label,
+}: {
+  value: string;
+  onChange: (s: string) => void;
+  onSave: () => void;
+  onCancel: () => void;
+  busy: boolean;
+  label: string;
+}) {
+  const c = useTheme();
+  return (
+    <Row gap={Spacing.sm}>
+      <TextInput
+        value={value}
+        onChangeText={onChange}
+        placeholder="e.g. Supplements"
+        placeholderTextColor={c.text3}
+        selectionColor={c.accentLine}
+        autoFocus
+        maxLength={40}
+        returnKeyType="done"
+        onSubmitEditing={onSave}
+        accessibilityLabel={label}
+        style={{ flex: 1, height: 44, backgroundColor: c.raised, color: c.text, borderRadius: Radius.md, paddingHorizontal: 12, fontSize: 16 }}
+      />
+      <Button title="Save" size="S" onPress={onSave} loading={busy} disabled={!value.trim()} />
+      <Button title="Cancel" size="S" variant="ghost" onPress={onCancel} />
+    </Row>
   );
 }
 

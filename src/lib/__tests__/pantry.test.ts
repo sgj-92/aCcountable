@@ -1,6 +1,19 @@
 import { describe, expect, it, jest } from '@jest/globals';
 
-import { pantryFromEntry, pantrySavedMessage, pantryToFood, pantryToPlanRow, portionLabel, type PantryItem } from '../pantry';
+import {
+  categoryOf,
+  cleanCategory,
+  groupPantry,
+  guessCategory,
+  matchesSearch,
+  pantryCategories,
+  pantryFromEntry,
+  pantrySavedMessage,
+  pantryToFood,
+  pantryToPlanRow,
+  portionLabel,
+  type PantryItem,
+} from '../pantry';
 
 jest.mock('../supabase', () => ({ supabase: {} }));
 
@@ -70,5 +83,59 @@ describe('pantryFromEntry', () => {
     expect(pantrySavedMessage({ added: 1, updated: 0, skipped: 0 }, 'Porridge')).toBe('Added Porridge to your pantry.');
     expect(pantrySavedMessage({ added: 2, updated: 1, skipped: 1 })).toBe('Added 2 foods to your pantry, updated 1 food already in your pantry (1 without calories left out).');
     expect(pantrySavedMessage({ added: 0, updated: 0, skipped: 2 })).toMatch(/^Nothing to save/);
+  });
+});
+
+describe('pantry categories', () => {
+  it('guesses drinks, snacks and foods from the name', () => {
+    expect(guessCategory('Semi-skimmed milk')).toBe('Drinks');
+    expect(guessCategory('Oat latte w/ extra shot')).toBe('Drinks');
+    expect(guessCategory('Coca-Cola Zero')).toBe('Drinks');
+    expect(guessCategory('Chocolate milk')).toBe('Drinks');
+    expect(guessCategory('Milk chocolate')).toBe('Snacks');
+    expect(guessCategory('Grenade protein bar · Grenade')).toBe('Snacks');
+    expect(guessCategory('Salted almonds')).toBe('Snacks');
+    expect(guessCategory('Porridge with milk')).toBe('Foods');
+    expect(guessCategory('Chicken breast')).toBe('Foods');
+    expect(guessCategory('Kale')).toBe('Foods');
+    expect(guessCategory('Steak')).toBe('Foods');
+    expect(guessCategory('Ginger')).toBe('Foods');
+  });
+
+  it('keeps the saved order and adds categories foods use', () => {
+    expect(pantryCategories(null)).toEqual(['Foods', 'Drinks', 'Snacks']);
+    expect(pantryCategories(['Foods', 'Drinks', 'Snacks', 'Supplements'], [{ category: 'sauces' }, { category: 'drinks' }, { category: null }])).toEqual([
+      'Foods',
+      'Drinks',
+      'Snacks',
+      'Supplements',
+      'Sauces',
+    ]);
+    expect(cleanCategory('  post   workout ')).toBe('Post workout');
+    expect(cleanCategory('   ')).toBeNull();
+  });
+
+  it('files each food once, under its own category or the guess', () => {
+    const cats = ['Foods', 'Drinks', 'Snacks', 'Supplements'];
+    const items = [
+      { name: 'Creatine', category: 'supplements' },
+      { name: 'Black coffee', category: null },
+      { name: 'Rice', category: null },
+      { name: 'Old thing', category: 'Gone' },
+    ];
+    expect(groupPantry(items, cats).map((g) => [g.name, g.rows.map((r) => r.name)])).toEqual([
+      ['Foods', ['Rice', 'Old thing']],
+      ['Drinks', ['Black coffee']],
+      ['Snacks', []],
+      ['Supplements', ['Creatine']],
+    ]);
+    // A guess whose category was removed falls back to the first one.
+    expect(categoryOf({ name: 'Black coffee', category: null }, ['Foods', 'Snacks'])).toBe('Foods');
+  });
+
+  it('searches by every word in any order', () => {
+    expect(matchesSearch('Greek yoghurt 0% · Fage', 'yog fage')).toBe(true);
+    expect(matchesSearch('Greek yoghurt', 'greek milk')).toBe(false);
+    expect(matchesSearch('Anything', '  ')).toBe(true);
   });
 });

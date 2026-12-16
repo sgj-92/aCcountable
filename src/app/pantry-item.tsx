@@ -5,19 +5,31 @@ import { Alert, Text, TextInput, View } from 'react-native';
 import { CountStepper, FOOTER_SPACE, GramsField, Overline, SheetFooter, SourceBadge } from '@/components/sheet';
 import { Button, Card, Chip, ErrorText, Field, fmt, Loading, Row, Screen, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
-import { useMealSlots } from '@/hooks/use-profile';
+import { useMealSlots, useProfile } from '@/hooks/use-profile';
 import { useTheme } from '@/hooks/use-theme';
 import type { Meal } from '@/lib/api';
-import { deletePantryItem, getPantryItem, portionKcal, updatePantryItem, type PantryItem } from '@/lib/pantry';
+import {
+  categoryOf,
+  cleanCategory,
+  deletePantryItem,
+  getPantryItem,
+  MAX_CATEGORIES,
+  pantryCategories,
+  portionKcal,
+  savePantryCategories,
+  updatePantryItem,
+  type PantryItem,
+} from '@/lib/pantry';
 
 const num = (s: string) => (s.trim() === '' ? NaN : Number(s.replace(',', '.')));
 const SOURCE: Record<PantryItem['source'], string> = { ai: 'AI estimate', usda: 'USDA', off: 'Open Food Facts', manual: 'Your values' };
 
-/** Edit a pantry food: name, nutrition per 100 g, usual portion and usual meals. */
+/** Edit a pantry food: name, category, nutrition per 100 g, usual portion and usual meals. */
 export default function PantryItemScreen() {
   const c = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
   const slots = useMealSlots();
+  const { profile, reload: reloadProfile } = useProfile();
   const [item, setItem] = useState<PantryItem | null>(null);
   const [name, setName] = useState('');
   const [kcal, setKcal] = useState('');
@@ -26,6 +38,10 @@ export default function PantryItemScreen() {
   const [fat, setFat] = useState('');
   const [portion, setPortion] = useState('');
   const [meals, setMeals] = useState<Meal[]>([]);
+  /** The picked category; null until the food has loaded. */
+  const [category, setCategory] = useState<string | null>(null);
+  /** Typing a new category. */
+  const [newCat, setNewCat] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -40,6 +56,7 @@ export default function PantryItemScreen() {
         setFat(String(p.fat_100g));
         setPortion(String(p.portion_g));
         setMeals(p.meals);
+        setCategory(p.category ?? null);
       },
       (e) => setError(e instanceof Error ? e.message : String(e)),
     );
@@ -58,13 +75,26 @@ export default function PantryItemScreen() {
           ? 'Enter your usual portion in grams'
           : null;
   const unit = item.unit_name && item.unit_g ? { name: item.unit_name, grams: item.unit_g } : null;
+  const extra = category && !pantryCategories(profile?.pantry_categories).some((x) => x.toLowerCase() === category.toLowerCase()) ? [{ category }] : [];
+  const categories = pantryCategories(profile?.pantry_categories, [item, ...extra]);
+  const shownCategory = categoryOf({ name: name || item.name, category }, categories);
+  const typed = newCat != null ? cleanCategory(newCat) : null;
 
   async function save() {
     if (invalid) return;
     setBusy(true);
     setError(null);
     try {
+      // A category typed here joins the list everywhere.
+      const listed = pantryCategories(profile?.pantry_categories);
+      const picked = typed ?? category;
+      if (picked && profile && !listed.some((x) => x.toLowerCase() === picked.toLowerCase())) {
+        await savePantryCategories(profile.id, [...listed, picked]);
+        await reloadProfile();
+      }
       await updatePantryItem(item!.id, {
+        // Only stored once picked; until then it follows the name.
+        ...(picked !== (item!.category ?? null) ? { category: picked } : {}),
         name: name.trim().slice(0, 200),
         kcal_100g: v.kcal,
         protein_100g: v.p,
@@ -131,6 +161,38 @@ export default function PantryItemScreen() {
           </T>
         </Row>
 
+        <Overline>Category</Overline>
+        <Row style={{ flexWrap: 'wrap' }}>
+          {categories.map((cat) => (
+            <Chip
+              key={cat}
+              label={cat}
+              active={newCat == null && shownCategory === cat}
+              onPress={() => {
+                setNewCat(null);
+                setCategory(cat);
+              }}
+            />
+          ))}
+          {newCat == null && categories.length < MAX_CATEGORIES ? <Chip label="+ New" kind="add" onPress={() => setNewCat('')} /> : null}
+        </Row>
+        {newCat != null ? (
+          <Row gap={Spacing.sm}>
+            <TextInput
+              value={newCat}
+              onChangeText={setNewCat}
+              placeholder="New category, e.g. Supplements"
+              placeholderTextColor={c.text3}
+              selectionColor={c.accentLine}
+              autoFocus
+              maxLength={40}
+              accessibilityLabel="New category"
+              style={{ flex: 1, height: 44, backgroundColor: c.raised, color: c.text, borderRadius: 12, paddingHorizontal: 12, fontSize: 16 }}
+            />
+            <Button title="Cancel" size="S" variant="ghost" onPress={() => setNewCat(null)} />
+          </Row>
+        ) : null}
+
         <Overline>Usual portion</Overline>
         {unit ? (
           <CountStepper unit={unit} grams={Number.isFinite(v.g) ? v.g : unit.grams} onChange={(g) => setPortion(String(Math.round(g * 10) / 10))} />
@@ -149,7 +211,7 @@ export default function PantryItemScreen() {
           ))}
         </Row>
         <T variant="footnote" style={{ paddingHorizontal: 4 }}>
-          {meals.length ? 'Shown first in Add food at these meals.' : 'None picked: listed under “Any time”.'}
+          {meals.length ? 'Shown first in Add food at these meals.' : 'None picked: offered at any meal.'}
         </T>
 
         <Overline>Nutrition per 100 g</Overline>

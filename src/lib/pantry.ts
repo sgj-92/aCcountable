@@ -20,11 +20,13 @@ export interface PantryItem {
   meals: Meal[];
   source: 'ai' | 'usda' | 'off' | 'manual';
   source_ref: string | null;
+  /** The category it's filed under; null = worked out from the name (see `guessCategory`). */
+  category?: string | null;
 }
 
 export type NewPantryItem = Omit<PantryItem, 'id'>;
 
-const COLUMNS = 'id,name,kcal_100g,protein_100g,carbs_100g,fat_100g,portion_g,unit_name,unit_g,meals,source,source_ref';
+const COLUMNS = 'id,name,kcal_100g,protein_100g,carbs_100g,fat_100g,portion_g,unit_name,unit_g,meals,source,source_ref,category';
 const num = (v: unknown) => (v == null ? null : Number(v));
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
@@ -38,6 +40,7 @@ function normalise(r: PantryItem): PantryItem {
     portion_g: Number(r.portion_g),
     unit_g: num(r.unit_g),
     meals: (r.meals ?? []) as Meal[],
+    category: r.category ?? null,
   };
 }
 
@@ -74,6 +77,97 @@ export async function updatePantryItem(id: string, patch: Partial<NewPantryItem>
 
 export async function deletePantryItem(id: string): Promise<void> {
   const res = await supabase.from('pantry_items').delete().eq('id', id);
+  if (res.error) throw new Error(res.error.message);
+}
+
+// ───────────── categories ─────────────
+
+export const DEFAULT_CATEGORIES = ['Foods', 'Drinks', 'Snacks'] as const;
+export const MAX_CATEGORIES = 30;
+
+const DRINK =
+  /\b(water|coffee|latte|cappuccino|americano|espresso|macchiato|mocha|flat white|cortado|tea|chai|matcha|hot chocolate|cocoa|juice|smoothie|shake|milkshake|milk|cola|coke|pepsi|lemonade|soda|squash|cordial|tonic|beer|lager|ale|stout|cider|wine|prosecco|champagne|gin|vodka|rum|whisky|whiskey|tequila|kombucha|kefir|drink|red bull|monster|lucozade|electrolytes?)\b/g;
+const SNACK =
+  /\b(bars?|crisps|chocolate|biscuits?|cookies?|nuts|almonds|cashews|peanuts|pistachios|popcorn|pretzels?|crackers?|rice cakes?|muffins?|flapjacks?|sweets|gummies|jelly|haribo|cakes?|brownies?|doughnuts?|donuts?|protein balls?|trail mix|jerky|snacks?|kitkat|twix|wafers?)\b/g;
+
+/** Where in `text` the last match of `re` ends, or -1. */
+function lastMatch(re: RegExp, text: string): number {
+  let end = -1;
+  for (const m of text.matchAll(re)) end = (m.index ?? 0) + m[0].length;
+  return end;
+}
+
+/**
+ * Foods, Drinks or Snacks from a food's name. Only the food itself counts, not what it's
+ * "with" or its brand, and the last word wins: "chocolate milk" is a drink, "milk chocolate" a snack.
+ */
+export function guessCategory(name: string): (typeof DEFAULT_CATEGORIES)[number] {
+  const head = name.toLowerCase().split(/ · | with | w\/|\(|,| in | on /)[0];
+  const drink = lastMatch(DRINK, head);
+  const snack = lastMatch(SNACK, head);
+  if (drink < 0 && snack < 0) return 'Foods';
+  return drink > snack ? 'Drinks' : 'Snacks';
+}
+
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Tidies a category name; null when it's empty. */
+export function cleanCategory(name: string): string | null {
+  const t = name.replace(/\s+/g, ' ').trim().slice(0, 40);
+  return t ? t[0].toUpperCase() + t.slice(1) : null;
+}
+
+/**
+ * The categories to show, in order: the saved list (or the standard three), then any a food is
+ * filed under that the list doesn't have. Case doesn't matter; each appears once.
+ */
+export function pantryCategories(saved: string[] | null | undefined, items: Pick<PantryItem, 'category'>[] = []): string[] {
+  const out: string[] = [];
+  for (const c of [...(saved?.length ? saved : DEFAULT_CATEGORIES), ...items.map((i) => i.category ?? '')]) {
+    const t = cleanCategory(c);
+    if (t && !out.some((o) => same(o, t))) out.push(t);
+  }
+  return out.length ? out : [...DEFAULT_CATEGORIES];
+}
+
+/** The category a food shows under: its own, else the guess from its name, else the first one. */
+export function categoryOf(item: Pick<PantryItem, 'name' | 'category'>, categories: string[]): string {
+  const own = item.category ? categories.find((c) => same(c, item.category!)) : undefined;
+  if (own) return own;
+  const guess = guessCategory(item.name);
+  return categories.find((c) => same(c, guess)) ?? categories[0];
+}
+
+/** True when `name` matches every word of the search, in any order. */
+export function matchesSearch(name: string, query: string): boolean {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const n = name.toLowerCase();
+  return words.every((w) => n.includes(w));
+}
+
+/** Foods grouped by category, in category order, each food once. Empty categories are kept. */
+export function groupPantry<T extends Pick<PantryItem, 'name' | 'category'>>(
+  items: T[],
+  categories: string[],
+): { name: string; rows: T[] }[] {
+  const groups = categories.map((name) => ({ name, rows: [] as T[] }));
+  for (const item of items) {
+    const name = categoryOf(item, categories);
+    groups.find((g) => g.name === name)!.rows.push(item);
+  }
+  return groups;
+}
+
+/** Saves the category list on the profile. */
+export async function savePantryCategories(profileId: string, categories: string[]): Promise<void> {
+  const res = await supabase.from('profiles').update({ pantry_categories: categories }).eq('id', profileId);
+  if (res.error) throw new Error(res.error.message);
+}
+
+/** Files these foods under `category` (null = back to the guess from their name). */
+export async function setPantryCategory(ids: string[], category: string | null): Promise<void> {
+  if (ids.length === 0) return;
+  const res = await supabase.from('pantry_items').update({ category }).in('id', ids);
   if (res.error) throw new Error(res.error.message);
 }
 
