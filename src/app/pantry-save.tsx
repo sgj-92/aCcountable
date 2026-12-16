@@ -9,7 +9,7 @@ import { useAsync } from '@/hooks/use-async';
 import { useMealSlots } from '@/hooks/use-profile';
 import { useTheme } from '@/hooks/use-theme';
 import { getFoods, type FoodEntry, type Meal } from '@/lib/api';
-import { pantryFromEntry, savePantryDrafts, type NewPantryItem } from '@/lib/pantry';
+import { pantryFromEntry, pantryFromGroup, savePantryDrafts, type NewPantryItem } from '@/lib/pantry';
 import { notifyPantrySaved } from '@/lib/pantry-notice';
 
 interface Draft {
@@ -24,11 +24,13 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 
 /**
  * Diary foods on their way to the pantry: change the name, the usual portion and the meals it's
- * for, or leave one out, before anything is saved.
+ * for, or leave one out, before anything is saved. With ?group=<name> the foods are a group from
+ * the diary, saved as one pantry food (1 serving of everything in it).
  */
 export default function PantrySaveScreen() {
   const c = useTheme();
-  const params = useLocalSearchParams<{ ids?: string }>();
+  const params = useLocalSearchParams<{ ids?: string; group?: string }>();
+  const group = params.group?.trim() || null;
   const ids = (params.ids ?? '').split(',').filter(Boolean);
   const slots = useMealSlots();
   const { data: entries, error: loadError } = useAsync(() => getFoods(ids), `pantry-save:${params.ids}`);
@@ -40,8 +42,12 @@ export default function PantrySaveScreen() {
     return <Screen padTop={false}>{loadError ? <ErrorText message={loadError} /> : <Loading />}</Screen>;
   }
 
-  const rows = entries.map((e) => {
-    const base = pantryFromEntry(e);
+  // A group is one row: a stand-in entry named after it, with everything in it added up.
+  const sources: { entry: FoodEntry; base: NewPantryItem | null }[] =
+    group && entries.length
+      ? [{ entry: { ...entries[0], id: 'group', name: group, grams: null }, base: pantryFromGroup(group, entries) }]
+      : entries.map((e) => ({ entry: e, base: pantryFromEntry(e) }));
+  const rows = sources.map(({ entry: e, base }) => {
     const draft: Draft = {
       name: base?.name ?? e.name,
       grams: base ? String(base.portion_g) : '',
@@ -86,7 +92,9 @@ export default function PantrySaveScreen() {
       <Stack.Screen options={{ title: 'Save to pantry' }} />
       <Screen padTop={false} padBottom={FOOTER_SPACE + Spacing.xl}>
         <T variant="footnote" style={{ paddingHorizontal: 4 }}>
-          Set the portion you usually have. Calories and macros follow the amount you change it to.
+          {group
+            ? `Everything in ${group} saved as one food, 1 serving: ${entries.map((e) => e.name).join(', ')}. Change the servings if you usually have more or less.`
+            : 'Set the portion you usually have. Calories and macros follow the amount you change it to.'}
         </T>
         {rows.map((r) => (
           <FoodDraft key={r.entry.id} entry={r.entry} base={r.base} draft={r.draft} slots={slots} onChange={(p) => set(r.entry.id, p)} />

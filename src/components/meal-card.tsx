@@ -716,7 +716,7 @@ function GroupRow({
             <FoodRow key={e.id} entry={e} slots={slots} onChanged={onChanged} boxed={boxed} readOnly={readOnly} onComment={onComment} />
           ))}
           {readOnly ? null : (
-            <View style={{ flexDirection: 'row', gap: Spacing.lg, paddingVertical: 8, paddingLeft: 4 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: Spacing.lg, rowGap: 10, paddingVertical: 8, paddingLeft: 4 }}>
               <Pressable
                 accessibilityRole="button"
                 hitSlop={6}
@@ -728,6 +728,15 @@ function GroupRow({
               <Pressable accessibilityRole="button" onPress={edit} hitSlop={6}>
                 <T variant="footnote" color={c.accentText} style={{ fontWeight: '700' }}>
                   Rename or ungroup
+                </T>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Save ${name} to your pantry`}
+                hitSlop={6}
+                onPress={() => router.push({ pathname: '/pantry-save', params: { ids: entries.map((e) => e.id).join(','), group: name } })}>
+                <T variant="footnote" color={c.accentText} style={{ fontWeight: '700' }}>
+                  Save to pantry
                 </T>
               </Pressable>
             </View>

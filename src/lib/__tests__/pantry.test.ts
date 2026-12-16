@@ -8,6 +8,7 @@ import {
   matchesSearch,
   pantryCategories,
   pantryFromEntry,
+  pantryFromGroup,
   pantrySavedMessage,
   pantryToFood,
   pantryToPlanRow,
@@ -137,5 +138,38 @@ describe('pantry categories', () => {
     expect(matchesSearch('Greek yoghurt 0% · Fage', 'yog fage')).toBe(true);
     expect(matchesSearch('Greek yoghurt', 'greek milk')).toBe(false);
     expect(matchesSearch('Anything', '  ')).toBe(true);
+  });
+});
+
+describe('pantryFromGroup', () => {
+  const food = (name: string, kcal: number, p: number, grams: number | null) => ({
+    name,
+    meal: 'snack' as const,
+    kcal,
+    protein_g: p,
+    carbs_g: 10,
+    fat_g: 5,
+    grams,
+    source: 'photo' as const,
+    source_ref: null,
+  });
+
+  it('adds a weighed group up into one serving of its total weight', () => {
+    const g = pantryFromGroup('Protein Shake', [food('Milk', 171, 9, 268), food('Whey', 265, 50, 65), food('Strawberries', 49, 1, 139)])!;
+    expect(g).toMatchObject({ name: 'Protein Shake', portion_g: 472, unit_name: 'serving', unit_g: 472, meals: ['snack'], source: 'ai' });
+    expect(Math.round((g.kcal_100g * g.portion_g) / 100)).toBeCloseTo(485, -1);
+    expect(Math.round((g.protein_100g * g.portion_g) / 100)).toBe(60);
+  });
+
+  it('still makes one serving when a food has no weight', () => {
+    const g = pantryFromGroup('Beef mince w/ cheese', [food('Mince', 600, 50, 200), { ...food('Cheese', 133, 11, null), source: 'manual' as const }])!;
+    expect(g.unit_name).toBe('serving');
+    expect(g.unit_g).toBe(g.portion_g);
+    expect(g.source).toBe('manual');
+    expect(Math.round((g.kcal_100g * g.portion_g) / 100)).toBeCloseTo(733, -1);
+  });
+
+  it('has nothing to save for an empty group', () => {
+    expect(pantryFromGroup('Empty', [])).toBeNull();
   });
 });

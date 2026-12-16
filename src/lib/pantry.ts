@@ -260,6 +260,32 @@ export function pantryFromEntry(e: Pick<FoodEntry, 'name' | 'meal' | 'kcal' | 'p
 }
 
 /**
+ * A group from your diary ("Protein Shake": milk, whey, fruit…) as one pantry food: everything in
+ * it added up, kept as 1 serving. The serving weighs what the foods weighed when they all were.
+ */
+export function pantryFromGroup(
+  name: string,
+  entries: Parameters<typeof pantryFromEntry>[0][],
+): NewPantryItem | null {
+  if (entries.length === 0) return null;
+  const total = (k: 'kcal' | 'protein_g' | 'carbs_g' | 'fat_g') => entries.reduce((s, e) => s + Math.max(0, Number(e[k]) || 0), 0);
+  const weighed = entries.every((e) => e.grams != null && Number(e.grams) > 0);
+  const sources = new Set(entries.map((e) => e.source));
+  const item = pantryFromEntry({
+    name: name.trim() || entries[0].name,
+    meal: entries[0].meal,
+    kcal: total('kcal'),
+    protein_g: total('protein_g'),
+    carbs_g: total('carbs_g'),
+    fat_g: total('fat_g'),
+    grams: weighed ? entries.reduce((s, e) => s + Number(e.grams), 0) : null,
+    source: sources.size === 1 && sources.has('photo') ? 'photo' : 'manual',
+    source_ref: null,
+  });
+  return item && { ...item, unit_name: 'serving', unit_g: item.portion_g };
+}
+
+/**
  * Saves foods to the pantry. A food already there (same name, any case) is updated, keeping the
  * meals it was saved for; the same food twice in one go is saved once.
  */
