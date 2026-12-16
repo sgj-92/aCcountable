@@ -46,7 +46,10 @@ export function TrainingPlanCard({
 
   return (
     <View style={{ gap: Spacing.sm }}>
-      <Pressable accessibilityRole="button" accessibilityHint="Opens your training plan" onPress={() => router.push('/training-plan')}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityHint="Opens Training on the Plan tab"
+        onPress={() => router.navigate({ pathname: '/plan', params: { view: 'training', at: String(Date.now()) } })}>
         <Row style={{ justifyContent: 'space-between', paddingHorizontal: 4 }}>
           <T variant="footnote" style={{ fontWeight: '700', letterSpacing: 0.6, textTransform: 'uppercase' }}>
             Training plan · week {week}

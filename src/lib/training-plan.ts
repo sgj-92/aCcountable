@@ -94,6 +94,18 @@ export async function listCoachChat(): Promise<CoachChatMessage[]> {
   return res.data as CoachChatMessage[];
 }
 
+/** The coach's latest reply (for the Plan tab's coach box), or null. */
+export async function latestCoachMessage(): Promise<CoachChatMessage | null> {
+  const res = await supabase
+    .from('coach_chat')
+    .select('id,role,content,changes,proposal,created_at')
+    .eq('role', 'assistant')
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return res.error ? null : ((res.data as CoachChatMessage | null) ?? null);
+}
+
 export async function clearCoachChat(): Promise<void> {
   const res = await supabase.from('coach_chat').delete().gte('created_at', '1970-01-01');
   if (res.error) throw new Error(res.error.message);

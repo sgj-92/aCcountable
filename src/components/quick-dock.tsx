@@ -57,7 +57,7 @@ export function QuickActions({
             ...(onBuildMeal ? [{ label: 'Build a meal (scan each food)', onPress: onBuildMeal }] : []),
             ...(onLogDay ? [{ label: 'Write out your day', onPress: onLogDay }] : []),
             { label: 'Log session', onPress: onLogSession },
-            { label: 'Training plan & coach', onPress: () => router.push('/training-plan') },
+            { label: 'Training plan & coach', onPress: () => router.navigate({ pathname: '/plan', params: { view: 'training', at: String(Date.now()) } }) },
             { label: 'Weigh in', onPress: onWeighIn },
           ])
         }

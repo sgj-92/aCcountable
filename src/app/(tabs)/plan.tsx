@@ -1,5 +1,5 @@
-import { router } from 'expo-router';
-import { useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useState } from 'react';
 import { Alert, Pressable, RefreshControl, Text, TextInput, View } from 'react-native';
 import Animated, { FadeInDown, LinearTransition } from 'react-native-reanimated';
 
@@ -8,11 +8,15 @@ import { Overline } from '@/components/sheet';
 import { Skeleton } from '@/components/skeleton';
 import { CalendarSheet } from '@/components/calendar-sheet';
 import { TabHeader } from '@/components/tab-header';
-import { Button, Card, ErrorText, fmt, Loading, Num, Row, Screen, T } from '@/components/ui';
+import { Button, Card, ErrorText, fmt, Loading, Num, Row, Screen, Segmented, T } from '@/components/ui';
+import { PlanTraining } from '@/components/plan-training';
+import { ProgramRow } from '@/components/program-row';
 import { Radius, Spacing } from '@/constants/theme';
 import { useAsync } from '@/hooks/use-async';
 import { useCountUp } from '@/hooks/use-count-up';
 import { useTheme } from '@/hooks/use-theme';
+import { usePlanView } from '@/hooks/use-plan-view';
+import { getProgram } from '@/lib/program';
 import { DayTypePicker } from '@/components/day-type-picker';
 import { OutlineList } from '@/components/outline-list';
 import { WeekCard } from '@/components/week-card';
@@ -35,9 +39,20 @@ import { addOutlines, listOutlines } from '@/lib/outlines';
 const EXAMPLE =
   'Breakfast: oats, whey, blueberries\nLunch: chicken, rice, broccoli, olive oil\nSnack: Greek yoghurt, honey\nDinner: salmon, potatoes, green beans';
 
+/**
+ * The Plan tab: everything planned, by day. Training: the coach's training plan (the week, the
+ * day's sessions) and the coach. Food: the day type, your Program, the day's meals and amounts.
+ * Opened with `view` (training or food) to show that half; `at` makes a repeat link count.
+ */
 export default function PlanScreen() {
   const c = useTheme();
   const [date, setDate] = useState(today());
+  const [view, setView] = usePlanView();
+  const params = useLocalSearchParams<{ view?: string; at?: string }>();
+  useEffect(() => {
+    if (params.view === 'training' || params.view === 'food') setView(params.view);
+  }, [params.view, params.at, setView]);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [listing, setListing] = useState(false);
@@ -49,8 +64,13 @@ export default function PlanScreen() {
   const [calendarOpen, setCalendarOpen] = useState(false);
 
   const { data, error, reload, refreshing, refresh } = useAsync(async () => {
-    const [week, items, outlines] = await Promise.all([loadWeek(date), listPlanItems(date), listOutlines(date)]);
-    return { week, items, outlines };
+    const [week, items, outlines, program] = await Promise.all([
+      loadWeek(date),
+      listPlanItems(date),
+      listOutlines(date),
+      getProgram().catch(() => null),
+    ]);
+    return { week, items, outlines, program };
   }, date);
 
   const stepper = (
@@ -64,24 +84,46 @@ export default function PlanScreen() {
     />
   );
   const calendar = <CalendarSheet visible={calendarOpen} value={date} onPick={setDate} onClose={() => setCalendarOpen(false)} />;
+  const switcher = (
+    <Segmented
+      value={view}
+      onChange={setView}
+      options={[
+        { label: 'Training', value: 'training' },
+        { label: 'Food', value: 'food' },
+      ]}
+    />
+  );
+
+  if (view === 'training') {
+    return (
+      <Screen padBottom={120} refreshControl={<RefreshControl refreshing={false} onRefresh={() => setRefreshKey((k) => k + 1)} />}>
+        {stepper}
+        {switcher}
+        <PlanTraining date={date} onPickDate={setDate} refreshKey={refreshKey} />
+        {calendar}
+      </Screen>
+    );
+  }
 
   if (!data) {
     return (
       <Screen>
         {stepper}
+        {switcher}
         {calendar}
         {error ? <ErrorText message={error} /> : <Loading />}
       </Screen>
     );
   }
 
-  const { week: weekData, items, outlines } = data;
+  const { week: weekData, items, outlines, program } = data;
   const profile = weekData.profile;
   const food = weekData.food.filter((f) => f.date === date);
   const slots = resolveSlots(profile.meal_slots);
   // Same target as Today: base + training, after weekly balancing.
-  const view = computeWeek(weekData, today());
-  const day = view?.days[date];
+  const weekView = computeWeek(weekData, today());
+  const day = weekView?.days[date];
   const target: Macros | null = day
     ? { kcal: day.adjusted, protein_g: day.proteinG, carbs_g: day.carbsG, fat_g: day.fatG }
     : null;
@@ -227,8 +269,9 @@ export default function PlanScreen() {
   return (
     <Screen padBottom={120} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}>
       {stepper}
+      {switcher}
       <ErrorText message={error ?? actionError} />
-      {view ? <WeekCard view={view} date={date} profile={profile} /> : null}
+      {weekView ? <WeekCard view={weekView} date={date} profile={profile} /> : null}
       {isProfileComplete(profile) ? (
         <DayTypePicker
           date={date}
@@ -238,6 +281,7 @@ export default function PlanScreen() {
           title="Day type"
         />
       ) : null}
+      {isProfileComplete(profile) ? <ProgramRow program={program} date={date} dayTypes={weekData.dayTypes} /> : null}
 
       {!isProfileComplete(profile) || !target ? (
         <Card hero>

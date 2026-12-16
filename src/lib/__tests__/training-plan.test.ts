@@ -9,6 +9,7 @@ import {
   planWeek,
   sessionState,
   touchesDraft,
+  weekStrip,
   weekDays,
   type PlanSession,
 } from '../training-plan-logic';
@@ -132,5 +133,19 @@ describe('touchesDraft', () => {
     expect(touchesDraft([{ kind: 'update', text: 'Moved Padel to Thu 7 Jan' }])).toBe(false);
     expect(touchesDraft([{ kind: 'plan', text: 'Started: Padel + fat loss' }])).toBe(false);
     expect(touchesDraft(null)).toBe(false);
+  });
+});
+
+describe('weekStrip', () => {
+  it('marks each day of the week by how its sessions stand', () => {
+    const s = (date: string, status: PlanSession['status']) => ({ date, status });
+    const days = weekStrip(
+      [s('2026-12-14', 'done'), s('2026-12-15', 'planned'), s('2026-12-16', 'planned'), s('2026-12-17', 'skipped'), s('2026-12-19', 'done'), s('2026-12-19', 'swapped')],
+      '2026-12-17',
+      '2026-12-16',
+    );
+    expect(days.map((d) => d.date)).toEqual(['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20']);
+    expect(days.map((d) => d.mark)).toEqual(['done', 'missed', 'planned', 'skipped', 'rest', 'done', 'rest']);
+    expect(days[5].count).toBe(2);
   });
 });

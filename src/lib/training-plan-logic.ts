@@ -156,3 +156,23 @@ export function coachBlocks(text: string): { bullet: boolean; parts: { text: str
 export function touchesDraft(changes: { kind: string; text: string }[] | null | undefined): boolean {
   return (changes ?? []).some((ch) => ch.kind === 'draft' || ch.text.endsWith(' (draft)'));
 }
+
+export type DayMark = 'rest' | 'done' | 'missed' | 'planned' | 'skipped';
+
+/**
+ * The Monday-to-Sunday week around `date`, each day marked by how its sessions stand: done
+ * (all done or swapped), missed (one still open in the past), planned (still to do), skipped
+ * (all skipped), or rest (nothing planned).
+ */
+export function weekStrip(sessions: Pick<PlanSession, 'date' | 'status'>[], date: string, today: string): { date: string; mark: DayMark; count: number }[] {
+  const monday = mondayOf(date);
+  return Array.from({ length: 7 }, (_, i) => {
+    const d = addDaysISO(monday, i);
+    const own = sessions.filter((s) => s.date === d);
+    let mark: DayMark = 'rest';
+    if (own.some((s) => s.status === 'planned')) mark = d < today ? 'missed' : 'planned';
+    else if (own.length && own.every((s) => s.status === 'skipped')) mark = 'skipped';
+    else if (own.length) mark = 'done';
+    return { date: d, mark, count: own.length };
+  });
+}

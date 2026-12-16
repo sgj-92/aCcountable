@@ -371,8 +371,7 @@ export default function ProfileScreen() {
             </T>
           </SubSection>
           <View style={{ gap: 0, borderTopWidth: 1, borderTopColor: c.line }}>
-            <NavRow icon="clock" title="Day types" meta="Agreed days: targets, training and meals" onPress={() => router.push('/day-types')} />
-            <NavRow icon="calendar" title="Program" meta="The weeks you’re following, a day type each day" onPress={() => router.push('/program')} divider />
+            <NavRow icon="clock" title="Day types" meta="Agreed days: targets, training and meals (your Program is on the Plan tab)" onPress={() => router.push('/day-types')} />
           </View>
         </CollapsibleSection>
 
@@ -483,8 +482,7 @@ export default function ProfileScreen() {
 
         <CollapsibleSection id="profile-devices" title="Training & connected apps" icon="stopwatch" summary={devicesSummary(whoop, ledgerOn)}>
           <View style={{ gap: 0 }}>
-            <NavRow icon="calendar" title="Training plan & coach" meta="Plan your weeks with the AI coach and track them" onPress={() => router.push('/training-plan')} />
-            <Row gap={Spacing.md} style={{ minHeight: 56, borderTopWidth: 1, borderTopColor: c.line }}>
+            <Row gap={Spacing.md} style={{ minHeight: 56 }}>
               <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: c.raised, alignItems: 'center', justifyContent: 'center' }}>
                 <Icon name="stopwatch" size={18} color={c.text2} />
               </View>
