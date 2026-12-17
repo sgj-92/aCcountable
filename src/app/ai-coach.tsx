@@ -371,7 +371,9 @@ function Bubble({ message: m, answering, onAnswer }: { message: CoachChatMessage
   const draft = touchesDraft(m.changes);
   const color = mine ? c.onAccent : c.text;
   return (
-    <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: mine ? '84%' : '94%', gap: 6 }}>
+    // Coach replies get a set width: sized to their content, the wrapping text measured as zero wide
+    // on iOS and Android and wrapped after every letter.
+    <View style={[{ gap: 6 }, mine ? { alignSelf: 'flex-end', maxWidth: '84%' } : { alignSelf: 'flex-start', width: '94%' }]}>
       <View
         style={{
           backgroundColor: mine ? c.accent : c.surface,
@@ -388,7 +390,7 @@ function Bubble({ message: m, answering, onAnswer }: { message: CoachChatMessage
           coachBlocks(m.content).map((b, i) => (
             <View key={i} style={{ flexDirection: 'row', gap: 6, paddingLeft: b.bullet ? 4 : 0 }}>
               {b.bullet ? <Text style={{ color, fontSize: 16, lineHeight: 22 }}>•</Text> : null}
-              <Text style={{ color, fontSize: 16, lineHeight: 22, flex: 1 }}>
+              <Text style={{ color, fontSize: 16, lineHeight: 22, flexShrink: 1 }}>
                 {b.parts.map((p, j) => (
                   <Text key={j} style={p.bold ? { fontWeight: '700' } : undefined}>
                     {p.text}
