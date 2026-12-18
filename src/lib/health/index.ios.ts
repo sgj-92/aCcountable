@@ -1,4 +1,4 @@
-// Apple Health (HealthKit) for iPhone: workouts and weight in, the day's food out.
+// Apple Health (HealthKit) for iPhone: workouts and weight in; the day's food and weigh-ins out.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   deleteObjects,
@@ -37,7 +37,7 @@ export const health: HealthBridge = {
         'HKQuantityTypeIdentifierActiveEnergyBurned',
         'HKQuantityTypeIdentifierStepCount',
       ],
-      toShare: FOOD.map((f) => f.id),
+      toShare: [...FOOD.map((f) => f.id), 'HKQuantityTypeIdentifierBodyMass'],
     });
   },
   async workouts(from, to) {
@@ -58,7 +58,7 @@ export const health: HealthBridge = {
       unit: 'kg',
       filter: { date: { startDate: from, endDate: to } },
     });
-    return samples.map((s) => ({ at: new Date(s.startDate), kg: s.quantity }));
+    return samples.map((s) => ({ at: new Date(s.startDate), kg: s.quantity, ours: s.metadata?.AccountableWeighIn != null }));
   },
   async steps(days) {
     const now = new Date();
@@ -97,6 +97,14 @@ export const health: HealthBridge = {
       if (saved?.uuid) uuids[f.id] = saved.uuid;
     }
     await AsyncStorage.setItem(writtenKey(day.date), JSON.stringify({ sig, uuids })).catch(() => {});
+  },
+  canWriteWeight: true,
+  async writeWeight(date, kg, at) {
+    const saved = await saveQuantitySample('HKQuantityTypeIdentifierBodyMass', 'kg', kg, at, at, { AccountableWeighIn: date });
+    return saved?.uuid ?? null;
+  },
+  async deleteWeight(id) {
+    await deleteObjects('HKQuantityTypeIdentifierBodyMass', { uuids: [id] });
   },
 };
 export type * from './types';

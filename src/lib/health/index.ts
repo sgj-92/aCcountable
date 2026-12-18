@@ -9,5 +9,8 @@ export const health: HealthBridge = {
   weights: async () => [],
   steps: async () => [],
   writeDay: async () => {},
+  canWriteWeight: false,
+  writeWeight: async () => null,
+  deleteWeight: async () => {},
 };
 export type * from './types';

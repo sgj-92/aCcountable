@@ -55,7 +55,8 @@ export function toWorkoutRows(
 export function weighInsToAdd(weights: HealthWeight[], have: Set<string>): { date: string; kg: number }[] {
   const latest = new Map<string, HealthWeight>();
   for (const w of weights) {
-    if (!(w.kg >= 30 && w.kg <= 300)) continue;
+    // Never read back a weigh-in aCcountable wrote (one deleted here would come straight back).
+    if (w.ours || !(w.kg >= 30 && w.kg <= 300)) continue;
     const d = localDate(w.at);
     if (have.has(d)) continue;
     const prev = latest.get(d);
@@ -64,6 +65,46 @@ export function weighInsToAdd(weights: HealthWeight[], have: Set<string>): { dat
   return [...latest.entries()]
     .map(([date, w]) => ({ date, kg: Math.round(w.kg * 100) / 100 }))
     .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** A weigh-in written to Health (or one that came from it), by date. */
+export interface WrittenWeight {
+  kg: number;
+  /** The Health sample aCcountable wrote; absent when the weight was already in Health. */
+  id?: string;
+}
+
+/**
+ * Weigh-ins to write to Health, and samples to take back out. A weigh-in is written when it's
+ * new or its weight changed since it was written, unless Health already has that weight that day
+ * (it came from Health, or a scale got there first). A sample aCcountable wrote goes when its
+ * weigh-in was deleted or changed. Only days from `since` on are looked at.
+ */
+export function weightsToWrite(
+  weighIns: { date: string; kg: number }[],
+  written: Record<string, WrittenWeight>,
+  inHealth: HealthWeight[],
+  since: string,
+): { write: { date: string; kg: number }[]; remove: { date: string; id: string }[]; known: Record<string, WrittenWeight> } {
+  const close = (a: number, b: number) => Math.abs(a - b) < 0.05;
+  const known: Record<string, WrittenWeight> = {};
+  for (const [d, w] of Object.entries(written)) if (d >= since) known[d] = w;
+  const write: { date: string; kg: number }[] = [];
+  const remove: { date: string; id: string }[] = [];
+  const logged = new Map(weighIns.filter((w) => w.date >= since).map((w) => [w.date, Math.round(w.kg * 100) / 100]));
+  for (const [date, prev] of Object.entries(known)) {
+    const kg = logged.get(date);
+    if (kg != null && close(kg, prev.kg)) continue;
+    if (prev.id) remove.push({ date, id: prev.id });
+    delete known[date];
+  }
+  for (const [date, kg] of logged) {
+    if (known[date]) continue;
+    if (inHealth.some((h) => !h.ours && localDate(h.at) === date && close(h.kg, kg))) known[date] = { kg };
+    else write.push({ date, kg });
+  }
+  write.sort((a, b) => a.date.localeCompare(b.date));
+  return { write, remove, known };
 }
 
 /**

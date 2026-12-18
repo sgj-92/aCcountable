@@ -9,6 +9,7 @@ import {
   toWorkoutRows,
   unusedWorkouts,
   weighInsToAdd,
+  weightsToWrite,
 } from '../health-sync-logic';
 import type { TrainingSession } from '../api';
 import type { WhoopWorkout } from '../whoop';
@@ -150,5 +151,53 @@ describe('padel logged as "Other"', () => {
       'From Apple Health',
     );
     expect(out.map((d) => [d.keep.id, d.drop.id, d.confirm])).toEqual([['padel', 'other', false]]);
+  });
+});
+
+describe('weightsToWrite', () => {
+  const at = (date: string, h = 7) => new Date(`${date}T0${h}:00:00`);
+
+  it('writes new weigh-ins, skipping ones Health already has', () => {
+    const r = weightsToWrite(
+      [
+        { date: '2026-12-10', kg: 98.4 },
+        { date: '2026-12-11', kg: 98.1 },
+        { date: '2026-11-01', kg: 101 },
+      ],
+      {},
+      [{ at: at('2026-12-10'), kg: 98.4 }],
+      '2026-11-18',
+    );
+    expect(r.write).toEqual([{ date: '2026-12-11', kg: 98.1 }]);
+    expect(r.remove).toEqual([]);
+    expect(r.known).toEqual({ '2026-12-10': { kg: 98.4 } });
+  });
+
+  it('leaves written weigh-ins alone and replaces a changed one', () => {
+    const r = weightsToWrite(
+      [
+        { date: '2026-12-10', kg: 98.4 },
+        { date: '2026-12-11', kg: 97.9 },
+      ],
+      { '2026-12-10': { kg: 98.4, id: 'a' }, '2026-12-11': { kg: 98.1, id: 'b' } },
+      [
+        { at: at('2026-12-10'), kg: 98.4, ours: true },
+        { at: at('2026-12-11'), kg: 98.1, ours: true },
+      ],
+      '2026-11-18',
+    );
+    expect(r.remove).toEqual([{ date: '2026-12-11', id: 'b' }]);
+    expect(r.write).toEqual([{ date: '2026-12-11', kg: 97.9 }]);
+    expect(r.known).toEqual({ '2026-12-10': { kg: 98.4, id: 'a' } });
+  });
+
+  it('takes a deleted weigh-in back out, but never one that came from Health', () => {
+    const r = weightsToWrite([], { '2026-12-10': { kg: 98.4, id: 'a' }, '2026-12-09': { kg: 98.6 } }, [], '2026-11-18');
+    expect(r.remove).toEqual([{ date: '2026-12-10', id: 'a' }]);
+    expect(r.known).toEqual({});
+  });
+
+  it('does not read back what aCcountable wrote', () => {
+    expect(weighInsToAdd([{ at: at('2026-12-12'), kg: 98, ours: true }], new Set())).toEqual([]);
   });
 });

@@ -13,6 +13,7 @@ import {
   getOtherAs,
   healthEnabled,
   healthName,
+  healthWritesWeight,
   lastHealthSync,
   setOtherAs,
   syncHealth,
@@ -131,8 +132,8 @@ export function HealthRow({ profile }: { profile: Profile }) {
             {on == null
               ? 'Checking…'
               : on
-                ? `Linked: workouts and weight in, your food out${last ? ` · synced ${ago(last)}` : ''}`
-                : 'Workouts and weight in, your daily food out'}
+                ? `Linked: workouts and weight in, your ${healthWritesWeight ? 'food and weigh-ins' : 'food'} out${last ? ` · synced ${ago(last)}` : ''}`
+                : `Workouts and weight in, your daily food${healthWritesWeight ? ' and weigh-ins' : ''} out`}
           </T>
         </View>
       </Row>

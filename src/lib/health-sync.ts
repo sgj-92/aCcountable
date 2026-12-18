@@ -7,6 +7,7 @@
  * - Weight in: fills days with no weigh-in yet; the profile weight follows the trend.
  * - Steps in: the last week's, for your groups.
  * - Food out: each day's calories and macros, replaced whenever they change.
+ * - Weigh-ins out (Apple Health): those logged here or in Ledger, kept in step when changed or deleted.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -34,7 +35,9 @@ import {
   toWorkoutRows,
   unusedWorkouts,
   weighInsToAdd,
+  weightsToWrite,
   type DayWorkout,
+  type WrittenWeight,
 } from './health-sync-logic';
 import { ACTIVITY_LABELS, bmr, type Activity } from './nutrition';
 import { statsFor } from './targets';
@@ -46,10 +49,18 @@ const LAST_SYNC = 'health-last-sync';
 const PROCESSED = 'health-processed';
 const OTHER_AS = 'health-other-as';
 const STEPS_ASKED = 'health-steps-asked';
+/** Weigh-ins written to Health, by date (see weightsToWrite). */
+const WEIGHTS_WRITTEN = 'health-weights-written';
+/** Linked before weigh-ins were written: asked once more for access. */
+const WEIGHT_ASKED = 'health-weight-write-asked';
+/** How far back weigh-ins are kept in step with Health. */
+const WEIGHT_DAYS = 30;
 /** Don't read Health more often than this, unless asked. */
 const MIN_GAP_MS = 10 * 60 * 1000;
 
 export const healthName = health.name;
+/** Weigh-ins go to Health too (Apple Health only, for now). */
+export const healthWritesWeight = health.canWriteWeight;
 
 export async function healthEnabled(): Promise<boolean> {
   if (!health.name) return false;
@@ -81,7 +92,7 @@ async function learnOtherAs(activity: Activity) {
 export async function connectHealth(): Promise<boolean> {
   if (!(await health.available())) return false;
   const ok = await health.connect();
-  if (ok) await AsyncStorage.multiSet([[ENABLED, '1'], [STEPS_ASKED, '1']]).catch(() => {});
+  if (ok) await AsyncStorage.multiSet([[ENABLED, '1'], [STEPS_ASKED, '1'], [WEIGHT_ASKED, '1']]).catch(() => {});
   return ok;
 }
 
@@ -253,12 +264,64 @@ async function run(profile: Profile, force: boolean): Promise<HealthSyncResult |
     if (latest) await updateProfile(profile.id, { weight_kg: Math.round(latest.trend * 10) / 10 });
   }
   result.weighIns = toAdd.length;
+  await syncWeightsToHealth();
 
   // ── steps ──
   await syncSteps();
 
   await AsyncStorage.setItem(LAST_SYNC, now.toISOString()).catch(() => {});
   return result;
+}
+
+let writingWeights: Promise<void> | null = null;
+
+/**
+ * Writes weigh-ins logged in aCcountable or Ledger to Health, replacing one whose weight changed
+ * and removing one that was deleted. Quiet when Health isn't linked or can't take weights.
+ */
+export function syncWeightsToHealth(): Promise<void> {
+  return (writingWeights ??= writeWeights()
+    .catch(() => {})
+    .finally(() => {
+      writingWeights = null;
+    }));
+}
+
+async function writeWeights() {
+  if (!health.canWriteWeight || !(await healthEnabled())) return;
+  // Linked before weigh-ins were written: the system sheet lists just the new permission, once.
+  if ((await AsyncStorage.getItem(WEIGHT_ASKED).catch(() => null)) !== '1') {
+    await AsyncStorage.setItem(WEIGHT_ASKED, '1').catch(() => {});
+    await health.connect().catch(() => false);
+  }
+  const now = new Date();
+  const since = addDays(today(), -WEIGHT_DAYS);
+  const [y, m, d] = since.split('-').map(Number);
+  const [weighIns, inHealth, stored] = await Promise.all([
+    listWeighIns(since),
+    health.weights(new Date(y, m - 1, d), now),
+    AsyncStorage.getItem(WEIGHTS_WRITTEN).catch(() => null),
+  ]);
+  const plan = weightsToWrite(
+    weighIns.map((w) => ({ date: w.date, kg: w.weight_kg })),
+    stored ? (JSON.parse(stored) as Record<string, WrittenWeight>) : {},
+    inHealth,
+    since,
+  );
+  const known = plan.known;
+  const save = () => AsyncStorage.setItem(WEIGHTS_WRITTEN, JSON.stringify(known)).catch(() => {});
+  for (const r of plan.remove) await health.deleteWeight(r.id).catch(() => {});
+  try {
+    for (const w of plan.write) {
+      // Today's as it's logged; earlier days' (from Ledger, or filled in late) in the morning.
+      const at = w.date === today() ? now : new Date(`${w.date}T08:00:00`);
+      const id = await health.writeWeight(w.date, w.kg, at);
+      known[w.date] = id ? { kg: w.kg, id } : { kg: w.kg };
+    }
+  } finally {
+    // Access not given stops the writes; what was written so far is remembered.
+    await save();
+  }
 }
 
 /** Writes a day's food to Health (replacing what was written for it before). Quiet if it's off. */

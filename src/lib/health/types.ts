@@ -21,6 +21,8 @@ export interface HealthSteps {
 export interface HealthWeight {
   at: Date;
   kg: number;
+  /** Written by aCcountable (a weigh-in logged here or in Ledger). */
+  ours?: boolean;
 }
 
 /** A day's food, written to Health as one entry per nutrient. */
@@ -44,4 +46,10 @@ export interface HealthBridge {
   steps(days: number): Promise<HealthSteps[]>;
   /** Replaces what aCcountable wrote for that day. */
   writeDay(day: HealthDay): Promise<void>;
+  /** True where weigh-ins can be written (Apple Health). */
+  canWriteWeight: boolean;
+  /** Writes a weigh-in; returns the new sample's id. Throws when access wasn't given. */
+  writeWeight(date: string, kg: number, at: Date): Promise<string | null>;
+  /** Removes a weigh-in aCcountable wrote. */
+  deleteWeight(id: string): Promise<void>;
 }

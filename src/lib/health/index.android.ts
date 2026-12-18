@@ -108,5 +108,9 @@ export const health: HealthBridge = {
       },
     ]);
   },
+  // Needs the Health Connect weight-write permission, which means a new build.
+  canWriteWeight: false,
+  writeWeight: async () => null,
+  deleteWeight: async () => {},
 };
 export type * from './types';

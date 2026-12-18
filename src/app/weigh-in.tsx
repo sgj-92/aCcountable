@@ -17,6 +17,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { deleteWeighIn, getProfile, listWeighIns, saveWeighIn, updateProfile } from '@/lib/api';
 import { addDays, formatDay, today } from '@/lib/dates';
 import type { InsightLevel } from '@/lib/insights';
+import { syncWeightsToHealth } from '@/lib/health-sync';
 import { judgePace, weeklyRate, weightTrend } from '@/lib/weight';
 
 const MIN_KG = 30;
@@ -66,6 +67,7 @@ export default function WeighInScreen() {
     try {
       const value = Math.round(kg * 100) / 100;
       await saveWeighIn(date, value);
+      syncWeightsToHealth();
       // Keep the profile weight (which drives targets) on the smoothed trend, not the day's reading.
       const all = await listWeighIns(addDays(today(), -90));
       const latest = weightTrend(all).at(-1);
@@ -91,6 +93,7 @@ export default function WeighInScreen() {
         style: 'destructive',
         onPress: async () => {
           await deleteWeighIn(id).catch((e) => setError(String(e)));
+          syncWeightsToHealth();
           reload();
         },
       },
