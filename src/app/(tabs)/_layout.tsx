@@ -13,7 +13,11 @@ export default function TabsLayout() {
       blurEffect={scheme === 'dark' ? 'systemChromeMaterialDark' : 'systemChromeMaterialLight'}
       tintColor={c.accentText}
       iconColor={{ default: c.text2, selected: c.accentText }}
-      labelStyle={{ default: { color: c.text2 }, selected: { color: c.accentText } }}>
+      labelStyle={{ default: { color: c.text2 }, selected: { color: c.accentText } }}
+      // Android shows only the selected tab's name with five tabs unless told otherwise.
+      labelVisibilityMode="labeled"
+      indicatorColor={c.accentBg}
+      rippleColor={c.pressed}>
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Label>Today</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf={{ default: 'c.circle', selected: 'c.circle.fill' }} md="data_usage" />
