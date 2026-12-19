@@ -9,6 +9,7 @@ import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { listClosedDays, listDiaryDays, listLoggedDates } from '@/lib/api';
 import { addDays, parseISODate, today as todayISO, toISODate } from '@/lib/dates';
+import { motion } from '@/lib/motion';
 
 const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -89,10 +90,10 @@ export function CalendarSheet({
 
   return (
     <Modal visible={visible} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
-      <Animated.View entering={FadeIn.duration(160)} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'flex-end' }}>
+      <Animated.View entering={motion(FadeIn.duration(160))} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'flex-end' }}>
         <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={{ flex: 1 }} />
         <Animated.View
-          entering={SlideInDown.duration(240)}
+          entering={motion(SlideInDown.duration(240))}
           style={{
             backgroundColor: c.surface,
             borderTopLeftRadius: Radius.hero,

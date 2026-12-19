@@ -19,6 +19,7 @@ import { addDays, formatDay, today } from '@/lib/dates';
 import type { InsightLevel } from '@/lib/insights';
 import { syncWeightsToHealth } from '@/lib/health-sync';
 import { judgePace, weeklyRate, weightTrend } from '@/lib/weight';
+import { motion } from '@/lib/motion';
 
 const MIN_KG = 30;
 const MAX_KG = 250;
@@ -149,7 +150,7 @@ export default function WeighInScreen() {
 
       {saved ? (
         <Animated.View
-          entering={FadeInDown.duration(220)}
+          entering={motion(FadeInDown.duration(220))}
           accessibilityRole="summary"
           accessibilityLiveRegion="polite"
           style={{ minHeight: 44, borderRadius: Radius.md, backgroundColor: c.goodBg, flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, paddingHorizontal: Spacing.lg }}>

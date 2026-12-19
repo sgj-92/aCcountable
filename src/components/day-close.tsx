@@ -10,6 +10,7 @@ import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { addDays, today as todayISO } from '@/lib/dates';
 import { openDays } from '@/lib/program-logic';
+import { motion } from '@/lib/motion';
 
 /**
  * The end of the day: close it when you've finished logging (the numbers are final and you
@@ -44,7 +45,7 @@ export function DayStatusCard({
   return (
     <Card style={{ gap: Spacing.md, paddingVertical: 14 }}>
       {future ? null : closed ? (
-        <Animated.View entering={FadeIn.duration(200)}>
+        <Animated.View entering={motion(FadeIn.duration(200))}>
           <Row gap={Spacing.md} style={{ alignItems: 'center' }}>
             <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: c.goodBg, alignItems: 'center', justifyContent: 'center' }}>
               <Icon name="check" size={18} color={c.good} strokeWidth={2.6} />
@@ -57,7 +58,7 @@ export function DayStatusCard({
           </Row>
         </Animated.View>
       ) : (
-        <Animated.View entering={FadeIn.duration(200)} style={{ gap: Spacing.sm }}>
+        <Animated.View entering={motion(FadeIn.duration(200))} style={{ gap: Spacing.sm }}>
           <View>
             <T style={{ fontWeight: '600' }}>Finished logging {date === todayISO() ? 'today' : 'this day'}?</T>
             <T variant="footnote">
@@ -166,7 +167,7 @@ export function OpenDayNudge({
   };
 
   return (
-    <Animated.View key={latest} entering={FadeIn.duration(220)} exiting={FadeOut.duration(160)}>
+    <Animated.View key={latest} entering={motion(FadeIn.duration(220))} exiting={motion(FadeOut.duration(160))}>
       <Card style={{ gap: Spacing.sm, borderWidth: 1, borderColor: c.accentLine }}>
         <Row gap={Spacing.md} style={{ alignItems: 'flex-start' }}>
           <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: c.accentBg, alignItems: 'center', justifyContent: 'center' }}>

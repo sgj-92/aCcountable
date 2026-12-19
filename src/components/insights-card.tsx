@@ -10,6 +10,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { healthName } from '@/lib/health-sync';
 import type { Insight, InsightLevel } from '@/lib/insights';
 import { useWhoopEnabled } from '@/lib/whoop-pref';
+import { motion } from '@/lib/motion';
 
 const MAX = 5;
 
@@ -56,7 +57,7 @@ export function InsightsCard({ insights: all }: { insights: Insight[] }) {
       {shown.map((i, idx) => (
         <Animated.View
           key={i.id}
-          entering={FadeInDown.duration(220).delay(idx * 40)}
+          entering={motion(FadeInDown.duration(220).delay(idx * 40))}
           style={{
             flexDirection: 'row',
             gap: Spacing.md,

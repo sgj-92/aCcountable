@@ -28,6 +28,7 @@ import { addSlot, CLASSIC_SLOTS, MAX_MEALS, numberedSlots, resolveSlots, type Me
 import { LIFESTYLE_LABELS, type Goal, type Lifestyle, type Sex } from '@/lib/nutrition';
 import { signOut as endSession } from '@/lib/push';
 import { targetFor } from '@/lib/targets';
+import { motion } from '@/lib/motion';
 
 type Form = {
   display_name: string;
@@ -404,7 +405,7 @@ export default function ProfileScreen() {
               />
             </Row>
             {form.meal_slots.map((slot, i) => (
-              <Animated.View key={slot.key} entering={FadeIn.duration(180)} exiting={FadeOut.duration(160)} layout={LinearTransition}>
+              <Animated.View key={slot.key} entering={motion(FadeIn.duration(180))} exiting={motion(FadeOut.duration(160))} layout={motion(LinearTransition)}>
                 <Row gap={Spacing.sm}>
                   <TextInput
                     value={slot.label}
@@ -449,7 +450,7 @@ export default function ProfileScreen() {
               />
             </Row>
             {form.fasting ? (
-              <Animated.View entering={FadeIn.duration(220)} style={{ gap: Spacing.md }}>
+              <Animated.View entering={motion(FadeIn.duration(220))} style={{ gap: Spacing.md }}>
                 <Row style={{ flexWrap: 'wrap' }}>
                   {FASTING_PRESETS.map((pr) => (
                     <Chip key={pr.id} label={pr.label} active={parseNum(form.window_hours) === pr.windowHours} onPress={() => set('window_hours', String(pr.windowHours))} />

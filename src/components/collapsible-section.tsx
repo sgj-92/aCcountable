@@ -8,6 +8,7 @@ import { Overline } from '@/components/sheet';
 import { Card, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { motion } from '@/lib/motion';
 
 // Which sections are open, remembered across launches. Shared by every
 // section so one read covers the screen.
@@ -71,7 +72,7 @@ export function CollapsibleSection({
   const chevron = useAnimatedStyle(() => ({ transform: [{ rotate: withTiming(isOpen ? '90deg' : '0deg', { duration: 180 }) }] }));
 
   return (
-    <Animated.View layout={LinearTransition.duration(220)}>
+    <Animated.View layout={motion(LinearTransition.duration(220))}>
       <Card style={{ gap: 0, paddingVertical: 0 }}>
         <Pressable
           accessibilityRole="button"
@@ -103,7 +104,7 @@ export function CollapsibleSection({
           </Animated.View>
         </Pressable>
         {isOpen ? (
-          <Animated.View entering={FadeIn.duration(200)} style={{ gap: Spacing.md, paddingBottom: Spacing.lg }}>
+          <Animated.View entering={motion(FadeIn.duration(200))} style={{ gap: Spacing.md, paddingBottom: Spacing.lg }}>
             {children}
           </Animated.View>
         ) : null}

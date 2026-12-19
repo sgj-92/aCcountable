@@ -13,6 +13,7 @@ import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { peekGroupCode } from '@/lib/groups';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { motion } from '@/lib/motion';
 
 type Mode = 'sign-in' | 'sign-up';
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -122,12 +123,12 @@ export default function SignIn() {
     <Screen>
       <View style={{ paddingHorizontal: Spacing.sm, gap: Spacing.lg }}>
         {compact ? (
-          <Animated.View entering={FadeIn.duration(200)} style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md, marginTop: Spacing.md }}>
+          <Animated.View entering={motion(FadeIn.duration(200))} style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md, marginTop: Spacing.md }}>
             <BrandMark size={36} />
             <Wordmark size={24} />
           </Animated.View>
         ) : (
-          <Animated.View entering={FadeIn.duration(200)} style={{ marginTop: Spacing.huge, gap: Spacing.md }}>
+          <Animated.View entering={motion(FadeIn.duration(200))} style={{ marginTop: Spacing.huge, gap: Spacing.md }}>
             <BrandMark size={76} />
             <Wordmark size={40} />
             <T color={c.text2} style={{ fontSize: 16, lineHeight: 22 }}>
@@ -209,7 +210,7 @@ export default function SignIn() {
           />
         ) : null}
         {error ? (
-          <Animated.View entering={FadeIn.duration(160)} style={{ flexDirection: 'row', gap: 6, alignItems: 'flex-start' }}>
+          <Animated.View entering={motion(FadeIn.duration(160))} style={{ flexDirection: 'row', gap: 6, alignItems: 'flex-start' }}>
             <Icon name="alert" size={16} color={c.alert} />
             <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, color: c.alert }}>
               {error.text}

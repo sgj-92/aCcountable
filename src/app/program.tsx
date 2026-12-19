@@ -24,6 +24,7 @@ import {
   WEEKDAYS,
   type Program,
 } from '@/lib/program-logic';
+import { motion } from '@/lib/motion';
 
 /**
  * Your program: the weeks you should be following, a day type (or several) for each day.
@@ -372,7 +373,7 @@ function ProgramEditor({
                       <Icon name="chevron-right" size={14} color={c.text3} strokeWidth={2.2} />
                     </Pressable>
                     {isOpen ? (
-                      <Animated.View entering={FadeIn.duration(160)} style={{ paddingBottom: Spacing.md, gap: Spacing.sm }}>
+                      <Animated.View entering={motion(FadeIn.duration(160))} style={{ paddingBottom: Spacing.md, gap: Spacing.sm }}>
                         <Row style={{ flexWrap: 'wrap' }}>
                           {dayTypes.map((dt) => (
                             <Chip key={dt.id} label={dt.name} active={ids.includes(dt.id)} onPress={() => toggle(index, dt)} />

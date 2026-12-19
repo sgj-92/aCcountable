@@ -35,6 +35,7 @@ import {
 } from '@/lib/plans';
 import { parseOutline } from '@/lib/outline-logic';
 import { addOutlines, listOutlines } from '@/lib/outlines';
+import { motion } from '@/lib/motion';
 
 const EXAMPLE =
   'Breakfast: oats, whey, blueberries\nLunch: chicken, rice, broccoli, olive oil\nSnack: Greek yoghurt, honey\nDinner: salmon, potatoes, green beans';
@@ -361,7 +362,7 @@ export default function PlanScreen() {
                   </Num>
                 </Row>
                 {rows.map(({ item, logged, grams, m }, idx) => (
-                  <Animated.View key={item.id} entering={FadeInDown.duration(220).delay(idx * 30)} layout={LinearTransition}>
+                  <Animated.View key={item.id} entering={motion(FadeInDown.duration(220).delay(idx * 30))} layout={motion(LinearTransition)}>
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={`${item.name}, ${amountLabel(item, grams)}${logged ? ', logged' : ''}`}

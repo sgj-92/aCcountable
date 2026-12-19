@@ -16,6 +16,7 @@ import { confirmSession, listUnconfirmedSessions, listWhoopWorkouts, upsertWhoop
 import { formatDay } from '@/lib/dates';
 import { ACTIVITY_LABELS } from '@/lib/nutrition';
 import { burnRatesByName, matchToSessions, parseWhoopWorkouts, ratesFromRows, type ParsedExport } from '@/lib/whoop';
+import { motion } from '@/lib/motion';
 
 /** Reads workouts.csv out of a WHOOP export (.zip) or takes a CSV as is. */
 async function readWorkoutsCsv(uri: string, name: string): Promise<string> {
@@ -250,7 +251,7 @@ function RatesCard({ title, rates }: { title: string; rates: ReturnType<typeof b
         {rates.map((r, i) => (
           <Animated.View
             key={r.label}
-            entering={FadeInDown.duration(220).delay(Math.min(i, 8) * 40)}
+            entering={motion(FadeInDown.duration(220).delay(Math.min(i, 8) * 40))}
             style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingVertical: 10, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: c.line }}>
             <View style={{ width: 36, height: 36, borderRadius: 11, backgroundColor: c.trainingBg, alignItems: 'center', justifyContent: 'center' }}>
               <Icon name="stopwatch" size={18} color={c.training} />

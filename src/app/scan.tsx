@@ -31,6 +31,7 @@ import { isValidISODate, today } from '@/lib/dates';
 import { formatClock, parseClock } from '@/lib/fasting';
 import { SLOT_KEYS, slotForMinutes } from '@/lib/meals';
 import { analyzeFood, MAX_SCAN_PHOTOS, prepareImage, type ScanResult, type ScanTurn } from '@/lib/scan';
+import { motion } from '@/lib/motion';
 
 interface EditableItem {
   include: boolean;
@@ -718,7 +719,7 @@ function Steps({ stage }: { stage: Stage }) {
     <Card>
       <View accessibilityLiveRegion="polite" style={{ gap: Spacing.md }}>
       {STEPS.map((s, i) => (
-        <Animated.View key={s.key} entering={FadeIn.duration(220)} style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md }}>
+        <Animated.View key={s.key} entering={motion(FadeIn.duration(220))} style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md }}>
           <View style={{ width: 24, height: 24, alignItems: 'center', justifyContent: 'center' }}>
             {i < current ? (
               <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: c.goodBg, alignItems: 'center', justifyContent: 'center' }}>
