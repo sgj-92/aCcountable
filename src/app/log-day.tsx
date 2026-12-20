@@ -10,7 +10,7 @@ import { Spacing } from '@/constants/theme';
 import { useAsync } from '@/hooks/use-async';
 import { useMealSlots } from '@/hooks/use-profile';
 import { useTheme } from '@/hooks/use-theme';
-import { addFood, listDayNotes, setDayNote, type Meal, type NewFoodEntry } from '@/lib/api';
+import { addFood, listDayNotes, setDayNote, setDiaryDay, type Meal, type NewFoodEntry } from '@/lib/api';
 import { formatDay, isValidISODate, today } from '@/lib/dates';
 import { countLabel, estimateMeals, scale, type FoodResult } from '@/lib/foods';
 import { SLOT_KEYS, slotForMinutes, slotsForData } from '@/lib/meals';
@@ -30,8 +30,8 @@ const isMeal = (m: string): m is Meal => (SLOT_KEYS as readonly string[]).includ
 
 /**
  * Write the day out in your own words. The AI splits it into foods per meal to review and log at
- * once; on a diary-only day you can instead keep it exactly as written, as the day's note (lines
- * that start with a time also go on the timeline).
+ * once, or keep it exactly as written, as the day's note (lines that start with a time also go on
+ * the timeline). Kept as written there are no calories, so the day becomes diary only.
  */
 export default function LogDayScreen() {
   const c = useTheme();
@@ -39,11 +39,8 @@ export default function LogDayScreen() {
   const diaryOnly = params.diary === '1';
   const date = params.date && isValidISODate(params.date) ? params.date : today();
   const slots = useMealSlots();
-  // Diary only: start from what you wrote before, if anything.
-  const saved = useAsync(
-    () => (diaryOnly ? listDayNotes(date, date).then((n) => n[date] ?? '') : Promise.resolve('')),
-    `${date}:${diaryOnly}`,
-  );
+  // Start from what you wrote before, if anything.
+  const saved = useAsync(() => listDayNotes(date, date).then((n) => n[date] ?? ''), `log-day:${date}`);
   const [typed, setText] = useState<string | null>(null);
   const text = typed ?? saved.data ?? '';
   const [focused, setFocused] = useState(false);
@@ -129,9 +126,9 @@ export default function LogDayScreen() {
     }
   }
 
-  // Diary only: kept as written, apart from lines that start with a time (those go on the timeline).
-  const written = diaryOnly ? splitWrittenDay(text) : { note: '', timed: [] };
-  const canSave = diaryOnly && (written.note.length > 0 || written.timed.length > 0 || !!saved.data);
+  // Kept as written, apart from lines that start with a time (those go on the timeline).
+  const written = splitWrittenDay(text);
+  const canSave = written.note.length > 0 || written.timed.length > 0 || !!saved.data;
 
   async function saveWritten() {
     if (!canSave) return;
@@ -153,6 +150,8 @@ export default function LogDayScreen() {
       eaten_at: l.minutes,
     }));
     try {
+      // No calories to count, so the day is diary only (as the screen says).
+      if (!diaryOnly) await setDiaryDay(date, true);
       await setDayNote(date, written.note);
       if (entries.length) await addFood(entries);
       if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -168,7 +167,7 @@ export default function LogDayScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <Stack.Screen options={{ title }} />
-      <Screen padTop={false} padBottom={FOOTER_SPACE + Spacing.xl + (diaryOnly && !items ? 56 : 0)}>
+      <Screen padTop={false} padBottom={FOOTER_SPACE + Spacing.xl + (!items ? 56 : 0)}>
         {!items ? (
           <>
             <View style={{ gap: 4, paddingHorizontal: 4 }}>
@@ -176,7 +175,7 @@ export default function LogDayScreen() {
               <T variant="footnote">
                 {diaryOnly
                   ? 'Write it however you like. It’s kept exactly as you type it. Start a line with a time (“13:00 chicken wrap”) to put it on your timeline instead.'
-                  : 'Write it however you like, by meal if you want. Amounts are optional (“2 muffins”, “a bowl of”); the AI fills in the rest and you check it before anything is logged.'}
+                  : 'Write it however you like, by meal if you want. Estimate it and the AI works out the calories for you to check, or save it just as you wrote it.'}
               </T>
             </View>
             <TextInput
@@ -207,7 +206,7 @@ export default function LogDayScreen() {
                 textAlignVertical: 'top',
               }}
             />
-            {diaryOnly && written.timed.length ? (
+            {written.timed.length ? (
               <Card style={{ gap: Spacing.sm }}>
                 <Overline>On your timeline</Overline>
                 {written.timed.map((l, i) => (
@@ -221,9 +220,14 @@ export default function LogDayScreen() {
                   </Row>
                 ))}
                 <T variant="footnote">
-                  {written.note ? 'The rest stays as you wrote it. ' : ''}Saved without calories: this day is diary only.
+                  {written.note ? 'The rest stays as you wrote it. ' : ''}
+                  {diaryOnly ? 'Saved without calories: this day is diary only.' : 'Save as written to keep it without calories (the day becomes diary only).'}
                 </T>
               </Card>
+            ) : !diaryOnly && text.trim().length >= 2 ? (
+              <T variant="footnote" style={{ paddingHorizontal: 4 }}>
+                Save as written keeps exactly what you typed, without calories, and marks the day Diary only so it isn’t counted.
+              </T>
             ) : null}
             <ErrorText message={error} />
           </>
@@ -291,14 +295,17 @@ export default function LogDayScreen() {
             />
           </>
         ) : (
+          <>
           <Button
             title={busy ? 'Working it out…' : 'Estimate my day'}
             icon="✨"
             size="L"
             onPress={estimate}
             loading={busy}
-            disabled={text.trim().length < 2}
+            disabled={text.trim().length < 2 || saving}
           />
+          <Button title="Save as written" variant="secondary" onPress={saveWritten} loading={saving} disabled={!canSave || busy} />
+          </>
         )}
       </SheetFooter>
     </View>
