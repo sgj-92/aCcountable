@@ -73,6 +73,14 @@ export const UpdateSessionsSchema = z.object({
 export type UpdateSessionsInput = z.infer<typeof UpdateSessionsSchema>;
 export type SessionOp = UpdateSessionsInput['changes'][number];
 
+/** A one-off workout the coach suggests; the app shows it with a button to add it to the training log. */
+export const SuggestWorkoutSchema = z.object({
+  date: isoDate,
+  ...SessionFields,
+  exercises: z.array(ExerciseSchema).min(1).max(20),
+});
+export type SuggestedWorkout = z.infer<typeof SuggestWorkoutSchema>;
+
 /** A change the coach suggested to the current plan, waiting for the person to Apply it. */
 export const ProposalSchema = z.object({
   status: z.enum(['pending', 'applied', 'declined', 'replaced']),
@@ -136,6 +144,16 @@ export const TOOLS = [
         },
       },
       required: ['changes'],
+    },
+  },
+  {
+    name: 'suggest_workout',
+    description:
+      'Suggest one workout for them to do on their own, outside the plan: e.g. "give me a session for today", a hotel-gym or home workout, or a replacement when they can\'t do the planned one. The app shows it under your reply with an "Add to my training log" button; once added it\'s ready to start, with each exercise\'s sets filled in from your prescription and the weights they used last time. Nothing is added until they tap it. One per reply (a later call replaces it). Use common exercise names (they can look each one up for a demo video), and prescriptions like "3 × 8–10 @ RPE 7", "4 × 40 s", "10 min easy" so the app can read sets and reps. For changes to their plan, use update_sessions instead.',
+    input_schema: {
+      type: 'object',
+      properties: { date: { type: 'string', description: 'YYYY-MM-DD, usually today.' }, ...sessionJson({ weekday: false }).properties },
+      required: ['date', 'activity', 'title', 'duration_min', 'intensity', 'exercises'],
     },
   },
   {
@@ -271,4 +289,31 @@ export function threadTitle(message: string): string {
   // Cut mid-word: back to the last whole word.
   const whole = /[\s,.;:!?-]/.test(t[60]) ? cut : cut.slice(0, Math.max(cut.lastIndexOf(' '), 30));
   return `${whole.replace(/[\s,.;:!?-]+$/, '')}…`;
+}
+
+// ───────────── training log ─────────────
+
+export interface LogSet {
+  kg?: number | null;
+  reps?: number | null;
+  sec?: number | null;
+  km?: number | null;
+  rpe?: number | null;
+  warmup?: boolean;
+  done?: boolean;
+}
+
+/** An exercise's working sets, short, for the coach: "24kg×8, 24kg×8, 26kg×6 @RPE9", "3×45s". */
+export function logSets(kind: string, sets: LogSet[]): string {
+  const w = sets.filter((s) => s.done && !s.warmup);
+  if (!w.length) return 'no sets done';
+  const one = (s: LogSet) => {
+    const rpe = s.rpe != null ? ` @RPE${s.rpe}` : '';
+    if (kind === 'time') return `${s.sec ?? '?'}s${rpe}`;
+    if (kind === 'distance') return `${s.km ?? '?'}km${s.sec ? ` in ${Math.round(s.sec / 60)}min` : ''}${rpe}`;
+    if (kind === 'reps') return `${s.reps ?? '?'} reps${s.kg ? ` +${s.kg}kg` : ''}${rpe}`;
+    return `${s.kg != null ? `${s.kg}kg×` : ''}${s.reps ?? '?'}${rpe}`;
+  };
+  const all = w.map(one);
+  return all.length > 1 && all.every((x) => x === all[0]) ? `${all.length} × ${all[0]}` : all.join(', ');
 }

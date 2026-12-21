@@ -24,15 +24,19 @@ import {
   expandPlan,
   issues,
   isoWeekday,
+  logSets,
   mondayOf,
   niceDay,
   ProposalSchema,
   startShiftDays,
+  SuggestWorkoutSchema,
   threadTitle,
   TOOLS,
   UpdateSessionsSchema,
   type CreatePlanInput,
+  type LogSet,
   type Proposal,
+  type SuggestedWorkout,
   type SessionOp,
   type UpdateSessionsInput,
 } from './plan.ts';
@@ -56,7 +60,7 @@ const RequestSchema = z.union([
   // Apply, or turn down, the changes suggested on one of the coach's replies; or try a failed reply again.
   z.object({ action: z.enum(['apply', 'decline', 'retry']), id: z.string().uuid(), today: ISO }),
 ]);
-const CHAT_COLUMNS = 'id,thread_id,role,content,changes,proposal,status,created_at';
+const CHAT_COLUMNS = 'id,thread_id,role,content,changes,proposal,workout,status,created_at';
 
 // Supabase stops a function after 150 s (400 s on paid plans), counting work done after the
 // response. Replies are finished within this, so they're never cut off half-way.
@@ -80,6 +84,8 @@ How you work:
 - If they can't do today's session as planned, offer a realistic option for today (shorter, easier, at home, or swap it with another day this week) and show how the rest of the week shifts. If what they can do is unclear (time, place, energy), ask one quick question first.
 - Changes to their CURRENT plan are suggestions until they confirm: the app shows them under your reply with Apply and Not quite buttons. So say in a line or two what you'd change and why, then ask if that works. Never say you've changed the plan when you've only suggested it. If they agree to your latest suggestion in their message, call apply_proposed_changes. If they want something different, suggest again with update_sessions; it replaces the earlier suggestion. Changes to a DRAFT apply straight away.
 - Logged training (from the app, Apple Health / Health Connect or WHOOP) is listed in the context. Use it to see what they actually did.
+- They also keep a training log in the app for sessions they do on their own, set by set (weights, reps, times). It's in the context: use it to pitch weights and progress exercises (e.g. "you did 24 kg × 8 last week, try 26 kg"), and to spot when something has stalled.
+- When they want a one-off session to do on their own (today's workout, a hotel-gym or home session, something to replace a session they can't do), write it out in your reply in a few lines and call suggest_workout. The app shows it under your reply with an "Add to my training log" button; once added it's ready to start, pre-filled with your sets and their last weights. It isn't in their log until they tap it, so don't say you've added it. If they agree to a workout you described without the tool, call suggest_workout then. Plan changes still go through update_sessions.
 - After changing the draft or applying changes, say briefly what changed. Never invent session ids; use the ids in the context.
 - Dates: today is given in the context. Weeks run Monday to Sunday.`;
 
@@ -110,10 +116,43 @@ interface PlanSessionRow {
   note: string | null;
 }
 
+interface LogWorkoutRow {
+  date: string;
+  title: string;
+  status: 'planned' | 'active' | 'done';
+  source: string;
+  planned_min: number | null;
+  started_at: string | null;
+  ended_at: string | null;
+  notes: string | null;
+  workout_exercises: { position: number; name: string; kind: string; target: string | null; sets: LogSet[] }[];
+}
+
+/** The training log, for the coach: what they did set by set, and what's waiting. */
+function logText(rows: LogWorkoutRow[]): string[] {
+  const done = rows.filter((w) => w.status === 'done').slice(0, 10);
+  const waiting = rows.filter((w) => w.status !== 'done');
+  if (!done.length && !waiting.length) return [];
+  const out = ['', 'Their training log (workouts logged set by set, newest first):'];
+  const exercises = (w: LogWorkoutRow) =>
+    [...(w.workout_exercises ?? [])]
+      .sort((a, b) => a.position - b.position)
+      .map((e) => `    ${e.name}: ${w.status === 'done' ? logSets(e.kind, e.sets ?? []) : e.target || `${(e.sets ?? []).length} sets`}`);
+  for (const w of done) {
+    const mins = w.started_at && w.ended_at ? Math.round((Date.parse(w.ended_at) - Date.parse(w.started_at)) / 60_000) : null;
+    out.push(`- ${dayLabel(w.date)}: ${w.title}${mins && mins > 0 && mins < 600 ? `, ${mins} min` : ''}${w.notes ? ` (${w.notes.slice(0, 80)})` : ''}`, ...exercises(w));
+  }
+  if (!done.length) out.push('- nothing logged set by set yet');
+  for (const w of waiting) {
+    out.push(`- ${w.status === 'active' ? 'Under way now' : `Added, not started (${dayLabel(w.date)})`}: ${w.title}${w.source === 'coach' ? ' (your suggestion)' : ''}`, ...exercises(w));
+  }
+  return out;
+}
+
 /** What the coach knows right now: the person, their plan, what they've logged. */
 async function loadContext(db: SupabaseClient, today: string) {
   const from = addDays(today, -28);
-  const [profile, plan, draftPlan, logged, weighIns, waiting] = await Promise.all([
+  const [profile, plan, draftPlan, logged, weighIns, waiting, workouts] = await Promise.all([
     db.from('profiles').select('display_name,sex,birth_date,height_cm,weight_kg,goal,goal_rate_kg_per_week,lifestyle').maybeSingle(),
     db.from('training_plans').select('id,name,goal,summary,start_date,weeks,phases').eq('status', 'active').maybeSingle(),
     db.from('training_plans').select('id,name,goal,summary,start_date,weeks,phases').eq('status', 'draft').maybeSingle(),
@@ -125,6 +164,13 @@ async function loadContext(db: SupabaseClient, today: string) {
       .order('date'),
     db.from('weigh_ins').select('date,weight_kg').gte('date', addDays(today, -90)).order('date'),
     db.from('coach_chat').select('id,proposal').eq('proposal->>status', 'pending').order('created_at', { ascending: false }).limit(1).maybeSingle(),
+    // Their training log: workouts they've logged set by set, and ones waiting to be done.
+    db
+      .from('workouts')
+      .select('date,title,status,source,planned_min,started_at,ended_at,notes,workout_exercises(position,name,kind,target,sets)')
+      .gte('date', addDays(today, -60))
+      .order('date', { ascending: false })
+      .limit(16),
   ]);
   const p = plan.data as PlanRow | null;
   const d = draftPlan.data as PlanRow | null;
@@ -141,6 +187,8 @@ async function loadContext(db: SupabaseClient, today: string) {
     logged: logged.data ?? [],
     weighIns: weighIns.data ?? [],
     pending: (waiting.data?.proposal as Proposal | undefined) ?? null,
+    // Missing before the training log's migration runs; the coach works without it.
+    workouts: ((workouts.error ? [] : workouts.data) ?? []) as LogWorkoutRow[],
   };
 }
 
@@ -168,6 +216,7 @@ function contextText(ctx: Awaited<ReturnType<typeof loadContext>>, today: string
       lines.push(`- ${dayLabel(s.date)}: ${s.whoop_activity ?? s.activity}, ${s.actual_duration_min ?? s.duration_min} min, ${s.intensity}${s.notes ? ` (${s.notes.slice(0, 80)})` : ''}`);
     }
   } else lines.push('- nothing logged');
+  lines.push(...logText(ctx.workouts));
 
   if (ctx.draft) lines.push('', ...draftText(ctx.draft, ctx.draftSessions));
   if (!ctx.plan) {
@@ -605,6 +654,7 @@ async function answer(db: SupabaseClient, userId: string, apiKey: string, thread
   const replies: string[] = [];
   const changes: Change[] = [];
   const suggested: Proposal = { status: 'pending', ops: [], changes: [] };
+  let workout: SuggestedWorkout | null = null;
   let stop: string | null = null;
   let outOfTime = false;
   try {
@@ -648,6 +698,15 @@ async function answer(db: SupabaseClient, userId: string, apiKey: string, thread
           } else if (b.name === 'update_sessions') {
             const parsed = UpdateSessionsSchema.safeParse(b.input);
             out = parsed.success ? await updateSessions(db, parsed.data, suggested) : { result: `Invalid input: ${issues(parsed.error)}`, changes: [] };
+          } else if (b.name === 'suggest_workout') {
+            const parsed = SuggestWorkoutSchema.safeParse(b.input);
+            if (parsed.success) workout = parsed.data;
+            out = {
+              result: parsed.success
+                ? `Shown under your reply with an "Add to my training log" button (${parsed.data.exercises.length} exercises). Nothing is in their log until they tap it.`
+                : `Invalid input: ${issues(parsed.error)}`,
+              changes: [],
+            };
           } else if (b.name === 'apply_proposed_changes') {
             const waiting = await pendingProposal(db);
             if (!waiting) out = { result: 'There is no suggestion waiting to be applied.', changes: [] };
@@ -678,7 +737,7 @@ async function answer(db: SupabaseClient, userId: string, apiKey: string, thread
     }
     if (!tooLong && err instanceof Anthropic.APIError) console.error(`Anthropic API error ${err.status}:`, err.message);
     else if (!tooLong) console.error('Coach failed:', err);
-    if (!changes.length && !suggested.ops.length) {
+    if (!changes.length && !suggested.ops.length && !workout) {
       return fail(
         tooLong
           ? 'That took me too long to work out. Try asking for a bit less at once, for example one phase or four weeks at a time.'
@@ -695,9 +754,15 @@ async function answer(db: SupabaseClient, userId: string, apiKey: string, thread
   if (outOfTime) text = `${text}\n\n(I ran out of time there. Ask me to carry on.)`.trim();
   const proposal = suggested.ops.length ? suggested : null;
   if (!text || text.startsWith('(')) {
-    const lead = proposal ? 'Here’s what I’d change. Does that work?' : changes.length ? 'Done.' : 'Sorry, I didn’t catch that. Could you say it another way?';
+    const lead = proposal
+      ? 'Here’s what I’d change. Does that work?'
+      : workout
+        ? 'Here’s a workout for you. Add it to your training log when you’re ready.'
+        : changes.length
+          ? 'Done.'
+          : 'Sorry, I didn’t catch that. Could you say it another way?';
     text = text ? `${lead}\n\n${text}` : lead;
   }
   if (proposal) await replacePending(db);
-  return finish({ status: 'done', content: text.slice(0, 12000), changes, proposal });
+  return finish({ status: 'done', content: text.slice(0, 12000), changes, proposal, workout });
 }

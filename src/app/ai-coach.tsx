@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { CoachWorkoutCard } from '@/components/coach-workout-card';
 import { Icon } from '@/components/icon';
 import { MessageInput } from '@/components/message-input';
 import { showMenu } from '@/components/menu';
@@ -554,6 +555,7 @@ function Bubble({
         )}
       </View>
       {m.proposal?.changes.length ? <ProposalCard proposal={m.proposal} busy={answering} onAnswer={onAnswer} /> : null}
+      {m.workout?.exercises?.length ? <CoachWorkoutCard chatId={m.id} workout={m.workout} /> : null}
       {m.changes?.length ? (
         <Pressable
           accessibilityRole="button"

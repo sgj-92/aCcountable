@@ -4,6 +4,7 @@ import { FunctionsHttpError } from '@supabase/supabase-js';
 import type { TrainingSession } from './api';
 import { supabase } from './supabase';
 import { matchLogged, type PlanSession, type TrainingPlan } from './training-plan-logic';
+import type { CoachWorkout } from './workouts';
 
 export interface CoachChatMessage {
   id: string;
@@ -16,6 +17,8 @@ export interface CoachChatMessage {
   changes: { kind: string; text: string }[];
   /** Changes the coach suggests to your plan, waiting for you to apply them (or answered). */
   proposal?: CoachProposal | null;
+  /** A workout the coach suggests for your training log (added from the reply). */
+  workout?: CoachWorkout | null;
   created_at: string;
 }
 
@@ -92,7 +95,7 @@ export async function syncPlanWithLogged(sessions: PlanSession[], logged: Traini
   return matches.length;
 }
 
-const CHAT_COLUMNS = 'id,thread_id,role,content,changes,proposal,status,created_at';
+const CHAT_COLUMNS = 'id,thread_id,role,content,changes,proposal,workout,status,created_at';
 
 /** One conversation with the coach. */
 export interface CoachThread {

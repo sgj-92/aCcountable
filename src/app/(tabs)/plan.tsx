@@ -10,6 +10,7 @@ import { CalendarSheet } from '@/components/calendar-sheet';
 import { TabHeader } from '@/components/tab-header';
 import { Button, Card, ErrorText, fmt, Loading, Num, Row, Screen, Segmented, T } from '@/components/ui';
 import { PlanTraining } from '@/components/plan-training';
+import { TrainingLogCard } from '@/components/training-log-card';
 import { ProgramRow } from '@/components/program-row';
 import { Radius, Spacing } from '@/constants/theme';
 import { useAsync } from '@/hooks/use-async';
@@ -101,6 +102,7 @@ export default function PlanScreen() {
       <Screen padBottom={120} refreshControl={<RefreshControl refreshing={false} onRefresh={() => setRefreshKey((k) => k + 1)} />}>
         {stepper}
         {switcher}
+        <TrainingLogCard refreshKey={refreshKey} />
         <PlanTraining date={date} onPickDate={setDate} refreshKey={refreshKey} />
         {calendar}
       </Screen>

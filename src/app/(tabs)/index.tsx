@@ -13,6 +13,7 @@ import { FastingBar } from '@/components/fasting-card';
 import { OutlineList } from '@/components/outline-list';
 import { ProgramDayCard } from '@/components/program-card';
 import { FoodPlanCard } from '@/components/food-plan-card';
+import { ActiveWorkoutBanner } from '@/components/training-log-card';
 import { TrainingPlanCard } from '@/components/training-plan-card';
 import { MacroBars, TargetLedger } from '@/components/hero';
 import { MessagesCard, PeopleYouSeeCard } from '@/components/coach-card';
@@ -537,6 +538,7 @@ function TodayBody({
   return (
     <>
       {isToday ? <MessagesCard show="unread" /> : null}
+      {isToday ? <ActiveWorkoutBanner /> : null}
       {isToday ? (
         <OpenDayNudge
           closed={view.closed}

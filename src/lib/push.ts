@@ -20,7 +20,8 @@ export const setOpenConversation = (other: string | null) => {
 
 Notifications.setNotificationHandler({
   handleNotification: async (n) => {
-    const showing = n.request.content.data?.other === openConversation && openConversation != null;
+    // The rest timer is on screen while the app is open; its notification is for when it isn't.
+    const showing = n.request.content.data?.type === 'rest' || (n.request.content.data?.other === openConversation && openConversation != null);
     return { shouldPlaySound: !showing, shouldSetBadge: false, shouldShowBanner: !showing, shouldShowList: !showing };
   },
 });

@@ -3,6 +3,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Platform, Pressable, View } from 'react-native';
 
+import { DemoButton } from '@/components/demo-button';
 import { Icon } from '@/components/icon';
 import { stateTone } from '@/components/plan-session-row';
 import { FOOTER_SPACE, Overline, SheetFooter } from '@/components/sheet';
@@ -15,6 +16,7 @@ import { formatDay, formatLongDay, today } from '@/lib/dates';
 import { ACTIVITY_LABELS } from '@/lib/nutrition';
 import { completePlanSession, getPlanSession, updatePlanSession } from '@/lib/training-plan';
 import { sessionState, STATE_LABEL } from '@/lib/training-plan-logic';
+import { workoutForPlanSession, workoutsFor } from '@/lib/workouts';
 
 /** One session of your training plan: what to do, tick off the exercises, and how it went. */
 export default function PlanSessionScreen() {
@@ -23,6 +25,9 @@ export default function PlanSessionScreen() {
   const { id, draft: draftParam } = useLocalSearchParams<{ id: string; draft?: string }>();
   const draft = draftParam === '1';
   const { data: s, error: loadError, reload } = useAsync(() => getPlanSession(id), `plan-session:${id}`);
+  // The workout logged for it in the training log, if there is one.
+  const { data: workouts } = useAsync(() => workoutsFor('plan_session_id', [id]), `plan-session-workout:${id}`);
+  const workout = workouts?.[0];
   const [ticked, setTicked] = useState<number[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -35,6 +40,13 @@ export default function PlanSessionScreen() {
   const due = s.date <= today();
   const ask = (prefill: string) => router.push({ pathname: '/ai-coach', params: { prefill } });
   const actionable = open && due && !draft;
+  const canLog = actionable && s.exercises.length > 0;
+
+  const startWorkout = () =>
+    act(async () => {
+      const wid = await workoutForPlanSession(s, today());
+      router.push({ pathname: '/workout', params: { id: wid } });
+    });
 
   async function tick(i: number) {
     const next = done.includes(i) ? done.filter((x) => x !== i) : [...done, i].sort((a, b) => a - b);
@@ -80,7 +92,7 @@ export default function PlanSessionScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <Stack.Screen options={{ title: formatDay(s.date) }} />
-      <Screen padTop={false} padBottom={draft ? undefined : FOOTER_SPACE + Spacing.xl + (actionable ? 56 : 0)}>
+      <Screen padTop={false} padBottom={draft ? undefined : FOOTER_SPACE + Spacing.xl + (actionable ? 56 : 0) + (canLog ? 52 : 0)}>
         <Card hero style={{ gap: Spacing.sm }}>
           <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }} gap={Spacing.sm}>
             <T variant="headline" style={{ flex: 1 }}>
@@ -130,6 +142,7 @@ export default function PlanSessionScreen() {
                       {e.detail ? <T variant="footnote">{e.detail}</T> : null}
                       {e.notes ? <T variant="footnote">{e.notes}</T> : null}
                     </View>
+                    <DemoButton name={e.name} />
                   </Pressable>
                 );
               })}
@@ -146,6 +159,9 @@ export default function PlanSessionScreen() {
             style={{ alignSelf: 'center' }}
           />
         )}
+        {workout && workout.status === 'done' ? (
+          <Button title="See the workout you logged" variant="secondary" onPress={() => router.push({ pathname: '/workout', params: { id: workout.id } })} />
+        ) : null}
         {s.status === 'done' && s.session_id ? (
           <T variant="footnote" style={{ textAlign: 'center' }}>
             Logged as training, so today’s targets count it.
@@ -171,7 +187,22 @@ export default function PlanSessionScreen() {
       </Screen>
       {actionable ? (
         <SheetFooter>
-          <Button title="Done · log it" size="L" onPress={() => act(() => completePlanSession(s))} loading={busy} />
+          {canLog ? (
+            <Button
+              title={workout?.status === 'active' ? 'Carry on with the workout' : 'Start workout · log each set'}
+              size="L"
+              onPress={startWorkout}
+              loading={busy}
+            />
+          ) : null}
+          <Button
+            title={canLog ? 'Just mark it done' : 'Done · log it'}
+            size={canLog ? 'M' : 'L'}
+            variant={canLog ? 'secondary' : 'primary'}
+            onPress={() => act(() => completePlanSession(s))}
+            loading={busy && !canLog}
+            disabled={busy}
+          />
           <Row gap={Spacing.sm}>
             <Button title="Skipped" variant="secondary" onPress={skip} disabled={busy} style={{ flex: 1 }} />
             <Button

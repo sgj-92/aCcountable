@@ -27,3 +27,6 @@ verify_jwt = true
 
 [functions.groups]
 verify_jwt = true
+
+[functions.exercise-demo]
+verify_jwt = true

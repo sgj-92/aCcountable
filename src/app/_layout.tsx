@@ -82,6 +82,13 @@ function RootNavigator() {
         <Stack.Screen name="plan-session" options={{ ...sheet, title: 'Session' }} />
         <Stack.Screen name="ai-coach" options={{ ...sheet, title: 'Coach' }} />
         <Stack.Screen name="coach-chats" options={{ ...sheet, title: 'Chats with your coach' }} />
+        {/* Training log. The workout itself can't be swiped away by accident mid-set (✕ keeps it going). */}
+        <Stack.Screen name="workouts" options={{ ...sheet, title: 'Training log' }} />
+        <Stack.Screen name="workout" options={{ ...sheet, title: 'Workout', gestureEnabled: false }} />
+        <Stack.Screen name="workout-finish" options={{ ...sheet, title: 'Finish workout' }} />
+        <Stack.Screen name="exercise-pick" options={{ ...sheet, title: 'Add exercises' }} />
+        <Stack.Screen name="exercise" options={{ ...sheet, title: 'Exercise' }} />
+        <Stack.Screen name="exercise-demo" options={{ ...sheet, title: 'How to' }} />
         <Stack.Screen name="meal-time" options={{ ...sheet, title: 'Meal' }} />
         <Stack.Screen name="invite" options={{ ...sheet, title: 'Invite someone' }} />
         <Stack.Screen name="share-day" options={{ ...sheet, title: 'Share your day' }} />

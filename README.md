@@ -191,6 +191,16 @@ npx expo lint
 - Photos are downscaled to at most 1280 px JPEG on the phone before upload. They are **not stored** anywhere.
 - The note field ("200 g chicken, cooked in 1 tbsp oil") counts for more than the photo. It's the easiest way to sharpen an estimate.
 
+## Training log
+
+Plan tab → Training → **Training log** keeps sessions you do on your own, set by set.
+
+- Start an empty workout, start a session from your plan (its exercises come in pre-filled), or add a workout the AI coach suggests ("Add to my training log" under its reply).
+- Each set is filled in from your last time (the heaviest working weight). Tick a set and a rest timer starts. Set it with ··· → Rest between sets. You can mark warm-ups and RPE, and new records are flagged.
+- Tap an exercise's name for its history: records, a trend line of estimated 1-rep max, and every time you did it.
+- The **?** beside an exercise finds a demonstration video on YouTube (`supabase/functions/exercise-demo`). Each exercise is looked up once and cached for everyone (`exercise_demos`). Without setup, Claude searches YouTube and every pick is checked to exist. Optionally, set a YouTube Data API key for faster, better-ranked results: `supabase secrets set YOUTUBE_API_KEY=...`. Each user can look up 25 new exercises a day (`DAILY_DEMO_LIMIT`).
+- Finishing a workout logs it as training for the day, so your calorie targets count it, and marks the plan session done.
+
 ## Ideas for next steps
 
 - Import workouts from Apple Health / Health Connect, so planned sessions get swapped for actual burn
