@@ -313,18 +313,25 @@ function CoachBox({ last, starters }: { last: CoachChatMessage | null; starters?
       <Row style={{ justifyContent: 'space-between', paddingHorizontal: 4 }}>
         <Overline>Your coach</Overline>
         {last ? (
-          <Pressable accessibilityRole="button" onPress={() => router.push('/ai-coach')} hitSlop={8}>
-            <T variant="footnote" color={c.accentText} style={{ fontWeight: '700' }}>
-              Open chat ›
-            </T>
-          </Pressable>
+          <Row gap={Spacing.lg}>
+            <Pressable accessibilityRole="button" onPress={() => router.push('/coach-chats')} hitSlop={8}>
+              <T variant="footnote" color={c.accentText} style={{ fontWeight: '700' }}>
+                All chats
+              </T>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/ai-coach', params: { new: String(Date.now()) } })} hitSlop={8}>
+              <T variant="footnote" color={c.accentText} style={{ fontWeight: '700' }}>
+                New chat
+              </T>
+            </Pressable>
+          </Row>
         ) : null}
       </Row>
       {last ? (
         <Pressable
           accessibilityRole="button"
           accessibilityHint="Opens the conversation with your coach"
-          onPress={() => router.push('/ai-coach')}
+          onPress={() => router.push(last.thread_id ? { pathname: '/ai-coach', params: { thread: last.thread_id } } : '/ai-coach')}
           style={({ pressed }) => ({ gap: 6, padding: 14, borderRadius: 18, backgroundColor: pressed ? c.pressed : c.surface, borderWidth: waiting ? 1 : 0, borderColor: c.accentLine })}>
           {waiting ? (
             <T variant="footnote" color={c.accentText} style={{ fontWeight: '700' }}>

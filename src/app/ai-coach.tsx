@@ -11,15 +11,22 @@ import { useTheme } from '@/hooks/use-theme';
 import { today } from '@/lib/dates';
 import {
   applyProposal,
+  archiveCoachThread,
   askCoach,
-  clearCoachChat,
   declineProposal,
+  deleteCoachThread,
   getActivePlan,
+  getCoachThread,
   getDraftPlan,
+  latestCoachThread,
   listCoachChat,
+  renameCoachThread,
+  retryReply,
   startDraftPlan,
+  waitForReply,
   type CoachChatMessage,
   type CoachProposal,
+  type CoachThread,
 } from '@/lib/training-plan';
 import { coachBlocks, touchesDraft, type TrainingPlan } from '@/lib/training-plan-logic';
 
@@ -35,11 +42,16 @@ const STARTERS = [
  * for a set number of weeks; keep shaping the draft, then start it. After that, tell it when things
  * change and it suggests changes for you to apply. Opened with `prefill` to start a message
  * ("I missed…"), or `send` to send one straight away ("I can't do today's session").
+ * One conversation at a time: `thread` opens that one, `new` a fresh one, and otherwise your latest.
+ * The coach finishes replies in the background, so a reply shows as "thinking" until it lands.
  */
 export default function AiCoachScreen() {
   const c = useTheme();
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ prefill?: string; send?: string }>();
+  const params = useLocalSearchParams<{ prefill?: string; send?: string; thread?: string; new?: string }>();
+  // The conversation: undefined while finding it, null for a new one (made by the first message).
+  const [threadId, setThreadId] = useState<string | null | undefined>(params.thread ?? (params.new ? null : undefined));
+  const [thread, setThread] = useState<CoachThread | null>(null);
   const [messages, setMessages] = useState<CoachChatMessage[] | null>(null);
   const [text, setText] = useState(params.prefill ?? '');
   const [sending, setSending] = useState(false);
@@ -56,6 +68,30 @@ export default function AiCoachScreen() {
   useEffect(() => {
     sendingRef.current = sending;
   }, [sending]);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  // Opened from the chats list or a link: follow the conversation it names.
+  const [linked, setLinked] = useState({ thread: params.thread, fresh: params.new });
+  if (params.thread !== linked.thread || params.new !== linked.fresh) {
+    setLinked({ thread: params.thread, fresh: params.new });
+    setThreadId(params.thread ?? (params.new ? null : undefined));
+    setMessages(null);
+    setThread(null);
+  }
+  // No conversation named: carry on with your latest.
+  useEffect(() => {
+    if (threadId !== undefined) return;
+    latestCoachThread().then(
+      (t) => setThreadId(t?.id ?? null),
+      () => setThreadId(null),
+    );
+  }, [threadId]);
 
   const loadPlans = useCallback(() => {
     Promise.all([getDraftPlan(), getActivePlan()]).then(
@@ -65,40 +101,96 @@ export default function AiCoachScreen() {
   }, []);
   // On opening, and coming back from the plan screen (where you may have started or thrown away
   // the draft, which adds the coach's note to the chat).
+  const loadChat = useCallback(() => {
+    if (threadId === undefined) return;
+    if (threadId === null) {
+      setMessages((m) => m ?? []);
+      return;
+    }
+    getCoachThread(threadId).then(setThread, () => {});
+    listCoachChat(threadId).then(
+      (ms) => {
+        setMessages(ms);
+        // A reply still being worked out (you left and came back): wait for it.
+        const last = ms[ms.length - 1];
+        if (last?.status === 'thinking' && !sendingRef.current) follow(last.id);
+      },
+      (e) => {
+        setMessages((m) => m ?? []);
+        setError(e instanceof Error ? e.message : String(e));
+      },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [threadId]);
   useFocusEffect(
     useCallback(() => {
       loadPlans();
       if (sendingRef.current) return;
-      listCoachChat().then(setMessages, (e) => {
-        setMessages((m) => m ?? []);
-        setError(e instanceof Error ? e.message : String(e));
-      });
-    }, [loadPlans]),
+      loadChat();
+    }, [loadPlans, loadChat]),
   );
+
+  /** Waits for a reply the coach is working out, then shows it. */
+  async function follow(id: string) {
+    setSending(true);
+    try {
+      const reply = await waitForReply(id, { isCancelled: () => !mounted.current });
+      if (!mounted.current) return;
+      if (!reply) {
+        setError('Still waiting for the coach. Its reply will show here when it’s ready.');
+        return;
+      }
+      // A new suggestion replaces any earlier one still waiting.
+      const replaced = (x: CoachChatMessage) => (reply.proposal && x.id !== reply.id && x.proposal?.status === 'pending' ? { ...x, proposal: { ...x.proposal, status: 'replaced' as const } } : x);
+      setMessages((m) => (m ?? []).map((x) => (x.id === id ? reply : replaced(x))));
+      if (reply.changes?.length) loadPlans();
+    } finally {
+      if (mounted.current) setSending(false);
+    }
+  }
 
   async function send(body = text) {
     const message = body.trim();
-    if (!message || sending) return;
+    if (!message || sending || threadId === undefined) return;
     setSending(true);
     setError(null);
     setText('');
     const mine: CoachChatMessage = { id: `local-${Date.now()}`, role: 'user', content: message, changes: [], created_at: new Date().toISOString() };
     setMessages((m) => [...(m ?? []), mine]);
     try {
-      const { reply } = await askCoach(message, today());
-      // A new suggestion replaces any earlier one still waiting.
-      const replaced = (x: CoachChatMessage) => (reply.proposal && x.proposal?.status === 'pending' ? { ...x, proposal: { ...x.proposal, status: 'replaced' as const } } : x);
-      setMessages((m) => [...(m ?? []).map(replaced), reply]);
-      if (reply.changes?.length) loadPlans();
+      const r = await askCoach(message, today(), threadId);
+      if (r.threadId !== threadId) {
+        setThreadId(r.threadId);
+        getCoachThread(r.threadId).then(setThread, () => {});
+      }
+      setMessages((m) => [...(m ?? []), r.reply]);
+      if (r.reply.status === 'thinking') await follow(r.reply.id);
+      else if (r.reply.changes?.length) loadPlans();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setSending(false);
+      if (mounted.current) setSending(false);
+    }
+  }
+
+  /** A reply that failed: ask again. */
+  async function retry(m: CoachChatMessage) {
+    if (sending) return;
+    setSending(true);
+    setError(null);
+    try {
+      const r = await retryReply(m.id, today());
+      setMessages((ms) => (ms ?? []).map((x) => (x.id === m.id ? r.reply : x)));
+      if (r.reply.status === 'thinking') await follow(r.reply.id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (mounted.current) setSending(false);
     }
   }
 
   // Opened to send a message straight away (e.g. "I can't do today's session"), once the chat is in.
-  const loaded = messages !== null;
+  const loaded = messages !== null && threadId !== undefined;
   useEffect(() => {
     if (!params.send || autoSent.current || !loaded) return;
     autoSent.current = true;
@@ -116,7 +208,7 @@ export default function AiCoachScreen() {
       if (action === 'decline') input.current?.focus();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
-      listCoachChat().then(setMessages, () => {});
+      loadChat();
     } finally {
       setAnswering(null);
     }
@@ -129,8 +221,8 @@ export default function AiCoachScreen() {
       setStarting(true);
       setError(null);
       try {
-        const { reply } = await startDraftPlan(today());
-        setMessages((m) => [...(m ?? []), reply]);
+        const { reply } = await startDraftPlan(today(), threadId);
+        if (reply.thread_id && reply.thread_id === threadId) setMessages((m) => [...(m ?? []), reply]);
         loadPlans();
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
@@ -150,37 +242,69 @@ export default function AiCoachScreen() {
     );
   };
 
+  const title = threadId === null ? 'New chat' : thread?.title ?? 'Coach';
+  const rename = () => {
+    if (!thread) return;
+    const go = (t: string | null | undefined) =>
+      t && renameCoachThread(thread.id, t).then(() => setThread({ ...thread, title: t.trim().slice(0, 80) }), (e) => setError(e instanceof Error ? e.message : String(e)));
+    if (Platform.OS === 'ios') Alert.prompt('Rename this chat', undefined, go, 'plain-text', thread.title);
+    else if (Platform.OS === 'web') go(window.prompt('Rename this chat', thread.title));
+  };
   const more = () =>
     showMenu(
       [
+        { label: 'New chat', onPress: () => router.replace({ pathname: '/ai-coach', params: { new: String(Date.now()) } }) },
+        { label: 'All chats', onPress: () => router.push('/coach-chats') },
         { label: 'See the plan', onPress: () => router.push('/training-plan') },
         ...(plans.draft ? [{ label: 'Review the draft', onPress: () => router.push({ pathname: '/training-plan', params: { draft: '1' } }) }] : []),
-        {
-          label: 'Clear the conversation',
-          destructive: true,
-          onPress: () =>
-            Alert.alert('Clear the conversation?', plans.draft ? 'Your plan and the draft stay as they are.' : 'Your plan stays as it is.', [
-              { text: 'Cancel', style: 'cancel' },
+        ...(thread && Platform.OS !== 'android' ? [{ label: 'Rename this chat', onPress: rename }] : []),
+        ...(thread
+          ? [
               {
-                text: 'Clear',
-                style: 'destructive',
-                onPress: () => clearCoachChat().then(() => setMessages([]), (e) => setError(e instanceof Error ? e.message : String(e))),
+                label: 'Archive this chat',
+                onPress: () =>
+                  archiveCoachThread(thread.id).then(
+                    () => router.replace({ pathname: '/ai-coach', params: { new: String(Date.now()) } }),
+                    (e) => setError(e instanceof Error ? e.message : String(e)),
+                  ),
               },
-            ]),
-        },
+              {
+                label: 'Delete this chat',
+                destructive: true,
+                onPress: () =>
+                  Alert.alert('Delete this chat?', plans.draft ? 'Its messages go for good. Your plan and the draft stay as they are.' : 'Its messages go for good. Your plan stays as it is.', [
+                    { text: 'Cancel', style: 'cancel' },
+                    {
+                      text: 'Delete',
+                      style: 'destructive',
+                      onPress: () =>
+                        deleteCoachThread(thread.id).then(
+                          () => router.replace({ pathname: '/ai-coach', params: { new: String(Date.now()) } }),
+                          (e) => setError(e instanceof Error ? e.message : String(e)),
+                        ),
+                    },
+                  ]),
+              },
+            ]
+          : []),
       ],
-      'Coach',
+      title,
     );
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <Stack.Screen
         options={{
-          title: 'Coach',
+          title,
           headerRight: () => (
-            <Pressable accessibilityRole="button" accessibilityLabel="More" onPress={more} hitSlop={10}>
-              <Icon name="more" size={22} color={c.text} />
-            </Pressable>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 18 }}>
+              <Pressable accessibilityRole="button" accessibilityLabel="All chats" onPress={() => router.push('/coach-chats')} hitSlop={10}>
+                <Icon name="list" size={22} color={c.text} />
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="More" onPress={more} hitSlop={10}>
+                <Icon name="more" size={22} color={c.text} />
+              </Pressable>
+            </View>
           ),
         }}
       />
@@ -215,9 +339,11 @@ export default function AiCoachScreen() {
               ))}
             </View>
           ) : (
-            messages.map((m) => <Bubble key={m.id} message={m} answering={answering === m.id} onAnswer={(a) => answer(m, a)} />)
+            messages.map((m) => (
+              <Bubble key={m.id} message={m} answering={answering === m.id} onAnswer={(a) => answer(m, a)} onRetry={() => retry(m)} retrying={sending} />
+            ))
           )}
-          {sending ? (
+          {sending && !messages?.some((m) => m.status === 'thinking') ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, alignSelf: 'flex-start', padding: 12, borderRadius: 18, backgroundColor: c.surface }}>
               <ActivityIndicator color={c.text2} />
               <T variant="footnote">Thinking it through… drafting a plan can take a minute.</T>
@@ -365,8 +491,40 @@ function ProposalCard({ proposal, busy, onAnswer }: { proposal: CoachProposal; b
   );
 }
 
-function Bubble({ message: m, answering, onAnswer }: { message: CoachChatMessage; answering: boolean; onAnswer: (action: 'apply' | 'decline') => void }) {
+function Bubble({
+  message: m,
+  answering,
+  onAnswer,
+  onRetry,
+  retrying,
+}: {
+  message: CoachChatMessage;
+  answering: boolean;
+  onAnswer: (action: 'apply' | 'decline') => void;
+  onRetry: () => void;
+  retrying: boolean;
+}) {
   const c = useTheme();
+  if (m.status === 'thinking') {
+    return (
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, alignSelf: 'flex-start', width: '94%', padding: 12, borderRadius: 18, backgroundColor: c.surface }}>
+        <ActivityIndicator color={c.text2} />
+        <T variant="footnote" style={{ flexShrink: 1 }}>
+          Thinking it through… drafting a plan can take a minute or two. You can leave and come back.
+        </T>
+      </View>
+    );
+  }
+  if (m.status === 'failed') {
+    return (
+      <View style={{ gap: 8, alignSelf: 'flex-start', width: '94%', padding: 12, borderRadius: 18, borderWidth: 1, borderColor: c.line }}>
+        <T variant="footnote" color={c.danger} style={{ flexShrink: 1 }}>
+          {m.content}
+        </T>
+        <Button title="Try again" size="S" variant="secondary" loading={retrying} disabled={retrying} onPress={onRetry} style={{ alignSelf: 'flex-start' }} />
+      </View>
+    );
+  }
   const mine = m.role === 'user';
   const draft = touchesDraft(m.changes);
   const color = mine ? c.onAccent : c.text;

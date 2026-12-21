@@ -107,3 +107,13 @@ export function dmyToIso(dmy: string): string | null {
   const iso = `${m[3]}-${m[2]}-${m[1]}`;
   return isValidISODate(iso) ? iso : null;
 }
+
+/** When a chat was last written in: a time today, "Yesterday", a weekday this week, else a date. */
+export function chatWhen(iso: string, now = new Date()): string {
+  const d = new Date(iso);
+  const days = Math.floor((new Date(now.toDateString()).getTime() - new Date(d.toDateString()).getTime()) / 86_400_000);
+  if (days <= 0) return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return d.toLocaleDateString([], { weekday: 'long' });
+  return d.toLocaleDateString([], { day: 'numeric', month: 'short', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
+}

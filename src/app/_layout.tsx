@@ -81,6 +81,7 @@ function RootNavigator() {
         <Stack.Screen name="training-plan" options={{ ...sheet, title: 'Training plan' }} />
         <Stack.Screen name="plan-session" options={{ ...sheet, title: 'Session' }} />
         <Stack.Screen name="ai-coach" options={{ ...sheet, title: 'Coach' }} />
+        <Stack.Screen name="coach-chats" options={{ ...sheet, title: 'Chats with your coach' }} />
         <Stack.Screen name="meal-time" options={{ ...sheet, title: 'Meal' }} />
         <Stack.Screen name="invite" options={{ ...sheet, title: 'Invite someone' }} />
         <Stack.Screen name="share-day" options={{ ...sheet, title: 'Share your day' }} />

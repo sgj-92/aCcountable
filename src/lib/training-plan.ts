@@ -7,7 +7,11 @@ import { matchLogged, type PlanSession, type TrainingPlan } from './training-pla
 
 export interface CoachChatMessage {
   id: string;
+  /** The conversation it's in. */
+  thread_id?: string | null;
   role: 'user' | 'assistant';
+  /** A reply still being worked out ('thinking'), or one that failed (its content says why). */
+  status?: 'thinking' | 'done' | 'failed';
   content: string;
   changes: { kind: string; text: string }[];
   /** Changes the coach suggests to your plan, waiting for you to apply them (or answered). */
@@ -88,50 +92,138 @@ export async function syncPlanWithLogged(sessions: PlanSession[], logged: Traini
   return matches.length;
 }
 
-export async function listCoachChat(): Promise<CoachChatMessage[]> {
-  const res = await supabase.from('coach_chat').select('id,role,content,changes,proposal,created_at').order('created_at', { ascending: true }).limit(200);
+const CHAT_COLUMNS = 'id,thread_id,role,content,changes,proposal,status,created_at';
+
+/** One conversation with the coach. */
+export interface CoachThread {
+  id: string;
+  title: string;
+  archived_at: string | null;
+  updated_at: string;
+}
+
+/** Your conversations, latest first (archived ones too); [] before they exist. */
+export async function listCoachThreads(): Promise<CoachThread[]> {
+  const res = await supabase.from('coach_threads').select('id,title,archived_at,updated_at').order('updated_at', { ascending: false }).limit(200);
+  if (res.error) return [];
+  return res.data as CoachThread[];
+}
+
+/** Your latest conversation that isn't archived, or null. */
+export async function latestCoachThread(): Promise<CoachThread | null> {
+  const res = await supabase
+    .from('coach_threads')
+    .select('id,title,archived_at,updated_at')
+    .is('archived_at', null)
+    .order('updated_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return res.error ? null : ((res.data as CoachThread | null) ?? null);
+}
+
+export async function getCoachThread(id: string): Promise<CoachThread | null> {
+  const res = await supabase.from('coach_threads').select('id,title,archived_at,updated_at').eq('id', id).maybeSingle();
+  return res.error ? null : ((res.data as CoachThread | null) ?? null);
+}
+
+/** Archives a conversation (it leaves the list; writing in it brings it back), or brings it back. */
+export async function archiveCoachThread(id: string, archived = true): Promise<void> {
+  const res = await supabase.from('coach_threads').update({ archived_at: archived ? new Date().toISOString() : null }).eq('id', id);
   if (res.error) throw new Error(res.error.message);
-  return res.data as CoachChatMessage[];
+}
+
+export async function renameCoachThread(id: string, title: string): Promise<void> {
+  const t = title.replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!t) return;
+  const res = await supabase.from('coach_threads').update({ title: t }).eq('id', id);
+  if (res.error) throw new Error(res.error.message);
+}
+
+/** Deletes a conversation and its messages. Your plan stays as it is. */
+export async function deleteCoachThread(id: string): Promise<void> {
+  const res = await supabase.from('coach_threads').delete().eq('id', id);
+  if (res.error) throw new Error(res.error.message);
+}
+
+/** A conversation's messages, oldest first (the latest 200). */
+export async function listCoachChat(threadId: string): Promise<CoachChatMessage[]> {
+  const res = await supabase
+    .from('coach_chat')
+    .select(CHAT_COLUMNS)
+    .eq('thread_id', threadId)
+    .order('created_at', { ascending: false })
+    .limit(200);
+  if (res.error) throw new Error(res.error.message);
+  return (res.data as CoachChatMessage[]).reverse();
 }
 
 /** The coach's latest reply (for the Plan tab's coach box), or null. */
 export async function latestCoachMessage(): Promise<CoachChatMessage | null> {
   const res = await supabase
     .from('coach_chat')
-    .select('id,role,content,changes,proposal,created_at')
+    .select(CHAT_COLUMNS)
     .eq('role', 'assistant')
+    .eq('status', 'done')
     .order('created_at', { ascending: false })
     .limit(1)
     .maybeSingle();
   return res.error ? null : ((res.data as CoachChatMessage | null) ?? null);
 }
 
-export async function clearCoachChat(): Promise<void> {
-  const res = await supabase.from('coach_chat').delete().gte('created_at', '1970-01-01');
-  if (res.error) throw new Error(res.error.message);
+/**
+ * Waits for a reply the coach is still working out, checking every couple of seconds, and
+ * resolves with it once done or failed. Gives up (as failed) after `maxMs`.
+ */
+export async function waitForReply(id: string, opts: { maxMs?: number; isCancelled?: () => boolean } = {}): Promise<CoachChatMessage | null> {
+  const until = Date.now() + (opts.maxMs ?? 4 * 60_000);
+  while (Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 2000));
+    if (opts.isCancelled?.()) return null;
+    const res = await supabase.from('coach_chat').select(CHAT_COLUMNS).eq('id', id).maybeSingle();
+    if (res.error) continue;
+    const row = res.data as CoachChatMessage | null;
+    // Gone: it was tried again or the chat deleted.
+    if (!row) return null;
+    if (row.status !== 'thinking') return row;
+  }
+  return null;
 }
 
 async function invokeCoach<T>(body: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.functions.invoke('training-coach', { body });
   if (error) {
     if (error instanceof FunctionsHttpError) {
-      const b = await error.context.json().catch(() => null);
-      throw new Error(b?.error ?? 'The coach couldn’t reply. Try again.');
+      const res = error.context as Response;
+      const b = await res.json().catch(() => null);
+      if (b?.error) throw new Error(b.error);
+      throw new Error(
+        res.status === 504 || res.status === 546
+          ? 'The coach took too long and was stopped. Try again, or ask for a bit less at once.'
+          : `The coach couldn’t reply (error ${res.status}). Try again.`,
+      );
     }
     throw new Error('The coach couldn’t be reached. Check your connection and try again.');
   }
   return data as T;
 }
 
-/** Sends a message to the coach; resolves with its reply (it may have drafted or changed your plan). */
-export const askCoach = (message: string, today: string) =>
-  invokeCoach<{ reply: CoachChatMessage; changes: CoachChatMessage['changes'] }>({ message, today });
+/**
+ * Sends a message to the coach, in a conversation (none: starts one). Resolves with the
+ * conversation and the reply, usually still being worked out (status 'thinking': see waitForReply).
+ */
+export const askCoach = (message: string, today: string, threadId?: string | null) =>
+  invokeCoach<{ threadId: string; reply: CoachChatMessage }>({ message, today, ...(threadId ? { threadId } : {}) });
 
-/** Starts the draft: it becomes your plan (the coach's note about it comes back). */
-export const startDraftPlan = (today: string) => invokeCoach<{ reply: CoachChatMessage }>({ action: 'start', today });
+/** Tries a failed reply again; resolves with the new reply (usually still being worked out). */
+export const retryReply = (id: string, today: string) => invokeCoach<{ threadId: string; reply: CoachChatMessage }>({ action: 'retry', id, today });
+
+/** Starts the draft: it becomes your plan (the coach's note about it comes back, in the conversation given or your latest). */
+export const startDraftPlan = (today: string, threadId?: string | null) =>
+  invokeCoach<{ reply: CoachChatMessage }>({ action: 'start', today, ...(threadId ? { threadId } : {}) });
 
 /** Throws the draft away. */
-export const discardDraftPlan = (today: string) => invokeCoach<{ reply: CoachChatMessage | null }>({ action: 'discard', today });
+export const discardDraftPlan = (today: string, threadId?: string | null) =>
+  invokeCoach<{ reply: CoachChatMessage | null }>({ action: 'discard', today, ...(threadId ? { threadId } : {}) });
 
 /** Applies the changes the coach suggested on one of its replies; its note about it comes back. */
 export const applyProposal = (id: string, today: string) =>

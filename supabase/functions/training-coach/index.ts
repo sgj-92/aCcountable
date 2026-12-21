@@ -4,8 +4,11 @@
 // reviews and refines in the chat; it only starts when they start it ({ action: "start" }).
 // Changes to the running plan are suggestions saved on the reply (coach_chat.proposal) until the
 // person applies them ({ action: "apply", id }) or says no ({ action: "decline", id }).
-// Plans live in training_plans / plan_sessions; the conversation in coach_chat. Everything runs
-// as the signed-in person (RLS).
+// Plans live in training_plans / plan_sessions; conversations in coach_threads (several, each one
+// archivable or deletable) with their messages in coach_chat. A message gets a "thinking" reply
+// straight away, finished in the background within Supabase's time limit (the app watches it);
+// one that fails says why and can be tried again ({ action: "retry", id }). Everything runs as
+// the signed-in person (RLS).
 //
 // Secrets: ANTHROPIC_API_KEY (required), DAILY_SCAN_LIMIT (optional, shared with the other AI
 // features, default 60 AI calls per user per day).
@@ -25,6 +28,7 @@ import {
   niceDay,
   ProposalSchema,
   startShiftDays,
+  threadTitle,
   TOOLS,
   UpdateSessionsSchema,
   type CreatePlanInput,
@@ -45,13 +49,20 @@ const corsHeaders = {
 
 const ISO = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const RequestSchema = z.union([
-  z.object({ message: z.string().trim().min(1).max(4000), today: ISO }),
-  // Start the draft (it becomes the plan), or throw it away.
-  z.object({ action: z.enum(['start', 'discard']), today: ISO }),
-  // Apply, or turn down, the changes suggested on one of the coach's replies.
-  z.object({ action: z.enum(['apply', 'decline']), id: z.string().uuid(), today: ISO }),
+  // A message, in a conversation (none: a new one, named after the message).
+  z.object({ message: z.string().trim().min(1).max(4000), today: ISO, threadId: z.string().uuid().optional() }),
+  // Start the draft (it becomes the plan), or throw it away; the coach's note goes in the conversation.
+  z.object({ action: z.enum(['start', 'discard']), today: ISO, threadId: z.string().uuid().optional() }),
+  // Apply, or turn down, the changes suggested on one of the coach's replies; or try a failed reply again.
+  z.object({ action: z.enum(['apply', 'decline', 'retry']), id: z.string().uuid(), today: ISO }),
 ]);
-const CHAT_COLUMNS = 'id,role,content,changes,proposal,created_at';
+const CHAT_COLUMNS = 'id,thread_id,role,content,changes,proposal,status,created_at';
+
+// Supabase stops a function after 150 s (400 s on paid plans), counting work done after the
+// response. Replies are finished within this, so they're never cut off half-way.
+const BUDGET_MS = 135_000;
+// No new round (after using a tool) once this much has gone.
+const LAST_ROUND_MS = 70_000;
 
 const DAY = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const dayLabel = (iso: string) => `${DAY[isoWeekday(iso)]} ${iso}`;
@@ -378,14 +389,36 @@ async function replacePending(db: SupabaseClient) {
   for (const r of rows) await db.from('coach_chat').update({ proposal: { ...r.proposal, status: 'replaced' } }).eq('id', r.id);
 }
 
+/**
+ * The conversation to write in: the one given (it comes back from the archive when written in),
+ * else your latest one, else a new one. Null if the one given was deleted.
+ */
+async function threadFor(db: SupabaseClient, userId: string, threadId: string | null | undefined, title?: string): Promise<string | null> {
+  const now = new Date().toISOString();
+  if (threadId) {
+    const r = await db.from('coach_threads').update({ updated_at: now, archived_at: null }).eq('id', threadId).select('id').maybeSingle();
+    return r.data ? threadId : null;
+  }
+  if (!title) {
+    const latest = await db.from('coach_threads').select('id').is('archived_at', null).order('updated_at', { ascending: false }).limit(1).maybeSingle();
+    if (latest.data) {
+      await db.from('coach_threads').update({ updated_at: now }).eq('id', latest.data.id);
+      return latest.data.id as string;
+    }
+  }
+  const made = await db.from('coach_threads').insert({ user_id: userId, title: title ?? 'Conversation' }).select('id').single();
+  if (made.error) throw new Error(made.error.message);
+  return made.data.id as string;
+}
+
 /** Saves a note from the coach into the conversation (so it knows what happened), for the app to show. */
-async function note(db: SupabaseClient, userId: string, content: string, changes: Change[]) {
-  const r = await db.from('coach_chat').insert({ user_id: userId, role: 'assistant', content, changes }).select(CHAT_COLUMNS).single();
-  return r.data ?? { role: 'assistant', content, changes, created_at: new Date().toISOString() };
+async function note(db: SupabaseClient, userId: string, threadId: string | null, content: string, changes: Change[]) {
+  const r = await db.from('coach_chat').insert({ user_id: userId, thread_id: threadId, role: 'assistant', content, changes }).select(CHAT_COLUMNS).single();
+  return r.data ?? { role: 'assistant', thread_id: threadId, content, changes, status: 'done', created_at: new Date().toISOString() };
 }
 
 /** The person starts the draft: it becomes their plan (the old one is kept for history). */
-async function startDraft(db: SupabaseClient, userId: string, today: string) {
+async function startDraft(db: SupabaseClient, userId: string, threadId: string | null, today: string) {
   const found = await db.from('training_plans').select('id,name,start_date,weeks').eq('status', 'draft').maybeSingle();
   const d = found.data as { id: string; name: string; start_date: string; weeks: number } | null;
   if (!d) return json({ error: 'There’s no draft to start. Ask your coach for one.' }, 404);
@@ -412,6 +445,7 @@ async function startDraft(db: SupabaseClient, userId: string, today: string) {
   const reply = await note(
     db,
     userId,
+    threadId,
     `You’ve started “${d.name}”. It’s on your Plan and Today from ${niceDay(start)}. Tell me whenever things change and we’ll adjust it.`,
     [{ kind: 'plan', text: `Started: ${d.name} · ${d.weeks} weeks from ${niceDay(start)}` }],
   );
@@ -420,7 +454,8 @@ async function startDraft(db: SupabaseClient, userId: string, today: string) {
 
 /** The person taps Apply (or Not quite) on a suggestion. */
 async function answerProposal(db: SupabaseClient, userId: string, id: string, action: 'apply' | 'decline') {
-  const row = await db.from('coach_chat').select('id,proposal').eq('id', id).maybeSingle();
+  const row = await db.from('coach_chat').select('id,proposal,thread_id').eq('id', id).maybeSingle();
+  const threadId = (row.data?.thread_id as string | null) ?? null;
   const parsed = ProposalSchema.safeParse(row.data?.proposal);
   if (!row.data || !parsed.success) return json({ error: 'That suggestion wasn’t found.' }, 404);
   const proposal = parsed.data;
@@ -433,7 +468,7 @@ async function answerProposal(db: SupabaseClient, userId: string, id: string, ac
   if (action === 'decline') {
     const saved = await db.from('coach_chat').update({ proposal: { ...proposal, status: 'declined' } }).eq('id', id);
     if (saved.error) return json({ error: saved.error.message }, 500);
-    const reply = await note(db, userId, 'No problem, I’ve left your plan as it is. What would suit you better?', []);
+    const reply = await note(db, userId, threadId, 'No problem, I’ve left your plan as it is. What would suit you better?', []);
     return json({ reply, proposal: { ...proposal, status: 'declined' } });
   }
   const done = await applyProposal(db, id, proposal);
@@ -441,7 +476,7 @@ async function answerProposal(db: SupabaseClient, userId: string, id: string, ac
     ? `Done, your plan’s updated.${done.problems.length ? ` I couldn’t ${done.problems.join(', or ')}.` : ''}`
     : `I couldn’t make those changes (${done.problems.join('; ')}). Tell me what you’d like and I’ll suggest something fresh.`;
   // The suggestion's card already shows what changed; list it again only when some of it failed.
-  const reply = await note(db, userId, text, done.problems.length ? done.changes : []);
+  const reply = await note(db, userId, threadId, text, done.problems.length ? done.changes : []);
   return json({ reply, proposal: { ...proposal, status: 'applied' } });
 }
 
@@ -469,55 +504,127 @@ Deno.serve(async (req) => {
     return json({ error: 'Invalid request: expected { message, today }' }, 400);
   }
   if ('action' in body) {
-    if (body.action === 'start') return startDraft(db, userId, body.today);
     if (body.action === 'apply' || body.action === 'decline') return answerProposal(db, userId, body.id, body.action);
+    if (body.action === 'retry') return retry(db, userId, apiKey, body.id, body.today);
+    let threadId: string | null;
+    try {
+      threadId = await threadFor(db, userId, 'threadId' in body ? body.threadId : undefined);
+    } catch (e) {
+      return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+    }
+    if (body.action === 'start') return startDraft(db, userId, threadId, body.today);
     const gone = await db.from('training_plans').delete().eq('status', 'draft').select('id');
     if (gone.error) return json({ error: gone.error.message }, 500);
-    const reply = gone.data?.length ? await note(db, userId, 'Fair enough, I’ve thrown that draft away. Tell me what you’d like instead.', []) : null;
+    const reply = gone.data?.length ? await note(db, userId, threadId, 'Fair enough, I’ve thrown that draft away. Tell me what you’d like instead.', []) : null;
     return json({ reply });
   }
 
+  const limited = await overLimit(db);
+  if (limited) return json({ error: limited }, 429);
+
+  let threadId: string | null;
+  try {
+    threadId = await threadFor(db, userId, body.threadId, body.threadId ? undefined : threadTitle(body.message));
+  } catch (e) {
+    return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+  }
+  if (!threadId) return json({ error: 'That chat was deleted. Start a new one.' }, 404);
+  const saved = await db.from('coach_chat').insert({ user_id: userId, thread_id: threadId, role: 'user', content: body.message });
+  if (saved.error) return json({ error: saved.error.message }, 500);
+  return reply(db, userId, apiKey, threadId, body.today);
+});
+
+/** Over the shared daily AI limit: the message to show, else null. */
+async function overLimit(db: SupabaseClient): Promise<string | null> {
   const limit = Number(Deno.env.get('DAILY_SCAN_LIMIT') ?? '60');
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const { count } = await db.from('ai_scans').select('id', { count: 'exact', head: true }).gte('created_at', since);
-  if ((count ?? 0) >= limit) return json({ error: `Daily AI limit reached (${limit}). Try again later.` }, 429);
+  return (count ?? 0) >= limit ? `Daily AI limit reached (${limit}). Try again later.` : null;
+}
 
-  const history = (((await db.from('coach_chat').select('role,content').order('created_at', { ascending: false }).limit(HISTORY)).data ?? []) as {
-    role: 'user' | 'assistant';
-    content: string;
-  }[]).reverse();
-  const saved = await db.from('coach_chat').insert({ user_id: userId, role: 'user', content: body.message });
-  if (saved.error) return json({ error: saved.error.message }, 500);
+/** A reply that failed, tried again: the failed one goes and the coach answers the conversation afresh. */
+async function retry(db: SupabaseClient, userId: string, apiKey: string, id: string, today: string) {
+  const row = await db.from('coach_chat').select('id,thread_id,status').eq('id', id).maybeSingle();
+  if (!row.data || row.data.status !== 'failed' || !row.data.thread_id) return json({ error: 'There’s nothing to try again.' }, 404);
+  const limited = await overLimit(db);
+  if (limited) return json({ error: limited }, 429);
+  await db.from('coach_chat').delete().eq('id', id);
+  await threadFor(db, userId, row.data.thread_id as string);
+  return reply(db, userId, apiKey, row.data.thread_id as string, today);
+}
 
-  // The conversation so far (alternating, starting with the person), then this message.
+/**
+ * Answers the conversation's latest message. The app gets a "thinking" reply straight away; the
+ * coach finishes it in the background (the app watches it), so a long reply isn't cut off.
+ */
+async function reply(db: SupabaseClient, userId: string, apiKey: string, threadId: string, today: string) {
+  const pending = await db
+    .from('coach_chat')
+    .insert({ user_id: userId, thread_id: threadId, role: 'assistant', content: '…', status: 'thinking' })
+    .select(CHAT_COLUMNS)
+    .single();
+  if (pending.error) return json({ error: pending.error.message }, 500);
+  const work = answer(db, userId, apiKey, threadId, pending.data.id as string, today);
+  const runtime = (globalThis as { EdgeRuntime?: { waitUntil: (p: Promise<unknown>) => void } }).EdgeRuntime;
+  if (runtime) {
+    runtime.waitUntil(work);
+    return json({ threadId, reply: pending.data });
+  }
+  return json({ threadId, reply: await work });
+}
+
+/** Works out the coach's reply and saves it over the "thinking" one (as failed, saying why, if it can't). */
+async function answer(db: SupabaseClient, userId: string, apiKey: string, threadId: string, rowId: string, today: string) {
+  const started = Date.now();
+  const finish = async (patch: Record<string, unknown>) => {
+    const out = await db.from('coach_chat').update(patch).eq('id', rowId).select(CHAT_COLUMNS).single();
+    if (out.error) console.error('Failed to save the reply:', out.error.message);
+    return out.data ?? { id: rowId, thread_id: threadId, role: 'assistant', ...patch };
+  };
+  const fail = (content: string) => finish({ status: 'failed', content });
+
+  const history = (((await db
+    .from('coach_chat')
+    .select('role,content')
+    .eq('thread_id', threadId)
+    .eq('status', 'done')
+    .order('created_at', { ascending: false })
+    .limit(HISTORY)).data ?? []) as { role: 'user' | 'assistant'; content: string }[]).reverse();
+
+  // The conversation so far (alternating, starting with the person).
   const messages: Anthropic.Beta.BetaMessageParam[] = [];
-  for (const m of [...history, { role: 'user' as const, content: body.message }]) {
+  for (const m of history) {
     const last = messages[messages.length - 1];
     if (!last && m.role === 'assistant') continue;
     if (last && last.role === m.role) last.content = `${last.content as string}\n\n${m.content}`;
     else messages.push({ role: m.role, content: m.content });
   }
+  if (!messages.length || messages[messages.length - 1].role !== 'user') return fail('There’s no message to answer.');
 
   const client = new Anthropic({ apiKey });
   const replies: string[] = [];
   const changes: Change[] = [];
   const suggested: Proposal = { status: 'pending', ops: [], changes: [] };
   let stop: string | null = null;
+  let outOfTime = false;
   try {
     for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
       // Fresh each round, so it shows what the tools just changed.
-      const ctx = await loadContext(db, body.today);
-      const response = await client.beta.messages.create({
-        model: MODEL,
-        max_tokens: 16000,
-        betas: ['server-side-fallback-2026-07-01'],
-        fallbacks: 'default',
-        thinking: { type: 'adaptive' },
-        output_config: { effort: 'medium' },
-        system: `${SYSTEM_PROMPT}\n\n--- Context ---\n${contextText(ctx, body.today)}`,
-        tools: TOOLS as Anthropic.Beta.BetaToolUnion[],
-        messages,
-      });
+      const ctx = await loadContext(db, today);
+      const response = await client.beta.messages.create(
+        {
+          model: MODEL,
+          max_tokens: 16000,
+          betas: ['server-side-fallback-2026-07-01'],
+          fallbacks: 'default',
+          thinking: { type: 'adaptive' },
+          output_config: { effort: 'medium' },
+          system: `${SYSTEM_PROMPT}\n\n--- Context ---\n${contextText(ctx, today)}`,
+          tools: TOOLS as Anthropic.Beta.BetaToolUnion[],
+          messages,
+        },
+        { timeout: Math.max(15_000, BUDGET_MS - (Date.now() - started)), maxRetries: 0 },
+      );
       await db.from('ai_scans').insert({
         user_id: userId,
         model: response.model,
@@ -537,7 +644,7 @@ Deno.serve(async (req) => {
         try {
           if (b.name === 'create_plan') {
             const parsed = CreatePlanSchema.safeParse(b.input);
-            out = parsed.success ? await createPlan(db, parsed.data, body.today) : { result: `Invalid input: ${issues(parsed.error)}`, changes: [] };
+            out = parsed.success ? await createPlan(db, parsed.data, today) : { result: `Invalid input: ${issues(parsed.error)}`, changes: [] };
           } else if (b.name === 'update_sessions') {
             const parsed = UpdateSessionsSchema.safeParse(b.input);
             out = parsed.success ? await updateSessions(db, parsed.data, suggested) : { result: `Invalid input: ${issues(parsed.error)}`, changes: [] };
@@ -556,32 +663,41 @@ Deno.serve(async (req) => {
         results.push({ type: 'tool_result', tool_use_id: b.id, content: out.result, is_error: out.changes.length === 0 && /^(Invalid|Failed|Unknown|There is no|Problems)/.test(out.result) });
       }
       messages.push({ role: 'user', content: results });
+      // Running out of time: say what's done rather than start another round and be cut off.
+      if (Date.now() - started > LAST_ROUND_MS) {
+        outOfTime = true;
+        break;
+      }
     }
   } catch (err) {
-    if (err instanceof Anthropic.RateLimitError) return json({ error: 'The AI service is busy. Try again in a moment.' }, 503);
+    const tooLong = err instanceof Anthropic.APIConnectionTimeoutError;
+    if (err instanceof Anthropic.RateLimitError) return fail('The AI service is busy. Try again in a moment.');
     if (err instanceof Anthropic.AuthenticationError) {
       console.error('Anthropic auth failed — check ANTHROPIC_API_KEY');
-      return json({ error: 'AI service is misconfigured' }, 500);
+      return fail('The AI service is misconfigured.');
     }
-    if (err instanceof Anthropic.APIError) {
-      console.error(`Anthropic API error ${err.status}:`, err.message);
-      return json({ error: 'AI service error. Try again.' }, 502);
+    if (!tooLong && err instanceof Anthropic.APIError) console.error(`Anthropic API error ${err.status}:`, err.message);
+    else if (!tooLong) console.error('Coach failed:', err);
+    if (!changes.length && !suggested.ops.length) {
+      return fail(
+        tooLong
+          ? 'That took me too long to work out. Try asking for a bit less at once, for example one phase or four weeks at a time.'
+          : 'Something went wrong on my side. Try again.',
+      );
     }
-    console.error('Coach failed:', err);
-    return json({ error: 'Something went wrong. Try again.' }, 502);
+    // Some of it was done: say so.
+    outOfTime = true;
   }
 
-  let reply = replies.join('\n\n');
-  if (stop === 'refusal') reply = reply || 'Sorry, I can’t help with that one.';
-  if (stop === 'max_tokens') reply = `${reply}\n\n(I ran out of room there. Ask me to carry on.)`.trim();
+  let text = replies.join('\n\n');
+  if (stop === 'refusal') text = text || 'Sorry, I can’t help with that one.';
+  if (stop === 'max_tokens') text = `${text}\n\n(I ran out of room there. Ask me to carry on.)`.trim();
+  if (outOfTime) text = `${text}\n\n(I ran out of time there. Ask me to carry on.)`.trim();
   const proposal = suggested.ops.length ? suggested : null;
-  if (!reply) reply = proposal ? 'Here’s what I’d change. Does that work?' : changes.length ? 'Done.' : 'Sorry, I didn’t catch that. Could you say it another way?';
+  if (!text || text.startsWith('(')) {
+    const lead = proposal ? 'Here’s what I’d change. Does that work?' : changes.length ? 'Done.' : 'Sorry, I didn’t catch that. Could you say it another way?';
+    text = text ? `${lead}\n\n${text}` : lead;
+  }
   if (proposal) await replacePending(db);
-  const out = await db
-    .from('coach_chat')
-    .insert({ user_id: userId, role: 'assistant', content: reply.slice(0, 12000), changes, proposal })
-    .select(CHAT_COLUMNS)
-    .single();
-  if (out.error) console.error('Failed to save the reply:', out.error.message);
-  return json({ reply: out.data ?? { role: 'assistant', content: reply, changes, proposal, created_at: new Date().toISOString() }, changes });
-});
+  return finish({ status: 'done', content: text.slice(0, 12000), changes, proposal });
+}

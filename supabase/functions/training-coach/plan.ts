@@ -262,3 +262,13 @@ export function describeOp(op: SessionOp, s: { title: string; date: string; dura
   if (what) return `${v('Change', 'Changed')} ${title} (${day}) to ${what}`;
   return `${v('Adjust', 'Adjusted')} ${title} (${day})`;
 }
+
+/** A short title from someone's first message: its first 60 characters, cut at a word. */
+export function threadTitle(message: string): string {
+  const t = message.replace(/\s+/g, ' ').trim();
+  if (t.length <= 60) return t || 'New chat';
+  const cut = t.slice(0, 60);
+  // Cut mid-word: back to the last whole word.
+  const whole = /[\s,.;:!?-]/.test(t[60]) ? cut : cut.slice(0, Math.max(cut.lastIndexOf(' '), 30));
+  return `${whole.replace(/[\s,.;:!?-]+$/, '')}…`;
+}
