@@ -377,6 +377,15 @@ function TodayBody({
       Alert.alert('Couldn’t change that day', e instanceof Error ? e.message : String(e));
     }
   };
+  // Skipping from the reminder, but keeping a rough record: Diary only, then write the day out.
+  const noteEarlier = async (d: string) => {
+    try {
+      await setDiaryDay(d, true);
+      router.push({ pathname: '/log-day', params: { date: d, diary: '1' } });
+    } catch (e) {
+      Alert.alert('Couldn’t change that day', e instanceof Error ? e.message : String(e));
+    }
+  };
   const trainingLabel =
     sessions.length === 1 ? sessionLabel(sessions[0]).toLowerCase() : sessions.length > 1 ? 'training' : 'rest day';
   // How the day's training fuel was shaped (see lib/fuel): recovery in, a carb ceiling, shared fuel.
@@ -512,6 +521,7 @@ function TodayBody({
           onOpen={onOpenDate}
           onClose={closeEarlier}
           onDiaryOnly={diaryEarlier}
+          onWriteNote={noteEarlier}
         />
       ) : null}
       {/* The day's count, quietly; tap for how the target is made up. */}

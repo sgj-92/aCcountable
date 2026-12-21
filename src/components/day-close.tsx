@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
-import { Pressable, Switch, View } from 'react-native';
+import { Alert, Pressable, Switch, View } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 
 import { dayLabel } from '@/components/day-field';
@@ -130,6 +130,7 @@ export function OpenDayNudge({
   onOpen,
   onClose,
   onDiaryOnly,
+  onWriteNote,
 }: {
   closed: ReadonlySet<string>;
   diary: ReadonlySet<string>;
@@ -140,6 +141,8 @@ export function OpenDayNudge({
   onOpen: (date: string) => void;
   onClose: (date: string) => Promise<void>;
   onDiaryOnly: (date: string) => Promise<void>;
+  /** Mark it Diary only and write down what you remember, as a note. */
+  onWriteNote: (date: string) => Promise<void>;
 }) {
   const c = useTheme();
   const { dismissed, since, dismiss } = useReminderState();
@@ -157,6 +160,17 @@ export function OpenDayNudge({
   // Something to review: food logged, or already marked diary only.
   const started = kcal != null || isDiary;
   const label = dayLabel(latest);
+  // Skipping stops the reminders for that day; first a word that a rough note still counts for something.
+  const skip = () =>
+    Alert.alert(
+      `Skip ${label}?`,
+      'It won’t be logged or counted, and you won’t be reminded about it again.\n\nRather keep a rough record? Mark it Diary only and jot down what you remember: no calories needed.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Jot down what I remember', onPress: () => onWriteNote(latest) },
+        { text: 'Skip it', style: 'destructive', onPress: () => dismiss(latest) },
+      ],
+    );
   const run = (fn: () => Promise<void>) => async () => {
     setBusy(true);
     try {
@@ -196,6 +210,13 @@ export function OpenDayNudge({
             <Button title="Diary only" size="S" loading={busy} onPress={run(() => onDiaryOnly(latest))} style={{ flex: 1 }} />
           )}
         </Row>
+        {started ? null : (
+          <Pressable accessibilityRole="button" hitSlop={8} onPress={skip} style={{ alignSelf: 'center', paddingVertical: 2 }}>
+            <T variant="footnote" color={c.accentText} style={{ fontWeight: '700' }}>
+              Skip this day
+            </T>
+          </Pressable>
+        )}
       </Card>
     </Animated.View>
   );
