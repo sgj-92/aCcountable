@@ -1,12 +1,14 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
+import { MessageInput } from '@/components/message-input';
 import { ErrorText, Loading, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
+import { useKeyboardInset } from '@/hooks/use-keyboard-inset';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDay } from '@/lib/dates';
 import { setOpenConversation } from '@/lib/push';
@@ -33,6 +35,7 @@ const time = (iso: string) => {
 export default function MessagesScreen() {
   const c = useTheme();
   const insets = useSafeAreaInsets();
+  const { ref: keyboardRef, inset: keyboardInset } = useKeyboardInset();
   const params = useLocalSearchParams<{ other: string; name?: string; ctx?: string; about?: string }>();
   const me = useAuth().session?.user.id ?? '';
   const other = params.other;
@@ -101,12 +104,16 @@ export default function MessagesScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <Stack.Screen options={{ title: params.name || 'Messages' }} />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={100}>
+      <View ref={keyboardRef} style={{ flex: 1, paddingBottom: keyboardInset }}>
         <ScrollView
+          contentInsetAdjustmentBehavior="never"
+          automaticallyAdjustContentInsets={false}
+          keyboardDismissMode="interactive"
           ref={scroll}
           style={{ flex: 1 }}
           contentContainerStyle={{ padding: Spacing.lg, gap: Spacing.sm, flexGrow: 1, justifyContent: 'flex-end' }}
           onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}
+          onLayout={() => scroll.current?.scrollToEnd({ animated: false })}
           keyboardShouldPersistTaps="handled">
           {!messages ? (
             error ? <ErrorText message={error} /> : <Loading />
@@ -155,7 +162,7 @@ export default function MessagesScreen() {
           style={{
             paddingHorizontal: Spacing.lg,
             paddingTop: Spacing.sm,
-            paddingBottom: Math.max(insets.bottom, Spacing.sm),
+            paddingBottom: keyboardInset > 0 ? Spacing.sm : Math.max(insets.bottom, Spacing.sm),
             borderTopWidth: 1,
             borderTopColor: c.line,
             backgroundColor: c.bg,
@@ -173,27 +180,13 @@ export default function MessagesScreen() {
           ) : null}
           {messages && error ? <ErrorText message={error} /> : null}
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: Spacing.sm }}>
-            <TextInput
+            <MessageInput
               value={text}
               onChangeText={setText}
               placeholder="Message…"
-              placeholderTextColor={c.text3}
-              selectionColor={c.accentLine}
-              multiline
               maxLength={2000}
+              maxHeight={120}
               accessibilityLabel="Message"
-              style={{
-                flex: 1,
-                minHeight: 44,
-                maxHeight: 120,
-                borderRadius: 22,
-                backgroundColor: c.raised,
-                color: c.text,
-                paddingHorizontal: 16,
-                paddingTop: 11,
-                paddingBottom: 11,
-                fontSize: 16,
-              }}
             />
             <Pressable
               accessibilityRole="button"
@@ -213,7 +206,7 @@ export default function MessagesScreen() {
             </Pressable>
           </View>
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </View>
   );
 }

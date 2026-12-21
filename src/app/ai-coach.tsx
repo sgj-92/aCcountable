@@ -1,12 +1,14 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
+import { MessageInput } from '@/components/message-input';
 import { showMenu } from '@/components/menu';
 import { Button, ErrorText, Loading, Row, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
+import { useKeyboardInset } from '@/hooks/use-keyboard-inset';
 import { useTheme } from '@/hooks/use-theme';
 import { today } from '@/lib/dates';
 import {
@@ -48,6 +50,7 @@ const STARTERS = [
 export default function AiCoachScreen() {
   const c = useTheme();
   const insets = useSafeAreaInsets();
+  const { ref: keyboardRef, inset: keyboardInset } = useKeyboardInset();
   const params = useLocalSearchParams<{ prefill?: string; send?: string; thread?: string; new?: string }>();
   // The conversation: undefined while finding it, null for a new one (made by the first message).
   const [threadId, setThreadId] = useState<string | null | undefined>(params.thread ?? (params.new ? null : undefined));
@@ -308,12 +311,18 @@ export default function AiCoachScreen() {
           ),
         }}
       />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={100}>
+      {/* The keyboard's overlap is measured rather than guessed: in a page sheet a fixed offset
+          left a big gap above the keyboard. */}
+      <View ref={keyboardRef} style={{ flex: 1, paddingBottom: keyboardInset }}>
         <ScrollView
           ref={scroll}
           style={{ flex: 1 }}
           contentContainerStyle={{ padding: Spacing.lg, gap: Spacing.md, flexGrow: 1, justifyContent: 'flex-end' }}
           onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
+          onLayout={() => scroll.current?.scrollToEnd({ animated: false })}
+          contentInsetAdjustmentBehavior="never"
+          automaticallyAdjustContentInsets={false}
+          keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled">
           {!messages ? (
             <Loading />
@@ -355,7 +364,7 @@ export default function AiCoachScreen() {
           style={{
             paddingHorizontal: Spacing.lg,
             paddingTop: Spacing.sm,
-            paddingBottom: Math.max(insets.bottom, Spacing.sm),
+            paddingBottom: keyboardInset > 0 ? Spacing.sm : Math.max(insets.bottom, Spacing.sm),
             borderTopWidth: 1,
             borderTopColor: c.line,
             backgroundColor: c.bg,
@@ -364,28 +373,13 @@ export default function AiCoachScreen() {
           <ErrorText message={error} />
           {plans.draft ? <DraftBar plan={plans.draft} onStart={start} starting={starting} disabled={sending} /> : null}
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: Spacing.sm }}>
-            <TextInput
+            <MessageInput
               ref={input}
               value={text}
               onChangeText={setText}
               placeholder="Message your coach…"
-              placeholderTextColor={c.text3}
-              selectionColor={c.accentLine}
-              multiline
               maxLength={4000}
               accessibilityLabel="Message your coach"
-              style={{
-                flex: 1,
-                minHeight: 44,
-                maxHeight: 140,
-                borderRadius: 22,
-                backgroundColor: c.raised,
-                color: c.text,
-                paddingHorizontal: 16,
-                paddingTop: 11,
-                paddingBottom: 11,
-                fontSize: 16,
-              }}
             />
             <Pressable
               accessibilityRole="button"
@@ -405,7 +399,7 @@ export default function AiCoachScreen() {
             </Pressable>
           </View>
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </View>
   );
 }
