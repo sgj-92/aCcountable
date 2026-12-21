@@ -85,14 +85,15 @@ describe('Ledger’s Food Plan', () => {
       cleanFoodPlan([
         { id: 'm1', text: '  Breakfast:  eggs <b>', time: '8:00', done: false },
         { id: 'm1', text: 'dup' },
-        { id: 'bad id!', text: 'x' },
+        { id: 'bad\nid', text: 'x' },
+        { id: 'x'.repeat(121), text: 'x' },
         { id: 'm2', text: 'Lunch', time: '13:05', done: 1 },
       ]),
     ).toEqual([line('m1', 'Breakfast: eggs b'), line('m2', 'Lunch', '13:05', true)]);
   });
 
   it('fills slots in time order, one line per meal; ticked lines plan nothing', () => {
-    const c = planFoodPlan([line('a', 'Dinner: salmon', '19:00'), line('b', 'Breakfast: eggs', '08:00'), line('c', 'Snack', null, true)], [], slots, true);
+    const c = planFoodPlan([line('a', 'Dinner: salmon', '19:00'), line('b', 'Breakfast: eggs', '08:00'), line('c', 'Snack', null, true)], [], slots);
     expect(c.meals.map((m) => [m.meal, m.line.id, m.keepFrom])).toEqual([
       ['breakfast', 'b', null],
       ['lunch', 'a', null],
@@ -104,24 +105,52 @@ describe('Ledger’s Food Plan', () => {
 
   it('skips unchanged lines and moves kept ones', () => {
     const existing: PlanMealRow[] = [{ meal: 'breakfast', name: 'Breakfast', minutes: 480, ledger_line_id: 'b', line_text: 'Breakfast: eggs' }];
-    expect(planFoodPlan([line('b', 'Breakfast: eggs', '08:00')], existing, slots, false).unchanged).toBe(true);
-    // A day type's foods are still there: Ledger's plan replaces them.
-    expect(planFoodPlan([line('b', 'Breakfast: eggs', '08:00')], existing, slots, true).unchanged).toBe(false);
+    // Unchanged lines: nothing happens (foods you added in aCcountable since stay).
+    expect(planFoodPlan([line('b', 'Breakfast: eggs', '08:00')], existing, slots).unchanged).toBe(true);
     // An earlier line arrives: breakfast's foods move to the next slot without being read again.
-    const c = planFoodPlan([line('z', 'Early shake', '06:00'), line('b', 'Breakfast: eggs', '08:00')], existing, slots, false);
+    const c = planFoodPlan([line('z', 'Early shake', '06:00'), line('b', 'Breakfast: eggs', '08:00')], existing, slots);
     expect(c.meals.map((m) => [m.meal, m.line.id, m.keepFrom])).toEqual([
       ['breakfast', 'z', null],
       ['lunch', 'b', 'breakfast'],
     ]);
     // Edited text: read again.
-    expect(planFoodPlan([line('b', 'Breakfast: 3 eggs', '08:00')], existing, slots, false).meals[0].keepFrom).toBeNull();
+    expect(planFoodPlan([line('b', 'Breakfast: 3 eggs', '08:00')], existing, slots).meals[0].keepFrom).toBeNull();
   });
 
-  it('with nothing left to eat, only Ledger’s meals go', () => {
+  it('accepts Ledger’s id shapes', () => {
+    expect(cleanFoodPlan([{ id: '2026-12-22_m0', text: 'a' }, { id: 'l3k9x2ab', text: 'b' }])?.map((l) => l.id)).toEqual(['2026-12-22_m0', 'l3k9x2ab']);
+  });
+
+  it('a ticked line merged with a meal keeps that meal; one ticked before it was merged plans nothing', () => {
+    const existing: PlanMealRow[] = [
+      { meal: 'breakfast', name: 'Breakfast', minutes: 480, ledger_line_id: 'b', line_text: 'Breakfast: eggs' },
+      { meal: 'lunch', name: 'Lunch', minutes: 780, ledger_line_id: 'l', line_text: 'Lunch: wrap' },
+    ];
+    const lines = [line('b', 'Breakfast: eggs', '08:00', true), line('l', 'Lunch: wrap', '13:00'), line('s', 'Snack: bar', '16:00', true)];
+    const c = planFoodPlan(lines, existing, slots);
+    expect(c.meals.map((m) => [m.meal, m.line.id, m.keepFrom])).toEqual([
+      ['breakfast', 'b', 'breakfast'],
+      ['lunch', 'l', 'lunch'],
+    ]);
+    expect(c.unchanged).toBe(true);
+  });
+
+  it('a partly eaten meal keeps its slot when an earlier line arrives', () => {
+    const existing: PlanMealRow[] = [{ meal: 'breakfast', name: 'Breakfast', minutes: 480, ledger_line_id: 'b', line_text: 'Breakfast: eggs' }];
+    const c = planFoodPlan([line('z', 'Early shake', '06:00'), line('b', 'Breakfast: eggs', '08:00')], existing, slots, ['breakfast']);
+    expect(c.meals.map((m) => [m.meal, m.line.id, m.keepFrom])).toEqual([
+      ['breakfast', 'b', 'breakfast'],
+      ['lunch', 'z', null],
+    ]);
+  });
+
+  it('with nothing left to eat, only Ledger’s deleted meals go', () => {
     const existing: PlanMealRow[] = [{ meal: 'breakfast', name: 'Breakfast', minutes: 480, ledger_line_id: 'b', line_text: 'x' }];
-    const c = planFoodPlan([line('b', 'x', '08:00', true)], existing, slots, true);
-    expect(c).toMatchObject({ unchanged: false, replaceAll: false, meals: [] });
-    expect(planFoodPlan([], [], slots, true)).toMatchObject({ unchanged: true, replaceAll: false });
+    // The line is deleted in Ledger: its meal goes, the rest of the day stays.
+    expect(planFoodPlan([], existing, slots)).toMatchObject({ unchanged: false, replaceAll: false, meals: [] });
+    // Ticked after merging: it stays as that meal, and replaces nothing.
+    expect(planFoodPlan([line('b', 'x', '08:00', true)], existing, slots)).toMatchObject({ unchanged: true, replaceAll: false });
+    expect(planFoodPlan([], [], slots)).toMatchObject({ unchanged: true, replaceAll: false });
   });
 
   it('makes the AI’s reading safe', () => {

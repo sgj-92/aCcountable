@@ -321,7 +321,8 @@ export interface PlanMealRow {
   line_text: string | null;
 }
 
-const LINE_ID = /^[A-Za-z0-9_.:-]{1,120}$/;
+// Ledger's ids (l3k9x2ab, 2026-12-22_m0): anything printable, as they're only compared.
+const LINE_ID = /^[^\u0000-\u001f<>]{1,120}$/;
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 /** "08:30" → 510; null for anything else. */
@@ -359,44 +360,62 @@ export interface FoodPlanChanges {
    * now (the line hasn't changed), else null (read the line).
    */
   meals: { meal: string; line: FoodPlanLine; keepFrom: string | null }[];
-  /** Whether the day's other not-yet-eaten planned foods go (Ledger's plan wins). */
+  /** Whether the day's other not-yet-eaten planned foods go (Ledger's plan wins, while it has meals to eat). */
   replaceAll: boolean;
 }
 
 /**
  * How Ledger's Food Plan changes the day's plan. Lines still to eat fill the person's meal
  * slots in time order (lines without a time keep their place), one line per meal; when there
- * are more lines than slots, the extra ones are left out. Ticked lines are eaten (Ledger logs
- * them as food), so they plan nothing. With no line still to eat, only meals that came from
+ * are more lines than slots, the extra ones are left out. Ticked lines are eaten, so they plan
+ * nothing new: one already merged with a meal keeps that meal (its foods were logged by the tick),
+ * and one ticked before that was logged in Ledger's diary. With no line still to eat, only meals that came from
  * Ledger go; a day type's meals stay.
  */
 export function planFoodPlan(
   lines: FoodPlanLine[],
   existing: PlanMealRow[],
   slotKeys: string[],
-  /** Whether the day has planned foods still to eat outside Ledger's meals (e.g. a day type's). */
-  otherPlanned: boolean,
+  /** Slots with planned foods already eaten: a line there keeps its slot (its eaten foods are in it). */
+  lockedSlots: string[] = [],
 ): FoodPlanChanges {
+  const fromLedger = existing.filter((r) => r.ledger_line_id);
+  const rowOf = (l: FoodPlanLine) => fromLedger.find((r) => r.ledger_line_id === l.id);
+  // Lines that stay where they are: ticked ones already merged with a meal here (Ledger shows them
+  // as that meal, so it keeps its name, time and link), and ones whose meal is partly eaten.
+  const stay = lines.filter((l) => {
+    const was = rowOf(l);
+    return !!was && (l.done || lockedSlots.includes(was.meal));
+  });
+  const taken = new Set(stay.map((l) => rowOf(l)!.meal));
+  const free = slotKeys.filter((k) => !taken.has(k));
   const open = lines
     .map((l, i) => ({ l, i, m: clockMinutes(l.time) }))
-    .filter((x) => !x.l.done)
+    .filter((x) => !x.l.done && !stay.includes(x.l))
     .sort((a, b) => (a.m != null && b.m != null ? a.m - b.m : a.i - b.i))
     .map((x) => x.l)
-    .slice(0, slotKeys.length);
-  const fromLedger = existing.filter((r) => r.ledger_line_id);
-  const meals = open.map((line, n) => {
-    const was = fromLedger.find((r) => r.ledger_line_id === line.id && r.line_text === line.text);
-    return { meal: slotKeys[n], line, keepFrom: was ? was.meal : null };
-  });
+    .slice(0, free.length);
+  const meals = [
+    ...stay.map((line) => {
+      const was = rowOf(line)!;
+      // A ticked line plans nothing new, even if its words changed; an edited one is read again.
+      return { meal: was.meal, line, keepFrom: line.done || was.line_text === line.text ? was.meal : null };
+    }),
+    ...open.map((line, n) => {
+      const was = rowOf(line);
+      return { meal: free[n], line, keepFrom: was && was.line_text === line.text ? was.meal : null };
+    }),
+  ];
   const unchanged =
     meals.length === fromLedger.length &&
     meals.every((m) => {
       const was = fromLedger.find((r) => r.meal === m.meal);
       // A line without a time keeps the time read from its words.
-      return m.keepFrom === m.meal && !!was && (m.line.time == null || was.minutes === clockMinutes(m.line.time));
-    }) &&
-    !(meals.length > 0 && otherPlanned);
-  return { unchanged, meals, replaceAll: meals.length > 0 };
+      return m.keepFrom === m.meal && !!was && was.ledger_line_id === m.line.id && (m.line.time == null || was.minutes === clockMinutes(m.line.time));
+    });
+  // Only a change to Ledger's lines touches the day's other planned foods, so foods you add in
+  // aCcountable afterwards stay until the plan in Ledger changes.
+  return { unchanged, meals, replaceAll: open.length > 0 };
 }
 
 /** The slots a food plan fills: the person's meals in order, then the remaining keys. */

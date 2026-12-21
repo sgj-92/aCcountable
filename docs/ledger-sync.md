@@ -87,8 +87,10 @@ Sent whenever the day changes in aCcountable (debounced; unchanged days are skip
 - `meals.tag` is `"pre"` / `"post"` (before / after training) or `null`; `time` may be `null`.
 - `meals.planned` is for aCcountable's bookkeeping; Ledger can ignore it.
 - `meals.planLineId` (only on meals that came from Ledger's Food Plan) is the id of that line.
-  Ledger shows the two as one: its line, with aCcountable's ref, foods and kcal, so ticking it
-  sends the ref in `mealsDone` (not the line again as food). On a day with a Ledger Food Plan,
+  Ledger merges the meal onto the line: the line keeps its id, text and tick and gains ref, name,
+  time, tag, kcal, foods and `accLinked: true`, so ticking it sends the ref in `mealsDone` (not the
+  line again as food). Ledger's own lines are never replaced; a `planLineId` that matches no line
+  is dropped unless the meal is done. On a day with a Ledger Food Plan,
   aCcountable sends only those meals and meals with food already logged, no day-type meals.
 - `nutrition` is `null` when there's nothing to report; `weightKg` is `null` when not logged that day.
 
@@ -121,8 +123,9 @@ Sent when Ledger's plan for the day changes (training, Food Plan, meal ticks) or
 - aCcountable adds Ledger's new sessions, applies changes to time, length and type, and removes
   Ledger's sessions that disappear from the list (unless their burn was confirmed). It never
   deletes its own sessions because of a Ledger change.
-- `mealsDone` lists the refs of aCcountable meals ticked done in Ledger; aCcountable logs that
-  meal's planned foods at the amounts it last sent.
+- `mealsDone` lists the refs of aCcountable meals ticked done in Ledger (not lines ticked before
+  they had a ref, which Ledger logged in its own diary); aCcountable logs that meal's planned
+  foods at the amounts it last sent.
 - `weightKg` is the day's weigh-in in Ledger, or `null`.
 - `diaryAdded` (optional) is food Shaun typed in Ledger, additions only. aCcountable:
   - logs each `ref` once (`ledger:diary:<date>:<id>`, stored as the entry's `source_ref`
@@ -140,21 +143,28 @@ Sent when Ledger's plan for the day changes (training, Food Plan, meal ticks) or
 
   Changing or deleting one of these entries is done in aCcountable, and Ledger gets the
   result through the diary as usual.
-- `foodPlan` (optional) is Ledger's own Food Plan for the day: every line Shaun typed (not the
-  meals that came from aCcountable), in order, at most 20. `[]` means no Food Plan that day; a
-  missing field (an older Ledger) changes nothing. aCcountable:
+- `foodPlan` is Ledger's own Food Plan for the day: every line Shaun typed (not meals that came
+  from aCcountable), in plan order, at most 20, each `{ id (≤60), text (≤300), time, done }`.
+  Lines already merged with an aCcountable meal are included (with Shaun's text), so aCcountable
+  matches lines by `id`, never by whether they carry a ref. A plain-string line's id is
+  `<date>_m<index>`; `time` is the text's leading `HH:MM`, else the line's time. Ledger always
+  sends it: `[]` means no Food Plan that day; a missing field (an older Ledger) changes nothing.
+  aCcountable:
   - makes each line still to eat (`done: false`) a planned meal, filling the meal slots in time
     order, one line per meal (at most six), named and timed as written (`time`, else a time in
-    the text);
+    the text). A meal partly eaten keeps its slot;
   - reads each new or changed line once (one AI call for the day's new lines) into its foods,
     with amounts and nutrition per 100 g. A line whose id and text haven't changed isn't read
     again; when it can't be read (AI unavailable, daily limit), aCcountable replies with an
     error and reads it on the next send;
-  - when any line is still to eat, Ledger's plan wins: the day's other planned foods not yet
-    eaten (such as the day type's meals) go. Foods already eaten stay. The day type still sets
-    the calorie target, and the planner doesn't resize Ledger's amounts;
-  - plans nothing for ticked lines (Ledger logs them as food through `diaryAdded`), and with no
-    line still to eat removes only the meals that came from Ledger.
+  - when the lines change and any is still to eat, Ledger's plan wins: the day's other planned
+    foods not yet eaten (such as the day type's meals) go. Foods already eaten stay, and foods
+    added in aCcountable afterwards stay until the plan in Ledger changes again. The day type
+    still sets the calorie target, and the planner doesn't resize Ledger's amounts;
+  - for a ticked line: one already merged with a meal keeps that meal (name, time, link), as its
+    tick logged the meal's foods through `mealsDone`; one ticked before it was merged plans
+    nothing (Ledger logged it in its diary, and leaves it out of `mealsDone`);
+  - removes the meals of lines deleted in Ledger.
 
   On Today these show as the **Food plan**: each meal with its time, foods and a
   button (*Log*) that logs them all at the planned amounts and times (tap a food to change its amount first).

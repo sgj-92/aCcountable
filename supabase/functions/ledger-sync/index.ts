@@ -307,9 +307,10 @@ async function applyFoodPlan(
   lines: FoodPlanLine[] | null,
 ): Promise<{ meals: number; error?: string; status?: number }> {
   if (lines == null) return { meals: 0 };
-  const [mealsRes, itemsRes, profile] = await Promise.all([
+  const [mealsRes, itemsRes, eatenRes, profile] = await Promise.all([
     db.from('plan_meals').select('meal,name,minutes,ledger_line_id,line_text').eq('user_id', userId).eq('date', date),
     db.from('plan_items').select('id,meal,position').eq('user_id', userId).eq('date', date).is('logged_entry_id', null),
+    db.from('plan_items').select('meal').eq('user_id', userId).eq('date', date).not('logged_entry_id', 'is', null),
     db.from('profiles').select('meal_slots').eq('id', userId).maybeSingle(),
   ]);
   // Before the plan_meals migration: nothing to do yet.
@@ -319,9 +320,9 @@ async function applyFoodPlan(
   const stored = profile.data?.meal_slots as { key: string }[] | null;
   const configured = Array.isArray(stored) && stored.length ? stored.map((m) => m.key) : ['breakfast', 'lunch', 'dinner', 'snack'];
   const ledgerSlots = new Set(existing.filter((r) => r.ledger_line_id).map((r) => r.meal));
-  const otherPlanned = items.some((i) => !ledgerSlots.has(i.meal));
 
-  const changes = planFoodPlan(lines, existing, foodPlanSlots(configured), otherPlanned);
+  const eatenSlots = [...new Set(((eatenRes.data ?? []) as { meal: string }[]).map((r) => r.meal))];
+  const changes = planFoodPlan(lines, existing, foodPlanSlots(configured), eatenSlots);
   if (changes.unchanged) return { meals: changes.meals.length };
 
   // Foods of unchanged lines move with their line; everything else not yet eaten goes
