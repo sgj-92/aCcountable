@@ -36,6 +36,14 @@ export interface Profile {
   week_balancing: boolean;
   /** Pantry categories in order; null = Foods / Drinks / Snacks. */
   pantry_categories?: string[] | null;
+  /**
+   * 'fuel': protein by body weight, fat from rest-day calories, carbs fill the rest (training adds
+   * carbs). 'split': fixed percentages of each day's calories (training adds all three).
+   */
+  macro_mode: 'fuel' | 'split';
+  split_protein_pct: number;
+  split_carbs_pct: number;
+  split_fat_pct: number;
 }
 
 export interface TrainingSession {
@@ -111,6 +119,11 @@ export function normaliseProfile(p: Profile): Profile {
     maintenance_adjusted_on: p.maintenance_adjusted_on ?? null,
     meal_mode: p.meal_mode === 'time' ? 'time' : 'meals',
     week_balancing: p.week_balancing === true,
+    // Defaults until the macro-split migration is applied.
+    macro_mode: p.macro_mode === 'split' ? 'split' : 'fuel',
+    split_protein_pct: p.split_protein_pct == null ? 30 : num(p.split_protein_pct),
+    split_carbs_pct: p.split_carbs_pct == null ? 40 : num(p.split_carbs_pct),
+    split_fat_pct: p.split_fat_pct == null ? 30 : num(p.split_fat_pct),
     pantry_categories: Array.isArray(p.pantry_categories) && p.pantry_categories.length ? p.pantry_categories : null,
   };
 }

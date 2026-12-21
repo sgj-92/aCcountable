@@ -31,6 +31,10 @@ export function settingsFor(profile: Profile): TargetSettings {
     goalRateKgPerWeek: profile.goal_rate_kg_per_week,
     proteinGPerKg: profile.protein_g_per_kg,
     fatPct: profile.fat_pct,
+    macroSplit:
+      profile.macro_mode === 'split'
+        ? { proteinPct: profile.split_protein_pct, carbsPct: profile.split_carbs_pct, fatPct: profile.split_fat_pct }
+        : null,
     trainingEatBackPct: profile.training_eat_back_pct,
     maintenanceAdjustKcal: profile.maintenance_adjust_kcal ?? 0,
   };

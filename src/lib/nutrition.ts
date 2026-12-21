@@ -39,6 +39,12 @@ export interface BodyStats {
   weightKg: number;
 }
 
+export interface MacroSplit {
+  proteinPct: number;
+  carbsPct: number;
+  fatPct: number;
+}
+
 export interface TargetSettings {
   lifestyle: Lifestyle;
   goal: Goal;
@@ -48,6 +54,11 @@ export interface TargetSettings {
   proteinGPerKg: number;
   /** Share of BASE (rest-day) calories that come from fat, in percent. */
   fatPct: number;
+  /**
+   * A fixed split instead: percent of EACH day's calories from protein, carbs and fat (adding up
+   * to 100). Training days then raise all three. Null/absent = the fuel model above.
+   */
+  macroSplit?: MacroSplit | null;
   /** Percent of estimated training burn to add to the day's target (0–100+). */
   trainingEatBackPct: number;
   /** Correction to the formula's maintenance, from the weight-trend burn estimate. */
@@ -234,17 +245,26 @@ export function baseTarget(stats: BodyStats, settings: TargetSettings) {
 }
 
 /**
- * Macros: protein is fixed by body weight, fat is a fixed gram amount derived
+ * Macros, by default: protein is fixed by body weight, fat is a fixed gram amount derived
  * from the BASE (rest-day) target, and carbs fill the remainder. So extra
  * training calories land almost entirely in carbohydrate — i.e. you fuel the
  * work — while protein and fat stay steady day to day.
+ *
+ * With a fixed split, each macro is its share of the day's calories, so all three
+ * rise and fall with the day's target.
  */
 export function macroTargets(
   kcal: number,
   base: number,
   weightKg: number,
-  settings: Pick<TargetSettings, 'proteinGPerKg' | 'fatPct'>,
+  settings: Pick<TargetSettings, 'proteinGPerKg' | 'fatPct' | 'macroSplit'>,
 ): MacroTargets {
+  const split = settings.macroSplit;
+  if (split) {
+    const total = split.proteinPct + split.carbsPct + split.fatPct || 100;
+    const k = Math.max(0, kcal) / total;
+    return { proteinG: (k * split.proteinPct) / 4, carbsG: (k * split.carbsPct) / 4, fatG: (k * split.fatPct) / 9 };
+  }
   const proteinG = settings.proteinGPerKg * weightKg;
   const fatG = (base * settings.fatPct) / 100 / 9;
   const carbsG = Math.max(0, (kcal - proteinG * 4 - fatG * 9) / 4);

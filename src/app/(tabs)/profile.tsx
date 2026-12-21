@@ -42,6 +42,10 @@ type Form = {
   goal_rate_kg_per_week: number;
   protein_g_per_kg: string;
   fat_pct: string;
+  macro_mode: 'fuel' | 'split';
+  split_protein_pct: string;
+  split_carbs_pct: string;
+  split_fat_pct: string;
   training_eat_back_pct: string;
   meal_slots: MealSlot[];
   meal_mode: 'meals' | 'time';
@@ -63,6 +67,10 @@ const toForm = (p: Profile): Form => ({
   goal_rate_kg_per_week: p.goal_rate_kg_per_week,
   protein_g_per_kg: p.protein_g_per_kg.toString(),
   fat_pct: p.fat_pct.toString(),
+  macro_mode: p.macro_mode,
+  split_protein_pct: String(p.split_protein_pct),
+  split_carbs_pct: String(p.split_carbs_pct),
+  split_fat_pct: String(p.split_fat_pct),
   training_eat_back_pct: p.training_eat_back_pct.toString(),
   meal_slots: resolveSlots(p.meal_slots),
   meal_mode: p.meal_mode,
@@ -102,6 +110,13 @@ function validate(f: Form): string | null {
   if (p == null || p < 0.5 || p > 4) return 'Protein must be 0.5–4 g/kg';
   const fat = parseNum(f.fat_pct);
   if (fat == null || fat < 10 || fat > 60) return 'Fat must be 10–60%';
+  if (f.macro_mode === 'split') {
+    const [sp, sc, sf] = [f.split_protein_pct, f.split_carbs_pct, f.split_fat_pct].map(parseNum);
+    if (sp == null || sp < 10 || sp > 60) return 'Protein must be 10–60% of calories';
+    if (sc == null || sc < 5 || sc > 70) return 'Carbs must be 5–70% of calories';
+    if (sf == null || sf < 10 || sf > 60) return 'Fat must be 10–60% of calories';
+    if (Math.round(sp + sc + sf) !== 100) return `Protein, carbs and fat must add up to 100% (now ${Math.round(sp + sc + sf)}%)`;
+  }
   const e = parseNum(f.training_eat_back_pct);
   if (e == null || e < 0 || e > 150) return 'Eat-back must be 0–150%';
   if (f.meal_slots.some((s) => !s.label.trim())) return 'Give every meal a name';
@@ -111,6 +126,8 @@ function validate(f: Form): string | null {
   }
   return null;
 }
+
+const splitTotal = (f: Form) => Math.round([f.split_protein_pct, f.split_carbs_pct, f.split_fat_pct].reduce((t, v) => t + (parseNum(v) ?? 0), 0));
 
 // One-line summaries for the closed sections.
 function aboutSummary(f: Form): string {
@@ -128,7 +145,8 @@ function aboutSummary(f: Form): string {
 
 function goalSummary(f: Form): string {
   const goal = f.goal === 'maintain' ? 'Maintain' : `${f.goal === 'lose' ? 'Lose' : 'Gain'} ${f.goal_rate_kg_per_week} kg/wk`;
-  return `${goal} · ${f.protein_g_per_kg} g/kg protein · ${f.week_balancing ? 'balance week' : 'move on'}`;
+  const macros = f.macro_mode === 'split' ? `${f.split_protein_pct}/${f.split_carbs_pct}/${f.split_fat_pct} split` : `${f.protein_g_per_kg} g/kg protein`;
+  return `${goal} · ${macros} · ${f.week_balancing ? 'balance week' : 'move on'}`;
 }
 
 function foodSummary(f: Form): string {
@@ -154,6 +172,10 @@ function toPatch(f: Form): Partial<Omit<Profile, 'id'>> {
     goal_rate_kg_per_week: f.goal_rate_kg_per_week,
     protein_g_per_kg: parseNum(f.protein_g_per_kg) ?? 1.8,
     fat_pct: parseNum(f.fat_pct) ?? 25,
+    macro_mode: f.macro_mode,
+    split_protein_pct: Math.round(parseNum(f.split_protein_pct) ?? 30),
+    split_carbs_pct: Math.round(parseNum(f.split_carbs_pct) ?? 40),
+    split_fat_pct: Math.round(parseNum(f.split_fat_pct) ?? 30),
     training_eat_back_pct: Math.round(parseNum(f.training_eat_back_pct) ?? 100),
     meal_slots: f.meal_slots.map((s) => ({ key: s.key, label: s.label.trim().slice(0, 30) })),
     meal_mode: f.meal_mode,
@@ -344,11 +366,45 @@ export default function ProfileScreen() {
               </View>
             ) : null}
           </SubSection>
+          <SubSection title="Macros">
+            <Segmented
+              value={form.macro_mode}
+              onChange={(v) => set('macro_mode', v)}
+              options={[
+                { label: 'Carbs fuel training', value: 'fuel' },
+                { label: 'Fixed split', value: 'split' },
+              ]}
+            />
+            {form.macro_mode === 'fuel' ? (
+              <>
+                <Row gap={Spacing.sm} style={{ alignItems: 'flex-start' }}>
+                  <Field style={{ flex: 1 }} label="Protein g/kg" value={form.protein_g_per_kg} onChangeText={(v) => set('protein_g_per_kg', v)} keyboardType="decimal-pad" />
+                  <Field style={{ flex: 1 }} label="Fat % of rest day" value={form.fat_pct} onChangeText={(v) => set('fat_pct', v)} keyboardType="decimal-pad" />
+                </Row>
+                <T variant="footnote">
+                  Protein and fat stay the same every day; the extra calories on training days are all carbs. On a big training
+                  day fat can look low as a share of the day.
+                </T>
+              </>
+            ) : (
+              <>
+                <Row gap={Spacing.sm} style={{ alignItems: 'flex-start' }}>
+                  <Field style={{ flex: 1 }} label="Protein %" value={form.split_protein_pct} onChangeText={(v) => set('split_protein_pct', v)} keyboardType="number-pad" />
+                  <Field style={{ flex: 1 }} label="Carbs %" value={form.split_carbs_pct} onChangeText={(v) => set('split_carbs_pct', v)} keyboardType="number-pad" />
+                  <Field style={{ flex: 1 }} label="Fat %" value={form.split_fat_pct} onChangeText={(v) => set('split_fat_pct', v)} keyboardType="number-pad" />
+                </Row>
+                <T variant="footnote">
+                  {splitTotal(form) === 100
+                    ? 'Shares of each day’s calories, so protein, carbs and fat all go up on training days.'
+                    : `These add up to ${splitTotal(form)}%. Make them 100%.`}
+                </T>
+              </>
+            )}
+          </SubSection>
           <SubSection title="Fine-tuning">
             <Row gap={Spacing.sm} style={{ alignItems: 'flex-start' }}>
-              <Field style={{ flex: 1 }} label="Protein g/kg" value={form.protein_g_per_kg} onChangeText={(v) => set('protein_g_per_kg', v)} keyboardType="decimal-pad" />
-              <Field style={{ flex: 1 }} label="Fat % of base" value={form.fat_pct} onChangeText={(v) => set('fat_pct', v)} keyboardType="decimal-pad" />
               <Field style={{ flex: 1 }} label="Eat-back %" value={form.training_eat_back_pct} onChangeText={(v) => set('training_eat_back_pct', v)} keyboardType="number-pad" />
+              <View style={{ flex: 2 }} />
             </Row>
             <T variant="footnote">
               Eat-back is how much of each session’s estimated burn becomes fuel. A quarter of a big session’s fuel moves to the

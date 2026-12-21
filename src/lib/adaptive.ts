@@ -172,6 +172,9 @@ export function computeWeek(data: WeekData, today: string): WeekView | null {
         proteinG: m.proteinG,
         fatG: m.fatG,
         fixed: !!typeFor(date),
+        carbShare: settings.macroSplit
+          ? settings.macroSplit.carbsPct / (settings.macroSplit.proteinPct + settings.macroSplit.carbsPct + settings.macroSplit.fatPct || 100)
+          : undefined,
       };
     }),
     stats.weightKg,

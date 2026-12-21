@@ -32,6 +32,11 @@ export interface FuelDayInput {
   fatG: number;
   /** Follows a day type: keeps its agreed numbers. */
   fixed?: boolean;
+  /**
+   * With a fixed macro split: the share of the day's calories that are carbs (0–1). Protein
+   * and fat then grow with the day too, so the ceiling is where carbs reach it.
+   */
+  carbShare?: number;
 }
 
 export interface FuelDay {
@@ -81,8 +86,11 @@ export function shapeFuel(days: FuelDayInput[], weightKg: number): FuelDay[] {
   });
 
   // Recovery fuel sits on top of the day's own ceiling (it's for yesterday's work).
-  const ceilingKcal = (i: number) =>
-    days[i].proteinG * 4 + days[i].fatG * 9 + weightKg * out[i].ceilingGPerKg * 4 + out[i].recovery;
+  const ceilingKcal = (i: number) => {
+    const carbs = weightKg * out[i].ceilingGPerKg * 4;
+    const share = days[i].carbShare;
+    return (share && share > 0 ? carbs / share : days[i].proteinG * 4 + days[i].fatG * 9 + carbs) + out[i].recovery;
+  };
   const headroom = (i: number) => Math.max(0, ceilingKcal(i) - (days[i].base + out[i].fuel));
 
   // 2. Ceiling, earliest day first: what's over goes to the following days.
