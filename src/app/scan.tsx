@@ -367,6 +367,8 @@ export default function ScanScreen() {
           gap: Spacing.md,
         }}
         keyboardShouldPersistTaps="handled"
+        // Clears the header, which the screen is laid out under from iOS 26 (see Screen).
+        contentInsetAdjustmentBehavior="automatic"
         automaticallyAdjustKeyboardInsets
         keyboardDismissMode="interactive">
         {!photo ? (

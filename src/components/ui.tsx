@@ -50,9 +50,13 @@ export function Screen({
       ...(Platform.OS === 'web' ? { width: '100%' as const, maxWidth: 720, alignSelf: 'center' as const } : null),
     },
     keyboardShouldPersistTaps: 'handled' as const,
-    // We pad for the safe area ourselves; without this, iOS adds its own inset to the first
-    // tab's scroll view as well, so that tab started lower than the others.
-    contentInsetAdjustmentBehavior: 'never' as const,
+    // Tabs (padTop) pad for the safe area themselves; without 'never', iOS adds its own inset to
+    // the first tab's scroll view as well, so that tab started lower than the others.
+    // Screens under a header let iOS inset them: from iOS 26 the screen is laid out under the
+    // header, and on iOS 27 sheets the navigation library's own padding no longer clears it, so
+    // the first thing on the screen sat behind the header. iOS measures the actual overlap
+    // (none when there isn't one).
+    contentInsetAdjustmentBehavior: padTop ? ('never' as const) : ('automatic' as const),
     automaticallyAdjustContentInsets: false,
     // Make room for the keyboard and keep the focused text box above it (iOS); drag down to dismiss.
     automaticallyAdjustKeyboardInsets: true,
