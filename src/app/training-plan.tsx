@@ -1,6 +1,6 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
-import { Alert, Pressable, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, Pressable, ScrollView, View } from 'react-native';
 
 import { Icon } from '@/components/icon';
 import { FOOTER_SPACE, Overline, SheetFooter } from '@/components/sheet';
@@ -109,7 +109,7 @@ export default function TrainingPlanScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <Stack.Screen options={{ title: isDraft ? 'Draft plan' : 'Training plan' }} />
-      <Screen padTop={false} padBottom={isDraft ? FOOTER_SPACE + Spacing.xl + 56 : undefined}>
+      <Screen padTop={false} padBottom={isDraft ? FOOTER_SPACE + Spacing.xl : undefined}>
         {isDraft ? (
           <DraftHero plan={plan} now={now} />
         ) : (
@@ -132,7 +132,7 @@ export default function TrainingPlanScreen() {
               </T>
             </View>
           ) : null}
-          {plan.summary ? <T variant="footnote">{plan.summary}</T> : null}
+          {plan.summary ? <Summary text={plan.summary} /> : null}
           <Button title="Talk to your coach" variant="secondary" onPress={() => router.push('/ai-coach')} />
         </Card>
         )}
@@ -153,31 +153,37 @@ export default function TrainingPlanScreen() {
           </Pressable>
         ) : null}
 
-        <Row style={{ justifyContent: 'space-between', paddingHorizontal: 4 }}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Previous week" disabled={week <= 1} onPress={() => setWeek(week - 1)} hitSlop={10} style={{ opacity: week <= 1 ? 0.3 : 1 }}>
-            <Icon name="chevron-left" size={22} color={c.text} />
-          </Pressable>
-          <View style={{ alignItems: 'center' }}>
-            <T style={{ fontWeight: '700' }}>
-              Week {week} of {plan.weeks}
+        <View style={{ gap: Spacing.sm }}>
+          <Row style={{ justifyContent: 'space-between', paddingHorizontal: 4 }} gap={Spacing.md}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Previous week" disabled={week <= 1} onPress={() => setWeek(week - 1)} hitSlop={10} style={{ opacity: week <= 1 ? 0.3 : 1 }}>
+              <Icon name="chevron-left" size={22} color={c.text} />
+            </Pressable>
+            {/* Shrinks between the arrows: sized to its text, a long phase name pushed the next arrow off the screen. */}
+            <View style={{ flexShrink: 1, alignItems: 'center' }}>
+              <T style={{ fontWeight: '700', textAlign: 'center' }}>
+                Week {week} of {plan.weeks}
+                {phase ? ` · ${phase.name}` : ''}
+              </T>
+            </View>
+            <Pressable accessibilityRole="button" accessibilityLabel="Next week" disabled={week >= plan.weeks} onPress={() => setWeek(week + 1)} hitSlop={10} style={{ opacity: week >= plan.weeks ? 0.3 : 1 }}>
+              <Icon name="chevron-right" size={22} color={c.text} />
+            </Pressable>
+          </Row>
+          <WeekStrip plan={plan} week={week} nowWeek={isDraft ? 0 : nowWeek} onPick={setWeek} />
+          {phase?.focus ? (
+            <T variant="footnote" style={{ paddingHorizontal: 4 }}>
+              {phase.focus}
             </T>
-            {phase ? <T variant="footnote">{phase.name}{phase.focus ? ` · ${phase.focus}` : ''}</T> : null}
-          </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Next week" disabled={week >= plan.weeks} onPress={() => setWeek(week + 1)} hitSlop={10} style={{ opacity: week >= plan.weeks ? 0.3 : 1 }}>
-            <Icon name="chevron-right" size={22} color={c.text} />
-          </Pressable>
-        </Row>
+          ) : null}
+        </View>
 
         {days.map((d) => (
           <View key={d.date} style={{ gap: 6 }}>
-            <Overline>{d.date === now ? `Today · ${formatDay(d.date)}` : formatDay(d.date)}</Overline>
-            {d.sessions.length === 0 ? (
-              <T variant="footnote" style={{ paddingHorizontal: 4 }}>
-                Rest
-              </T>
-            ) : (
-              d.sessions.map((s) => <SessionRow key={s.id} session={s} draft={isDraft} />)
-            )}
+            {/* A rest day is one line, so the week's sessions stay close together. */}
+            <Overline>{`${d.date === now ? `Today · ${formatDay(d.date)}` : formatDay(d.date)}${d.sessions.length ? '' : ' · Rest'}`}</Overline>
+            {d.sessions.map((s) => (
+              <SessionRow key={s.id} session={s} draft={isDraft} detailed />
+            ))}
           </View>
         ))}
         {week !== current ? <Button title={isDraft ? 'Back to week 1' : 'Back to this week'} variant="ghost" onPress={() => setWeek(null)} style={{ alignSelf: 'center' }} /> : null}
@@ -190,8 +196,11 @@ export default function TrainingPlanScreen() {
       {isDraft ? (
         <SheetFooter>
           <ErrorText message={actionError} />
-          <Button title="Start this plan" size="L" onPress={start} loading={busy} />
-          <Button title="Keep talking it through" variant="secondary" disabled={busy} onPress={() => router.push('/ai-coach')} />
+          {/* Side by side, so the footer leaves room for the plan. */}
+          <Row gap={Spacing.sm}>
+            <Button title="Talk it through" variant="secondary" disabled={busy} onPress={() => router.push('/ai-coach')} style={{ flex: 1 }} />
+            <Button title="Start this plan" onPress={start} loading={busy} style={{ flex: 1 }} />
+          </Row>
         </SheetFooter>
       ) : null}
     </View>
@@ -211,11 +220,83 @@ function DraftHero({ plan, now }: { plan: TrainingPlan; now: string }) {
         {plan.weeks} weeks · starts {starts}
         {plan.phases.length > 1 ? ` · ${plan.phases.map((p) => p.name).join(', ')}` : ''}
       </T>
-      {plan.summary ? <T variant="footnote">{plan.summary}</T> : null}
-      <T variant="footnote">
-        Nothing’s on your calendar yet. Tap any session to see it, tell the coach what you’d change, and start the plan when
-        it feels right.
-      </T>
+      {plan.summary ? <Summary text={plan.summary} /> : null}
+      <T variant="footnote">Nothing’s on your calendar until you start it. Tap a session for the detail.</T>
     </Card>
+  );
+}
+
+/** The plan's summary: the first few lines, with More to read the rest. */
+function Summary({ text }: { text: string }) {
+  const c = useTheme();
+  const [open, setOpen] = useState(false);
+  const long = text.length > 180;
+  return (
+    <Pressable
+      accessibilityRole={long ? 'button' : undefined}
+      accessibilityHint={long ? (open ? 'Shows less' : 'Shows the whole summary') : undefined}
+      disabled={!long}
+      onPress={() => setOpen((o) => !o)}
+      style={{ gap: 2 }}>
+      <T variant="footnote" numberOfLines={open || !long ? undefined : 3}>
+        {text}
+      </T>
+      {long ? (
+        <T variant="footnote" color={c.accentText} style={{ fontWeight: '600' }}>
+          {open ? 'Less' : 'More'}
+        </T>
+      ) : null}
+    </Pressable>
+  );
+}
+
+/** Every week of the plan as a number, grouped by phase: tap one to jump to it. */
+function WeekStrip({ plan, week, nowWeek, onPick }: { plan: TrainingPlan; week: number; nowWeek: number; onPick: (w: number) => void }) {
+  const c = useTheme();
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const SIZE = 34;
+  const GAP = 6;
+  // Week number → its phase's index, to leave a gap where phases change.
+  const phaseOf: number[] = [];
+  plan.phases.forEach((p, i) => {
+    for (let k = 0; k < p.weeks; k++) phaseOf.push(i);
+  });
+  const x = (w: number) => (w - 1) * (SIZE + GAP) + (phaseOf[w - 1] ?? 0) * Spacing.md;
+  useEffect(() => {
+    scroll.current?.scrollTo({ x: Math.max(0, x(week) - 120), animated: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [week]);
+  return (
+    <ScrollView ref={scroll} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 4 }}>
+      {Array.from({ length: plan.weeks }, (_, i) => i + 1).map((w) => {
+        const picked = w === week;
+        const isNow = w === nowWeek;
+        const newPhase = w > 1 && phaseOf[w - 1] !== phaseOf[w - 2];
+        return (
+          <Pressable
+            key={w}
+            accessibilityRole="button"
+            accessibilityState={{ selected: picked }}
+            accessibilityLabel={`Week ${w}${isNow ? ', this week' : ''}${plan.phases[phaseOf[w - 1]] ? `, ${plan.phases[phaseOf[w - 1]].name}` : ''}`}
+            onPress={() => onPick(w)}
+            hitSlop={4}
+            style={({ pressed }) => ({
+              width: SIZE,
+              height: SIZE,
+              borderRadius: SIZE / 2,
+              marginLeft: w === 1 ? 0 : GAP + (newPhase ? Spacing.md : 0),
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: picked ? c.accent : pressed ? c.pressed : c.surface,
+              borderWidth: isNow && !picked ? 1.5 : 0,
+              borderColor: c.accentLine,
+            })}>
+            <T variant="footnote" color={picked ? c.onAccent : c.text} style={{ fontWeight: '700', fontVariant: ['tabular-nums'] }}>
+              {w}
+            </T>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
   );
 }
