@@ -301,3 +301,160 @@ export function withDiary(
   }
   return { ...lastSent, meals: nextMeals, nutrition };
 }
+
+// ───────────── Ledger's Food Plan ─────────────
+
+/** One line of Ledger's own Food Plan: one meal, e.g. "08:00 Breakfast: 3 eggs, 2 slices toast". */
+export interface FoodPlanLine {
+  id: string;
+  text: string;
+  time: string | null;
+  done: boolean;
+}
+
+/** A planned meal group as stored (plan_meals). */
+export interface PlanMealRow {
+  meal: string;
+  name: string;
+  minutes: number | null;
+  ledger_line_id: string | null;
+  line_text: string | null;
+}
+
+const LINE_ID = /^[A-Za-z0-9_.:-]{1,120}$/;
+const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+/** "08:30" → 510; null for anything else. */
+export function clockMinutes(t: unknown): number | null {
+  const m = typeof t === 'string' ? HHMM.exec(t.trim().slice(0, 5)) : null;
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+
+/**
+ * Ledger's Food Plan lines, made safe (each id once, at most 20). Null when Ledger didn't send
+ * the field at all (an older Ledger), which changes nothing; [] means no food plan that day.
+ */
+export function cleanFoodPlan(x: unknown): FoodPlanLine[] | null {
+  if (!Array.isArray(x)) return null;
+  const out: FoodPlanLine[] = [];
+  const seen = new Set<string>();
+  for (const l of x) {
+    const id = typeof l?.id === 'string' ? l.id.trim() : '';
+    const text = typeof l?.text === 'string' ? l.text.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+    if (!LINE_ID.test(id) || !text || seen.has(id)) continue;
+    seen.add(id);
+    const minutes = clockMinutes(l.time);
+    const time = minutes == null ? null : `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+    out.push({ id, text, time, done: !!l.done });
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
+export interface FoodPlanChanges {
+  /** Nothing to do: the plan already matches these lines. */
+  unchanged: boolean;
+  /**
+   * Each line still to eat, with the meal slot it fills. `keepFrom`: the slot its foods are in
+   * now (the line hasn't changed), else null (read the line).
+   */
+  meals: { meal: string; line: FoodPlanLine; keepFrom: string | null }[];
+  /** Whether the day's other not-yet-eaten planned foods go (Ledger's plan wins). */
+  replaceAll: boolean;
+}
+
+/**
+ * How Ledger's Food Plan changes the day's plan. Lines still to eat fill the person's meal
+ * slots in time order (lines without a time keep their place), one line per meal; when there
+ * are more lines than slots, the extra ones are left out. Ticked lines are eaten (Ledger logs
+ * them as food), so they plan nothing. With no line still to eat, only meals that came from
+ * Ledger go; a day type's meals stay.
+ */
+export function planFoodPlan(
+  lines: FoodPlanLine[],
+  existing: PlanMealRow[],
+  slotKeys: string[],
+  /** Whether the day has planned foods still to eat outside Ledger's meals (e.g. a day type's). */
+  otherPlanned: boolean,
+): FoodPlanChanges {
+  const open = lines
+    .map((l, i) => ({ l, i, m: clockMinutes(l.time) }))
+    .filter((x) => !x.l.done)
+    .sort((a, b) => (a.m != null && b.m != null ? a.m - b.m : a.i - b.i))
+    .map((x) => x.l)
+    .slice(0, slotKeys.length);
+  const fromLedger = existing.filter((r) => r.ledger_line_id);
+  const meals = open.map((line, n) => {
+    const was = fromLedger.find((r) => r.ledger_line_id === line.id && r.line_text === line.text);
+    return { meal: slotKeys[n], line, keepFrom: was ? was.meal : null };
+  });
+  const unchanged =
+    meals.length === fromLedger.length &&
+    meals.every((m) => {
+      const was = fromLedger.find((r) => r.meal === m.meal);
+      // A line without a time keeps the time read from its words.
+      return m.keepFrom === m.meal && !!was && (m.line.time == null || was.minutes === clockMinutes(m.line.time));
+    }) &&
+    !(meals.length > 0 && otherPlanned);
+  return { unchanged, meals, replaceAll: meals.length > 0 };
+}
+
+/** The slots a food plan fills: the person's meals in order, then the remaining keys. */
+export function foodPlanSlots(configured: string[]): string[] {
+  const all = ['breakfast', 'lunch', 'dinner', 'snack', 'meal5', 'meal6'];
+  return [...configured.filter((k) => all.includes(k)), ...all.filter((k) => !configured.includes(k))];
+}
+
+export interface PlannedFood {
+  name: string;
+  grams: number;
+  unit_name: string | null;
+  unit_g: number | null;
+  kcal_100g: number;
+  protein_100g: number;
+  carbs_100g: number;
+  fat_100g: number;
+}
+
+export interface ReadLine {
+  id: string;
+  name: string;
+  time: string | null;
+  foods: PlannedFood[];
+}
+
+/** The meal a line names ("08:30 Breakfast: eggs" → "Breakfast"), or "" if it doesn't. */
+export function lineHead(text: string): string {
+  const head = text.replace(/^\s*\d{1,2}[:.]\d{2}\s*(-\s*)?/, '').split(/[:\-–·,]/)[0].trim();
+  return head.length <= 40 ? head : '';
+}
+
+/** The AI's reading of one line, made safe to store; null if it doesn't match a line sent. */
+export function normalizeReadLine(raw: Record<string, unknown>, lines: FoodPlanLine[]): ReadLine | null {
+  const line = lines.find((l) => l.id === raw.id);
+  if (!line) return null;
+  const clean = (t: unknown, max: number) => (typeof t === 'string' ? t.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max) : '');
+  const name = clean(raw.name, 60) || lineHead(line.text) || 'Meal';
+  const minutes = clockMinutes(line.time) ?? clockMinutes(raw.time);
+  const foods: PlannedFood[] = [];
+  for (const f of Array.isArray(raw.foods) ? (raw.foods as Record<string, unknown>[]) : []) {
+    const fname = clean(f?.name, 200);
+    const grams = r1(clampNum(f?.grams, 5000));
+    if (!fname || grams <= 0) continue;
+    const unitG = r1(clampNum(f?.unit_g, 5000));
+    const unitName = clean(f?.unit_name, 40);
+    foods.push({
+      name: fname,
+      grams,
+      unit_name: unitName && unitG > 0 ? unitName : null,
+      unit_g: unitName && unitG > 0 ? unitG : null,
+      kcal_100g: r1(clampNum(f?.kcal_100g, 950)),
+      protein_100g: r1(clampNum(f?.protein_100g, 100)),
+      carbs_100g: r1(clampNum(f?.carbs_100g, 100)),
+      fat_100g: r1(clampNum(f?.fat_100g, 100)),
+    });
+    if (foods.length >= 20) break;
+  }
+  const time = minutes == null ? null : `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+  return { id: line.id, name, time, foods };
+}

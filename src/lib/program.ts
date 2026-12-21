@@ -44,7 +44,7 @@ export async function saveProgram(next: Program, old: Program | null, dayTypes: 
   if (old?.applied_through && old.applied_through >= today) {
     const assignments = await listAssignments(today, old.applied_through);
     for (const { date, ids } of datesToReapply(old, p, assignments, today)) {
-      await assignDayTypes(date, byIds(ids, dayTypes), dayTypes);
+      await assignDayTypes(date, byIds(ids, dayTypes), dayTypes, { source: 'program' });
     }
   }
   // Starting over (a new start date): fill the days ahead afresh.
@@ -70,7 +70,7 @@ export async function applyProgram(p: Program, dayTypes: DayType[], today: strin
   const todo = datesToApply(p, assignments, today);
   for (const { date, ids } of todo) {
     const chosen = byIds(ids, dayTypes);
-    if (chosen.length) await assignDayTypes(date, chosen, dayTypes);
+    if (chosen.length) await assignDayTypes(date, chosen, dayTypes, { source: 'program' });
   }
   const res = await supabase.from('programs').update({ applied_through: last }).not('start_date', 'is', null);
   if (res.error) throw new Error(res.error.message);

@@ -12,6 +12,7 @@ import { DayTypePicker } from '@/components/day-type-picker';
 import { FastingBar } from '@/components/fasting-card';
 import { OutlineList } from '@/components/outline-list';
 import { ProgramDayCard } from '@/components/program-card';
+import { FoodPlanCard } from '@/components/food-plan-card';
 import { TrainingPlanCard } from '@/components/training-plan-card';
 import { MacroBars, TargetLedger } from '@/components/hero';
 import { MessagesCard, PeopleYouSeeCard } from '@/components/coach-card';
@@ -37,7 +38,10 @@ import { useWhoopEnabled } from '@/lib/whoop-pref';
 import { useTheme } from '@/hooks/use-theme';
 import { computeWeek, loadWeek, type WeekData, type WeekView } from '@/lib/adaptive';
 import { planDay } from '@/lib/day-plan';
+import { foodPlanGroups } from '@/lib/food-plan';
+import { listPlanMeals, type PlanMeal } from '@/lib/plan-meals';
 import { listPlanItems, logPlanItem, type PlanItem } from '@/lib/plans';
+import { syncDayTypeWithTraining } from '@/lib/auto-day-type';
 import { isProfileComplete, setClosedDay, setDiaryDay, type Profile, type TrainingSession } from '@/lib/api';
 import { scheduleDayReminder } from '@/lib/day-reminder';
 import { schedulePlanCheckIn } from '@/lib/plan-reminder';
@@ -115,20 +119,28 @@ export default function TodayScreen() {
   }
 
   const { data, error, reload, refreshing, refresh } = useAsync(async () => {
-    const [loaded, plan, outlines, saved, trainingPlan] = await Promise.all([
+    const [loaded, loadedPlan, outlines, saved, trainingPlan, loadedPlanMeals] = await Promise.all([
       loadWeek(date),
       listPlanItems(date).catch(() => [] as PlanItem[]),
       listOutlines(date).catch(() => [] as MealOutline[]),
       getProgram().catch(() => null),
       getActivePlan().catch(() => null),
+      listPlanMeals(date),
     ]);
     let week = loaded;
+    let plan = loadedPlan;
+    let planMeals = loadedPlanMeals;
     let program: Program | null = saved;
     // Your program gives the days ahead their day types (once each); reload if it set any.
     if (program && week.dayTypes.length) {
       const changed = await applyProgram(program, week.dayTypes, today()).catch(() => false);
       program = { ...program, applied_through: addDays(today(), 6) };
       if (changed) week = await loadWeek(date);
+    }
+    // The day type follows the day's training (from Ledger or logged here), unless you picked it.
+    const hasPlannedFoods = plan.some((i) => !i.logged_entry_id);
+    if (await syncDayTypeWithTraining(date, today(), week.sessions, week.dayTypes, hasPlannedFoods).catch(() => false)) {
+      [week, plan, planMeals] = await Promise.all([loadWeek(date), listPlanItems(date).catch(() => plan), listPlanMeals(date)]);
     }
     // The training plan's sessions this week (and the day before), ticked off by what you logged.
     let planSessions: PlanSession[] = [];
@@ -139,7 +151,7 @@ export default function TodayScreen() {
         planSessions = await listPlanSessions(trainingPlan.id, ...range).catch(() => planSessions);
       }
     }
-    return { ...week, plan, outlines, program, trainingPlan, planSessions };
+    return { ...week, plan, planMeals, outlines, program, trainingPlan, planSessions };
   }, date);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const isToday = date === today();
@@ -287,6 +299,7 @@ function TodayBody({
 }: {
   data: WeekData & {
     plan: PlanItem[];
+    planMeals: PlanMeal[];
     outlines: MealOutline[];
     program: Program | null;
     trainingPlan: TrainingPlan | null;
@@ -415,6 +428,17 @@ function TodayBody({
     .map((s) => ({ startMin: parseClock(s.start_time)!, durationMin: s.actual_duration_min ?? s.duration_min }));
   const times = timedTraining.length ? mealTimes(shownSlots, timedTraining, fastingWindow) : null;
 
+  // The food plan: planned meals still to eat, each logged with one tap. Shown above Meals, so
+  // the meals below hold just what's been eaten.
+  const openPlan = data.plan.filter((i) => !dayPlan.isLogged(i));
+  const planGroups = foodPlanGroups(
+    openPlan.map((item) => ({ item, grams: dayPlan.gramsFor(item) })),
+    data.planMeals,
+    slots,
+    times,
+  );
+  const showPlan = planGroups.length > 0;
+
   // Two-way sync with Ledger: send the day whenever it changes (skipped if not set up).
   const ledgerSnapshot = buildLedgerSnapshot({
     date,
@@ -422,6 +446,7 @@ function TodayBody({
     slots: shownSlots,
     food,
     plan: data.plan,
+    planMeals: data.planMeals,
     isLogged: dayPlan.isLogged,
     gramsFor: dayPlan.gramsFor,
     times,
@@ -480,9 +505,9 @@ function TodayBody({
     if (date <= today()) publishTarget(date, target, targetProtein).catch(() => {});
   }, [date, target, targetProtein]);
 
-  async function logPlanned(item: PlanItem, grams: number) {
+  async function logPlanned(item: PlanItem, grams: number, eatenAt?: number | null) {
     try {
-      await logPlanItem(item, grams);
+      await logPlanItem(item, grams, eatenAt);
       if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       onChanged();
     } catch (e) {
@@ -601,6 +626,7 @@ function TodayBody({
         />
       ) : null}
       {data.trainingPlan ? <TrainingPlanCard plan={data.trainingPlan} sessions={data.planSessions} date={date} onChanged={onChanged} /> : null}
+      {showPlan && !selection?.active ? <FoodPlanCard date={date} groups={planGroups} onLog={logPlanned} onChanged={onChanged} /> : null}
 
       <Row style={{ justifyContent: 'space-between', alignItems: 'center', paddingTop: Spacing.md, paddingHorizontal: 4 }}>
         <Row gap={Spacing.md} style={{ alignItems: 'center', flexShrink: 1 }}>
@@ -704,7 +730,7 @@ function TodayBody({
       )}
       {profile.meal_mode === 'time' ? (
         <MealTimeline>
-          {timeGroups(food, data.plan.filter((i) => !dayPlan.isLogged(i)), times, isToday).map((g) => (
+          {timeGroups(food, showPlan && !selection?.active ? [] : openPlan, times, isToday).map((g) => (
             <MealCard
               key={g.key}
               variant="timeline"
@@ -732,7 +758,7 @@ function TodayBody({
             meal={key}
             date={date}
             items={food.filter((f) => f.meal === key)}
-            planned={plannedFor(key)}
+            planned={showPlan && !selection?.active ? [] : plannedFor(key)}
             time={times?.[key]}
             onLogPlanned={logPlanned}
             slots={slots}

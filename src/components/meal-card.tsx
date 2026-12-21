@@ -748,7 +748,7 @@ function GroupRow({
 }
 
 /** A planned food not eaten yet: tick to log it at the planned amount, tap to change the amount first. */
-function PlannedRow({
+export function PlannedRow({
   item,
   grams,
   onLog,

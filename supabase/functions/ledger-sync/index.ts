@@ -3,8 +3,9 @@
 // From the app (signed in): { action: "status" } or { action: "push", snapshot } —
 //   forwards the day's snapshot to Ledger, signed, unless it hasn't changed.
 // From Ledger (x-sync-timestamp + x-sync-signature, HMAC-SHA256 of "<ts>.<body>"):
-//   one day of Ledger's training, meals ticked done, weight and food typed in Ledger
-//   (diaryAdded); applies only differences, and logs each food line once (calories by AI).
+//   one day of Ledger's training, meals ticked done, weight, food typed in Ledger
+//   (diaryAdded) and Ledger's Food Plan (foodPlan); applies only differences, logs each food
+//   line once and reads each plan line once (both by AI).
 //
 // Secrets: LEDGER_SYNC_SECRET (shared with Ledger), LEDGER_SYNC_URL (Ledger's endpoint),
 // ANTHROPIC_API_KEY (for food typed in Ledger).
@@ -15,15 +16,23 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 import { estimateDiary } from './diary-ai.ts';
+import { readFoodPlan } from './plan-ai.ts';
 import {
+  cleanFoodPlan,
+  clockMinutes,
+  foodPlanSlots,
   isInbound,
   latestTrend,
+  lineHead,
   newDiary,
+  planFoodPlan,
   planInbound,
   sign,
   verify,
   withDiary,
   type DiaryFood,
+  type FoodPlanLine,
+  type PlanMealRow,
   type Session,
   type SentMeal,
 } from './logic.ts';
@@ -157,6 +166,9 @@ async function fromLedger(raw: string, req: Request) {
   // Food typed in Ledger: each line logged once, calories worked out from the words.
   const diary = await logDiary(db, userId, date, inbound.diaryAdded);
 
+  // Ledger's Food Plan: its meals become the day's planned meals (Ledger's plan wins).
+  const plan = await applyFoodPlan(db, userId, date, cleanFoodPlan((inbound as { foodPlan?: unknown }).foodPlan));
+
   await db
     .from('ledger_sync_state')
     .upsert({ user_id: userId, date, last_received: inbound, updated_at: new Date().toISOString() }, { onConflict: 'user_id,date' });
@@ -176,9 +188,12 @@ async function fromLedger(raw: string, req: Request) {
     weight: changes.weightKg != null,
     logged,
     foodAdded: diary.logged.length,
+    plannedMeals: plan.meals,
   };
   // Lines that couldn't be logged stay pending in Ledger, which sends them again; logged refs are skipped.
   if (diary.error) return json({ ok: false, error: diary.error, applied }, diary.status ?? 502);
+  // Lines that couldn't be read are read again when Ledger next sends the day.
+  if (plan.error) return json({ ok: false, error: plan.error, applied }, plan.status ?? 502);
   return json({ ok: true, applied });
 }
 
@@ -278,6 +293,136 @@ async function logDiary(
     logged.push(f);
   }
   return { logged, labelOf };
+}
+
+/**
+ * Ledger's Food Plan for the day. Lines still to eat fill the meal slots in time order, each
+ * with its foods (read by AI; unchanged lines aren't read again), replacing the day's other
+ * not-yet-eaten planned foods, such as a day type's. Foods already eaten stay as they are.
+ */
+async function applyFoodPlan(
+  db: SupabaseClient,
+  userId: string,
+  date: string,
+  lines: FoodPlanLine[] | null,
+): Promise<{ meals: number; error?: string; status?: number }> {
+  if (lines == null) return { meals: 0 };
+  const [mealsRes, itemsRes, profile] = await Promise.all([
+    db.from('plan_meals').select('meal,name,minutes,ledger_line_id,line_text').eq('user_id', userId).eq('date', date),
+    db.from('plan_items').select('id,meal,position').eq('user_id', userId).eq('date', date).is('logged_entry_id', null),
+    db.from('profiles').select('meal_slots').eq('id', userId).maybeSingle(),
+  ]);
+  // Before the plan_meals migration: nothing to do yet.
+  if (mealsRes.error) return { meals: 0 };
+  const existing = (mealsRes.data ?? []) as PlanMealRow[];
+  const items = (itemsRes.data ?? []) as { id: string; meal: string; position: number }[];
+  const stored = profile.data?.meal_slots as { key: string }[] | null;
+  const configured = Array.isArray(stored) && stored.length ? stored.map((m) => m.key) : ['breakfast', 'lunch', 'dinner', 'snack'];
+  const ledgerSlots = new Set(existing.filter((r) => r.ledger_line_id).map((r) => r.meal));
+  const otherPlanned = items.some((i) => !ledgerSlots.has(i.meal));
+
+  const changes = planFoodPlan(lines, existing, foodPlanSlots(configured), otherPlanned);
+  if (changes.unchanged) return { meals: changes.meals.length };
+
+  // Foods of unchanged lines move with their line; everything else not yet eaten goes
+  // (all of it when Ledger has a plan, else just what came from Ledger).
+  const kept = new Map<string, string[]>();
+  for (const m of changes.meals) {
+    if (m.keepFrom) kept.set(m.meal, items.filter((i) => i.meal === m.keepFrom).map((i) => i.id));
+  }
+  const keptIds = new Set([...kept.values()].flat());
+  const drop = items.filter((i) => !keptIds.has(i.id) && (changes.replaceAll || ledgerSlots.has(i.meal))).map((i) => i.id);
+  if (drop.length) {
+    const r = await db.from('plan_items').delete().eq('user_id', userId).in('id', drop);
+    if (r.error) return { meals: 0, error: r.error.message, status: 500 };
+  }
+  for (const [meal, ids] of kept) {
+    if (!ids.length) continue;
+    const r = await db.from('plan_items').update({ meal }).eq('user_id', userId).in('id', ids);
+    if (r.error) console.error('move planned foods', r.error.message);
+  }
+
+  // Read the new and changed lines.
+  const toRead = changes.meals.filter((m) => !m.keepFrom).map((m) => m.line);
+  let read: Awaited<ReturnType<typeof readFoodPlan>>['lines'] = [];
+  let error: string | undefined;
+  let status: number | undefined;
+  if (toRead.length) {
+    const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
+    const limit = Number(Deno.env.get('DAILY_SCAN_LIMIT') ?? '60');
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const { count } = await db.from('ai_scans').select('id', { count: 'exact', head: true }).eq('user_id', userId).gte('created_at', since);
+    if (!apiKey) [error, status] = ['Server is missing ANTHROPIC_API_KEY', 500];
+    else if ((count ?? 0) >= limit) [error, status] = [`Daily AI limit reached (${limit})`, 429];
+    else {
+      try {
+        const res = await readFoodPlan(apiKey, toRead);
+        read = res.lines;
+        const usage = await db.from('ai_scans').insert({
+          user_id: userId,
+          model: res.model,
+          kind: 'plan',
+          input_tokens: res.inputTokens,
+          output_tokens: res.outputTokens,
+        });
+        if (usage.error) console.error('Failed to log AI usage:', usage.error.message);
+      } catch (e) {
+        console.error('food plan read failed:', e instanceof Error ? e.message : e);
+        [error, status] = ['Couldn’t read the food plan just now', 502];
+      }
+    }
+  }
+
+  const position = Math.max(0, ...items.map((i) => i.position + 1));
+  const rows: Record<string, unknown>[] = [];
+  const mealRows: Record<string, unknown>[] = [];
+  for (const m of changes.meals) {
+    const was = m.keepFrom ? existing.find((r) => r.meal === m.keepFrom) : null;
+    const got = read.find((x) => x.id === m.line.id);
+    mealRows.push({
+      user_id: userId,
+      date,
+      meal: m.meal,
+      name: got?.name || was?.name || lineHead(m.line.text) || 'Meal',
+      minutes: clockMinutes(m.line.time) ?? clockMinutes(got?.time) ?? was?.minutes ?? null,
+      ledger_line_id: m.line.id,
+      // Unread lines (the AI failed) keep no text, so they're read next time.
+      line_text: was || got ? m.line.text : null,
+    });
+    (got?.foods ?? []).forEach((f) =>
+      rows.push({
+        user_id: userId,
+        date,
+        meal: m.meal,
+        position: position + rows.length,
+        name: f.name,
+        kcal_100g: f.kcal_100g,
+        protein_100g: f.protein_100g,
+        carbs_100g: f.carbs_100g,
+        fat_100g: f.fat_100g,
+        // The amount planned is the amount: the planner doesn't resize Ledger's meals.
+        min_g: f.grams,
+        typical_g: f.grams,
+        max_g: f.grams,
+        unit_name: f.unit_name,
+        unit_g: f.unit_g,
+        fixed_g: null,
+        source: 'ai',
+        source_ref: null,
+      }),
+    );
+  }
+  if (rows.length) {
+    const r = await db.from('plan_items').insert(rows);
+    if (r.error) return { meals: 0, error: r.error.message, status: 500 };
+  }
+  const clear = await db.from('plan_meals').delete().eq('user_id', userId).eq('date', date);
+  if (clear.error) return { meals: 0, error: clear.error.message, status: 500 };
+  if (mealRows.length) {
+    const r = await db.from('plan_meals').insert(mealRows);
+    if (r.error) return { meals: 0, error: r.error.message, status: 500 };
+  }
+  return { meals: mealRows.length, error, status };
 }
 
 /** Adds the new foods to the day last sent to Ledger and sends it (if aCcountable has sent that day). */

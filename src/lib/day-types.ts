@@ -10,6 +10,7 @@ import { FunctionsHttpError } from '@supabase/supabase-js';
 import type { Meal, NewTrainingSession, TrainingSession } from './api';
 import type { PantryItem } from './pantry';
 import type { Activity, DayTarget, Intensity } from './nutrition';
+import { hasLedgerPlan } from './plan-meals';
 import type { PlanItem } from './plans';
 import { supabase } from './supabase';
 
@@ -163,17 +164,31 @@ export async function assignDayType(date: string, dt: DayType | null): Promise<v
   return assignDayTypes(date, dt ? [dt] : [], dt ? [dt] : []);
 }
 
+/** Who set a day's day types: you, your program, or aCcountable from the day's training. */
+export type AssignmentSource = 'manual' | 'program' | 'training';
+
 /**
  * Sets the day types a date follows (none clears it). `chosen` in the order picked; `all` to
- * combine them (see combineDayTypes). The plan gets the combined day's meals, and its training.
+ * combine them (see combineDayTypes). The plan gets the combined day's meals, and its training,
+ * except on a day planned in Ledger (its Food Plan wins) and, when set from training, where
+ * the training is what Ledger or you logged.
  */
-export async function assignDayTypes(date: string, chosen: DayType[], all: DayType[]): Promise<void> {
+export async function assignDayTypes(
+  date: string,
+  chosen: DayType[],
+  all: DayType[],
+  opts: { source?: AssignmentSource; keepPlan?: boolean } = {},
+): Promise<void> {
+  const source = opts.source ?? 'manual';
   const clear = await supabase.from('day_assignments').delete().eq('date', date);
   if (clear.error) throw new Error(clear.error.message);
   if (chosen.length) {
-    const withPosition = await supabase
-      .from('day_assignments')
-      .insert(chosen.map((d, i) => ({ date, day_type_id: d.id, position: i })));
+    const rows = chosen.map((d, i) => ({ date, day_type_id: d.id, position: i }));
+    let withPosition = await supabase.from('day_assignments').insert(rows.map((r) => ({ ...r, source })));
+    // Before the food-plan migration there's no source column.
+    if (withPosition.error && /source/i.test(withPosition.error.message)) {
+      withPosition = await supabase.from('day_assignments').insert(rows);
+    }
     if (withPosition.error) {
       // Before the combined-day migration: one day type a day, no position.
       if (chosen.length > 1) throw new Error('Combining day types needs the latest update. Try again in a few minutes.');
@@ -184,6 +199,8 @@ export async function assignDayTypes(date: string, chosen: DayType[], all: DayTy
   const dt = combineDayTypes(chosen, restKcalOf(all)) ?? null;
 
   // Plan: drop what hasn't been eaten yet, then add the day type's meals after what has.
+  // A day planned in Ledger keeps Ledger's meals (as does a plan you made, when asked).
+  if (opts.keepPlan || (await hasLedgerPlan(date))) return replaceSessions(date, dt, source);
   const del = await supabase.from('plan_items').delete().eq('date', date).is('logged_entry_id', null);
   if (del.error) throw new Error(del.error.message);
   if (dt && dt.meals.length) {
@@ -192,8 +209,11 @@ export async function assignDayTypes(date: string, chosen: DayType[], all: DayTy
     const ins = await supabase.from('plan_items').insert(rows);
     if (ins.error) throw new Error(ins.error.message);
   }
+  await replaceSessions(date, dt, source);
+}
 
-  // Sessions: replace unconfirmed ones a day type planned; keep anything you logged yourself.
+/** Sessions: replace unconfirmed ones a day type planned; keep anything you logged yourself. */
+async function replaceSessions(date: string, dt: DayType | null, source: AssignmentSource): Promise<void> {
   const delS = await supabase
     .from('training_sessions')
     .delete()
@@ -201,7 +221,8 @@ export async function assignDayTypes(date: string, chosen: DayType[], all: DayTy
     .is('actual_kcal', null)
     .eq('notes', DAY_TYPE_NOTE);
   if (delS.error) throw new Error(delS.error.message);
-  if (dt && dt.sessions.length) {
+  // Picked from the day's training: that training is the day's, so add none.
+  if (dt && dt.sessions.length && source !== 'training') {
     // Add the day's planned sessions, except ones you already have (e.g. padel logged or from
     // Ledger): each existing session of the same activity covers one planned one.
     const left = await supabase.from('training_sessions').select('activity').eq('date', date);

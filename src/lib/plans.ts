@@ -152,8 +152,11 @@ export async function addFoodsFromText(
   return { added: rows.length, notes: data?.notes ?? '' };
 }
 
-/** Logs a planned food as eaten (at the weighed amount) and links it to the plan. */
-export async function logPlanItem(item: PlanItem, grams: number): Promise<void> {
+/**
+ * Logs a planned food as eaten (at the weighed amount) and links it to the plan.
+ * @param eatenAt when it was eaten (minutes after midnight), e.g. the meal's planned time.
+ */
+export async function logPlanItem(item: PlanItem, grams: number, eatenAt?: number | null): Promise<void> {
   const f = grams / 100;
   const round1 = (v: number) => Math.round(v * 10) / 10;
   const source: FoodEntry['source'] = item.source === 'usda' || item.source === 'off' ? item.source : 'manual';
@@ -170,6 +173,7 @@ export async function logPlanItem(item: PlanItem, grams: number): Promise<void> 
     source,
     source_ref: item.source_ref,
     ai_confidence: null,
+    ...(eatenAt != null ? { eaten_at: eatenAt } : {}),
   });
   await updatePlanItem(item.id, { logged_entry_id: entryId });
 }

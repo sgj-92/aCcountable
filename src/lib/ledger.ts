@@ -10,6 +10,7 @@ import type { FoodEntry, TrainingSession } from './api';
 import { formatClock } from './fasting';
 import type { MealTime } from './meal-times';
 import type { Activity } from './nutrition';
+import type { PlanMeal } from './plan-meals';
 import { amountLabel, type PlanItem } from './plans';
 import { sessionLabel } from './targets';
 
@@ -43,6 +44,8 @@ export interface LedgerMeal {
   foods: LedgerMealFood[];
   /** Planned foods still to eat and the amounts sent, so a tick in Ledger logs exactly these. */
   planned: { planItemId: string; grams: number }[];
+  /** The line of Ledger's Food Plan this meal came from, so Ledger shows the two as one. */
+  planLineId?: string;
 }
 
 export interface LedgerNutrition {
@@ -143,6 +146,8 @@ export interface SnapshotInput {
   slots: { key: string; label: string }[];
   food: FoodEntry[];
   plan: PlanItem[];
+  /** The day's planned meal groups (name, time, Ledger line). */
+  planMeals?: PlanMeal[];
   isLogged: (i: PlanItem) => boolean;
   gramsFor: (i: PlanItem) => number;
   times: Record<string, MealTime> | null;
@@ -179,15 +184,17 @@ export function buildLedgerSnapshot(i: SnapshotInput): LedgerSnapshot {
         }),
       ];
       const t = i.times?.[slot.key];
+      const pm = i.planMeals?.find((m) => m.meal === slot.key);
       return {
         ref: mealRef(i.date, slot.key),
-        name: slot.label,
-        time: t ? formatClock(t.minutes) : null,
+        name: pm?.name ?? slot.label,
+        time: pm?.minutes != null ? formatClock(pm.minutes) : t ? formatClock(t.minutes) : null,
         tag: t?.tag ?? null,
         kcal: foods.reduce((sum, f) => sum + f.kcal, 0),
         done: eaten.length > 0 && open.length === 0,
         foods,
         planned: open.map((p) => ({ planItemId: p.id, grams: i.gramsFor(p) })),
+        ...(pm?.ledger_line_id ? { planLineId: pm.ledger_line_id } : {}),
       };
     })
     .filter((m) => m.foods.length > 0);

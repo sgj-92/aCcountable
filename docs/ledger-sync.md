@@ -8,7 +8,9 @@ day-planning app). One owner on each side, one day at a time.
 | Data | Direction | Source of truth |
 |---|---|---|
 | Planned training (type, start time, duration) | both ways | whichever app last changed it |
-| Meals: name, suggested time, foods, kcal, done | aCcountable → Ledger | aCcountable |
+| Food Plan typed in Ledger (one line per meal) | Ledger → aCcountable | Ledger: its plan replaces the day type's meals; the day type still sets the target |
+| Meals: name, suggested time, foods, kcal, done | aCcountable → Ledger | aCcountable (meals from Ledger's Food Plan carry the line's id) |
+| Day type | set in aCcountable | you, else your program, else the day's training (padel → Padel day) |
 | Meal ticked done in Ledger | Ledger → aCcountable | Ledger's tick logs the planned foods in aCcountable |
 | Food typed in Ledger | Ledger → aCcountable (additions only) | aCcountable: logged once per ref; edits and deletions happen in aCcountable |
 | Day's nutrition (eaten, targets, macros, food diary, day type) | aCcountable → Ledger | aCcountable |
@@ -58,7 +60,8 @@ Sent whenever the day changes in aCcountable (debounced; unchanged days are skip
         { "name": "Chicken breast", "amount": "180 g", "kcal": 216, "done": false },
         { "name": "Basmati rice (dry)", "amount": "100 g", "kcal": 350, "done": false }
       ],
-      "planned": [{ "planItemId": "…", "grams": 180 }]
+      "planned": [{ "planItemId": "…", "grams": 180 }],
+      "planLineId": "m-8k2"
     }
   ],
   "nutrition": {
@@ -83,11 +86,15 @@ Sent whenever the day changes in aCcountable (debounced; unchanged days are skip
   Ledger come back with Ledger's own ref.
 - `meals.tag` is `"pre"` / `"post"` (before / after training) or `null`; `time` may be `null`.
 - `meals.planned` is for aCcountable's bookkeeping; Ledger can ignore it.
+- `meals.planLineId` (only on meals that came from Ledger's Food Plan) is the id of that line.
+  Ledger shows the two as one: its line, with aCcountable's ref, foods and kcal, so ticking it
+  sends the ref in `mealsDone` (not the line again as food). On a day with a Ledger Food Plan,
+  aCcountable sends only those meals and meals with food already logged, no day-type meals.
 - `nutrition` is `null` when there's nothing to report; `weightKg` is `null` when not logged that day.
 
 ## Ledger → aCcountable: one day
 
-Sent when Ledger's plan for the day changes (training, meal ticks) or a weigh-in is logged.
+Sent when Ledger's plan for the day changes (training, Food Plan, meal ticks) or a weigh-in is logged.
 
 ```json
 {
@@ -100,7 +107,11 @@ Sent when Ledger's plan for the day changes (training, meal ticks) or a weigh-in
   ],
   "mealsDone": ["acc:meal:2026-11-24:lunch"],
   "weightKg": 98.0,
-  "diaryAdded": [{ "ref": "ledger:diary:2026-11-24:k3f9", "text": "2 eggs and toast" }]
+  "diaryAdded": [{ "ref": "ledger:diary:2026-11-24:k3f9", "text": "2 eggs and toast" }],
+  "foodPlan": [
+    { "id": "m-8k2", "text": "Breakfast: 3 eggs, 2 slices sourdough, coffee", "time": "08:00", "done": false },
+    { "id": "m-9q1", "text": "Post-padel: chicken wrap, banana", "time": null, "done": false }
+  ]
 }
 ```
 
@@ -129,6 +140,34 @@ Sent when Ledger's plan for the day changes (training, meal ticks) or a weigh-in
 
   Changing or deleting one of these entries is done in aCcountable, and Ledger gets the
   result through the diary as usual.
+- `foodPlan` (optional) is Ledger's own Food Plan for the day: every line Shaun typed (not the
+  meals that came from aCcountable), in order, at most 20. `[]` means no Food Plan that day; a
+  missing field (an older Ledger) changes nothing. aCcountable:
+  - makes each line still to eat (`done: false`) a planned meal, filling the meal slots in time
+    order, one line per meal (at most six), named and timed as written (`time`, else a time in
+    the text);
+  - reads each new or changed line once (one AI call for the day's new lines) into its foods,
+    with amounts and nutrition per 100 g. A line whose id and text haven't changed isn't read
+    again; when it can't be read (AI unavailable, daily limit), aCcountable replies with an
+    error and reads it on the next send;
+  - when any line is still to eat, Ledger's plan wins: the day's other planned foods not yet
+    eaten (such as the day type's meals) go. Foods already eaten stay. The day type still sets
+    the calorie target, and the planner doesn't resize Ledger's amounts;
+  - plans nothing for ticked lines (Ledger logs them as food through `diaryAdded`), and with no
+    line still to eat removes only the meals that came from Ledger.
+
+  On Today these show as the **Food plan**: each meal with its time, foods and a
+  button (*Log*) that logs them all at the planned amounts and times (tap a food to change its amount first).
+
+## Day type from training
+
+Training on a day (from Ledger or logged in aCcountable) picks its day type: each session's kind
+(padel, resistance, cardio, hiit, yoga) matches the day type that covers it best, so padel plus
+a gym session makes a Padel + Strength day. It applies to today and days ahead that you haven't
+picked a day type for yourself; your program's day types give way to the training actually
+planned. If the training is removed from a day that training set, it goes back to your rest day
+type. Sessions a day type added itself don't count. This runs in the app when the day is opened,
+and the result goes to Ledger as usual (`nutrition.dayType`, `carbLevel`).
 
 ## Loop safety
 
