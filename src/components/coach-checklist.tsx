@@ -10,7 +10,9 @@ import { useTheme } from '@/hooks/use-theme';
 import {
   checklistSummary,
   dayChecklist,
+  metAim,
   newItemId,
+  weekDates,
   type Cadence,
   type ChecklistItem,
   type ChecklistTick,
@@ -18,7 +20,6 @@ import {
   type DayItem,
 } from '@/lib/checklist-logic';
 import { checklistsFor, saveChecklist, setTick, ticksFor } from '@/lib/coach';
-import { startOfWeek } from '@/lib/dates';
 
 /**
  * The checklists on someone's diary and their ticks for a day (and its week). Reloads whenever
@@ -29,7 +30,8 @@ export function useDayChecklist(ownerId: string, date: string) {
   const [ticks, setTicks] = useState<ChecklistTick[]>([]);
   const load = useCallback(() => {
     if (!ownerId) return;
-    Promise.all([checklistsFor(ownerId), ticksFor(ownerId, [date, startOfWeek(date)])]).then(
+    // The whole week, to count "some days" items (a weekly item's tick is on the Monday).
+    Promise.all([checklistsFor(ownerId), ticksFor(ownerId, weekDates(date))]).then(
       ([l, t]) => {
         setLists(l);
         setTicks(t);
@@ -49,6 +51,8 @@ export function useDayChecklist(ownerId: string, date: string) {
 
 function TickRow({ d, onToggle }: { d: DayItem; onToggle?: () => void }) {
   const c = useTheme();
+  // "Some days": how the week's going, under the title.
+  const week = d.item.cadence === 'days' ? `${d.weekDone ?? 0} of ${d.perWeek} days this week${metAim(d) ? ' · done' : ''}` : null;
   return (
     <Pressable
       accessibilityRole="checkbox"
@@ -69,9 +73,16 @@ function TickRow({ d, onToggle }: { d: DayItem; onToggle?: () => void }) {
         }}>
         {d.done ? <Icon name="check" size={14} color={c.bg} strokeWidth={3} /> : null}
       </View>
-      <T style={{ flexShrink: 1, textDecorationLine: d.done ? 'line-through' : 'none' }} color={d.done ? c.text2 : c.text}>
-        {d.item.title}
-      </T>
+      <View style={{ flexShrink: 1 }}>
+        <T style={{ textDecorationLine: d.done ? 'line-through' : 'none' }} color={d.done ? c.text2 : c.text}>
+          {d.item.title}
+        </T>
+        {week ? (
+          <T variant="footnote" color={metAim(d) ? c.good : c.text2}>
+            {week}
+          </T>
+        ) : null}
+      </View>
     </Pressable>
   );
 }
@@ -105,7 +116,8 @@ export function ChecklistCard({ lists, items, onToggle, isToday }: { lists: Coac
     <>
       {shown.map((l) => {
         const mine = items.filter((d) => d.coachId === l.coach_id);
-        const daily = mine.filter((d) => d.item.cadence === 'daily');
+        // Daily and some-days items are ticked for the day; weekly ones once in the week.
+        const daily = mine.filter((d) => d.item.cadence !== 'weekly');
         const weekly = mine.filter((d) => d.item.cadence === 'weekly');
         const summary = checklistSummary(mine).replace(' today', isToday ? ' today' : ' this day');
         return (
@@ -146,7 +158,43 @@ export function ChecklistCard({ lists, items, onToggle, isToday }: { lists: Coac
   );
 }
 
-type Draft = { id: string; title: string; cadence: Cadence };
+type Draft = { id: string; title: string; cadence: Cadence; days?: number };
+
+/** "− 3 days a week +", from 2 to 6. */
+function DaysStepper({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  const c = useTheme();
+  const step = (dir: -1 | 1) => {
+    const off = dir < 0 ? value <= 2 : value >= 6;
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={dir < 0 ? 'Fewer days' : 'More days'}
+        disabled={off}
+        hitSlop={6}
+        onPress={() => onChange(value + dir)}
+        style={({ pressed }) => ({
+          width: 36,
+          height: 36,
+          borderRadius: 18,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: pressed ? c.pressed : c.surface,
+          opacity: off ? 0.35 : 1,
+        })}>
+        <T style={{ fontSize: 20, lineHeight: 22, fontWeight: '600' }}>{dir < 0 ? '−' : '+'}</T>
+      </Pressable>
+    );
+  };
+  return (
+    <Row gap={Spacing.md} style={{ alignSelf: 'flex-start' }}>
+      {step(-1)}
+      <T style={{ fontWeight: '600', fontVariant: ['tabular-nums'] }}>
+        {value} days a week
+      </T>
+      {step(1)}
+    </Row>
+  );
+}
 
 /**
  * Coach's view of someone's day: your expectations and checklist for them, with what they've
@@ -176,7 +224,9 @@ export function ChecklistEditor({ clientId, clientName, date }: { clientId: stri
     setBusy(true);
     setError(null);
     try {
-      const items: ChecklistItem[] = rows.map((r) => ({ id: r.id, title: r.title, cadence: r.cadence }));
+      const items: ChecklistItem[] = rows.map((r) =>
+        r.cadence === 'days' ? { id: r.id, title: r.title, cadence: 'days', days: r.days ?? 3 } : { id: r.id, title: r.title, cadence: r.cadence },
+      );
       await saveChecklist(clientId, text, items);
       setEditing(false);
       setSaved(true);
@@ -224,10 +274,12 @@ export function ChecklistEditor({ clientId, clientName, date }: { clientId: stri
                   <Icon name="close" size={18} color={c.text3} />
                 </Pressable>
               </Row>
-              <Row gap={Spacing.sm}>
-                <Chip label="Every day" active={r.cadence === 'daily'} onPress={() => update(r.id, { cadence: 'daily' })} />
-                <Chip label="Once a week" active={r.cadence === 'weekly'} onPress={() => update(r.id, { cadence: 'weekly' })} />
+              <Row gap={Spacing.sm} style={{ flexWrap: 'wrap' }}>
+                <Chip label="Daily" active={r.cadence === 'daily'} onPress={() => update(r.id, { cadence: 'daily' })} />
+                <Chip label="Some days" active={r.cadence === 'days'} onPress={() => update(r.id, { cadence: 'days', days: r.days ?? 3 })} />
+                <Chip label="Weekly" active={r.cadence === 'weekly'} onPress={() => update(r.id, { cadence: 'weekly' })} />
               </Row>
+              {r.cadence === 'days' ? <DaysStepper value={r.days ?? 3} onChange={(n) => update(r.id, { days: n })} /> : null}
             </View>
           ))}
           {rows.length < 20 ? (
@@ -263,7 +315,7 @@ export function ChecklistEditor({ clientId, clientName, date }: { clientId: stri
     );
   }
 
-  const daily = items.filter((d) => d.item.cadence === 'daily');
+  const daily = items.filter((d) => d.item.cadence !== 'weekly');
   const weekly = items.filter((d) => d.item.cadence === 'weekly');
   return (
     <Card style={{ gap: Spacing.sm }}>
@@ -279,7 +331,7 @@ export function ChecklistEditor({ clientId, clientName, date }: { clientId: stri
       {daily.length ? (
         <View>
           <T variant="footnote" style={{ fontWeight: '600' }}>
-            {`This day · ${daily.filter((d) => d.done).length} of ${daily.length} done`}
+            {`This day · ${daily.filter((d) => d.done).length} of ${daily.length} ticked`}
           </T>
           {daily.map((d) => (
             <TickRow key={d.ref} d={d} />

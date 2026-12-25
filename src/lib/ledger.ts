@@ -99,10 +99,14 @@ export interface LedgerSnapshot {
 export interface LedgerCheck {
   ref: string;
   title: string;
-  cadence: 'daily' | 'weekly';
+  /** "days": a number of days a week (`daysPerWeek`), ticked per day like a daily item. */
+  cadence: 'daily' | 'days' | 'weekly';
   done: boolean;
   /** Who set it. */
   from: string;
+  /** For "days": how many days a week, and days ticked so far this week. */
+  daysPerWeek?: number;
+  weekDone?: number;
 }
 
 /** Ledger → aCcountable: one day. */
@@ -248,6 +252,7 @@ export function buildLedgerSnapshot(i: SnapshotInput): LedgerSnapshot {
     cadence: d.item.cadence,
     done: d.done,
     from: d.coachName,
+    ...(d.item.cadence === 'days' ? { daysPerWeek: d.perWeek, weekDone: d.weekDone } : {}),
   }));
   return {
     v: 1,

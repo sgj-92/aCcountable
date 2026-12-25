@@ -82,11 +82,13 @@ export function shortDay(date: string): string {
   return new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 }
 
-export type Cadence = 'daily' | 'weekly';
+export type Cadence = 'daily' | 'days' | 'weekly';
 export interface ChecklistItem {
   id: string;
   title: string;
   cadence: Cadence;
+  /** For "days": how many days a week (2–6). */
+  days?: number;
 }
 
 /** A coach's expectations and checklist as sent by the app, checked: null if it isn't valid. */
@@ -100,14 +102,23 @@ export function checklistInput(body: Record<string, unknown>): { clientId: strin
   const ids = new Set<string>();
   for (const raw of body.items as unknown[]) {
     if (!raw || typeof raw !== 'object') return null;
-    const { id, title, cadence } = raw as Record<string, unknown>;
+    const { id, title, days } = raw as Record<string, unknown>;
+    let { cadence } = raw as Record<string, unknown>;
     if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(id) || ids.has(id)) return null;
-    if (cadence !== 'daily' && cadence !== 'weekly') return null;
+    if (cadence !== 'daily' && cadence !== 'weekly' && cadence !== 'days') return null;
+    // A number of days a week: 1 is once a week and 7 every day.
+    let n: number | undefined;
+    if (cadence === 'days') {
+      if (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > 7) return null;
+      if (days === 1) cadence = 'weekly';
+      else if (days === 7) cadence = 'daily';
+      else n = days;
+    }
     const t = typeof title === 'string' ? title.trim().replace(/\s+/g, ' ') : '';
     if (!t) continue; // an empty row is dropped
     if (t.length > 120) return null;
     ids.add(id);
-    items.push({ id, title: t, cadence });
+    items.push(n ? { id, title: t, cadence: 'days', days: n } : { id, title: t, cadence: cadence as Cadence });
   }
   return { clientId, expectations: text || null, items };
 }

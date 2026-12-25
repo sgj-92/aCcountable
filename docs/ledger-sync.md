@@ -101,11 +101,14 @@ Sent whenever the day changes in aCcountable (debounced; unchanged days are skip
   ```json
   "checklist": [
     { "ref": "acc:check:<coachId>:k3f9a1:2026-11-24", "title": "10k steps", "cadence": "daily", "done": false, "from": "Jay" },
+    { "ref": "acc:check:<coachId>:g7m2q4:2026-11-24", "title": "Gym session", "cadence": "days", "done": false, "from": "Jay", "daysPerWeek": 3, "weekDone": 2 },
     { "ref": "acc:check:<coachId>:p2x7c0:2026-11-23", "title": "Weigh in twice", "cadence": "weekly", "done": true, "from": "Jay" }
   ]
   ```
 
-  Daily items belong to the day; weekly ones to the week (Monday to Sunday: the date in the ref
+  Daily items belong to the day. `"days"` items are a number of days a week (`daysPerWeek`, 2–6):
+  ticked per day like a daily item, with `weekDone` the days ticked so far that week (show it as
+  "2 of 3 days this week"). Weekly ones belong to the week (Monday to Sunday: the date in the ref
   is that Monday), so the same weekly ref is sent with every day of the week. Show each as a
   tickable task with who set it; replace the day's list with each send (items can be added,
   renamed or removed by the coach). Ticking one in Ledger sends its ref in `checklistDone`.

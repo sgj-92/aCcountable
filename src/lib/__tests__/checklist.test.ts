@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { checklistRef, checklistSummary, dayChecklist, periodFor, type CoachChecklist } from '../checklist-logic';
+import { cadenceLabel, checklistRef, checklistSummary, dayChecklist, daysPerWeek, periodFor, weekDates, type CoachChecklist } from '../checklist-logic';
 
 const list: CoachChecklist = {
   owner_id: 'me',
@@ -39,5 +39,23 @@ describe('coach checklist', () => {
   it('summarises only what there is', () => {
     expect(checklistSummary([])).toBe('');
     expect(checklistSummary(dayChecklist([{ ...list, items: [list.items[1]] }], [], '2026-12-25'))).toBe('0 of 1 today');
+  });
+
+  it('counts "some days" items over the week', () => {
+    const gym = { ...list, items: [{ id: 'g', title: 'Gym', cadence: 'days' as const, days: 3 }] };
+    expect(weekDates('2026-12-25')).toEqual(['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26', '2026-12-27']);
+    expect(cadenceLabel(gym.items[0])).toBe('3 days a week');
+    expect(daysPerWeek({ id: 'x', title: 'x', cadence: 'days', days: 9 })).toBe(6);
+    const ticks = [
+      { coach_id: 'jay', item_id: 'g', period: '2026-12-21' },
+      { coach_id: 'jay', item_id: 'g', period: '2026-12-23' },
+      { coach_id: 'jay', item_id: 'g', period: '2026-12-14' }, // last week
+    ];
+    const fri = dayChecklist([gym], ticks, '2026-12-25')[0];
+    expect([fri.period, fri.done, fri.weekDone, fri.perWeek]).toEqual(['2026-12-25', false, 2, 3]);
+    expect(checklistSummary([fri])).toBe('0 of 1 this week');
+    const met = dayChecklist([gym], [...ticks, { coach_id: 'jay', item_id: 'g', period: '2026-12-25' }], '2026-12-25')[0];
+    expect([met.done, met.weekDone]).toEqual([true, 3]);
+    expect(checklistSummary([met])).toBe('1 of 1 this week');
   });
 });

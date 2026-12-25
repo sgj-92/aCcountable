@@ -80,4 +80,10 @@ Deno.test('checklistInput checks expectations and items', () => {
   assertEquals(checklistInput({ clientId: 'c', items: [{ id: 'a', title: 'x', cadence: 'daily' }, { id: 'a', title: 'y', cadence: 'daily' }] }), null);
   assertEquals(checklistInput({ clientId: 'c', items: Array.from({ length: 21 }, (_, n) => ({ id: `i${n}`, title: 'x', cadence: 'daily' })) }), null);
   assertEquals(checklistInput({ clientId: 'c', items: 'nope' }), null);
+  // A number of days a week.
+  assertEquals(checklistInput({ clientId: 'c', items: [{ id: 'g', title: 'Gym', cadence: 'days', days: 3 }] })?.items, [{ id: 'g', title: 'Gym', cadence: 'days', days: 3 }]);
+  assertEquals(checklistInput({ clientId: 'c', items: [{ id: 'g', title: 'Gym', cadence: 'days', days: 7 }] })?.items, [{ id: 'g', title: 'Gym', cadence: 'daily' }]);
+  assertEquals(checklistInput({ clientId: 'c', items: [{ id: 'g', title: 'Gym', cadence: 'days', days: 1 }] })?.items, [{ id: 'g', title: 'Gym', cadence: 'weekly' }]);
+  assertEquals(checklistInput({ clientId: 'c', items: [{ id: 'g', title: 'Gym', cadence: 'days', days: 9 }] }), null);
+  assertEquals(checklistInput({ clientId: 'c', items: [{ id: 'g', title: 'Gym', cadence: 'days' }] }), null);
 });
