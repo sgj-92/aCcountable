@@ -45,6 +45,129 @@ const Macros = (props: MacroWidgetProps, environment: WidgetEnvironment) => {
   const SLICES = 40;
   const slices = Array.from({ length: SLICES }, (_, i) => i);
 
+  // A bar of `slices` equal pieces, as many filled as the share reached.
+  const bar = (value: number, target: number, color: string, track: string, h: number) => {
+    const filled = target ? Math.round(Math.min(1, value / target) * SLICES) : 0;
+    return (
+      <HStack spacing={0} modifiers={[frame({ height: h }), clipShape('capsule')]}>
+        {slices.map((i) => (
+          <Rectangle key={i} modifiers={[foregroundStyle(i < filled ? color : track), frame({ maxWidth: 1000, maxHeight: 1000 })]} />
+        ))}
+      </HStack>
+    );
+  };
+
+  // ── "Today": calories left, the day's training, water, and the day of the training plan ──
+  if (props.mode === 'today') {
+    const water = { color: dark ? '#3FD0C9' : '#0E8A84', track: dark ? '#1B3533' : '#CDEDEB' };
+    const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+    const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+    const dateLine = `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+    // The plan's day, counted from its start (so it's right after midnight too).
+    let planLine = '';
+    if (props.planStart && props.planWeeks) {
+      // (No destructuring: the widget runtime has no helpers for it.)
+      const parts = props.planStart.split('-');
+      const start = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])).getTime();
+      const day0 = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+      const day = Math.round((day0 - start) / 86400000) + 1;
+      if (day >= 1 && day <= props.planWeeks * 7) planLine = `Week ${Math.ceil(day / 7)} of ${props.planWeeks} · Day ${day}`;
+    }
+    const known = !fresh && props.kcalTarget > 0;
+    const left = props.kcalTarget - props.kcal;
+    const kcalText = known ? num(Math.abs(left)) : '–';
+    const kcalLabel = known && left < 0 ? 'kcal over' : 'kcal left';
+    const training = fresh ? [] : (props.training ?? '').split('\n').filter((t) => t);
+    const trainingNote = fresh ? 'Open aCcountable to update' : 'Rest day';
+    const waterTarget = props.waterTarget || 2500;
+    const waterMl = fresh ? 0 : (props.waterMl ?? 0);
+    const lit = (ml: number) => (ml < 1000 ? `${Math.round(ml)} ml` : `${(Math.round(ml / 50) * 50) / 1000} L`);
+    const waterText = `${lit(waterMl)} / ${lit(waterTarget)}`;
+
+    if (environment.widgetFamily === 'accessoryRectangular') {
+      return (
+        <VStack alignment="leading" spacing={1} modifiers={[containerBackground('clear', 'widget')]}>
+          <Text modifiers={[font({ size: 15, weight: 'bold' }), monospacedDigit(), lineLimit(1)]}>{`${kcalText} ${kcalLabel}`}</Text>
+          <Text modifiers={[font({ size: 12, weight: 'medium' }), lineLimit(1)]}>{training[0] ?? trainingNote}</Text>
+          <Text modifiers={[font({ size: 12, weight: 'medium' }), monospacedDigit(), lineLimit(1)]}>{`Water ${waterText}`}</Text>
+        </VStack>
+      );
+    }
+
+    const medium = environment.widgetFamily === 'systemMedium';
+    const header = (
+      <Text modifiers={[font({ size: 11, weight: 'semibold' }), foregroundStyle(c.kcal), lineLimit(1), minimumScaleFactor(0.7)]}>
+        {planLine || dateLine}
+      </Text>
+    );
+    const kcalBlock = (
+      <VStack alignment="leading" spacing={4}>
+        <HStack alignment="firstTextBaseline" spacing={4}>
+          <Text modifiers={[font({ size: medium ? 30 : 26, weight: 'bold' }), monospacedDigit(), foregroundStyle(known && left < 0 ? '#E5484D' : c.text), lineLimit(1), minimumScaleFactor(0.6)]}>
+            {kcalText}
+          </Text>
+          <Text modifiers={[font({ size: 12, weight: 'medium' }), foregroundStyle(c.text2), lineLimit(1)]}>{kcalLabel}</Text>
+        </HStack>
+        {bar(known ? props.kcal : 0, known ? props.kcalTarget : 0, known && left < 0 ? '#E5484D' : c.kcal, pale.kcal, 8)}
+      </VStack>
+    );
+    const trainingBlock = (lines: number) => (
+      <VStack alignment="leading" spacing={2}>
+        <Text modifiers={[font({ size: 10, weight: 'semibold' }), foregroundStyle(c.text2)]}>TRAINING</Text>
+        {training.length ? (
+          training.slice(0, lines).map((t, i) => (
+            <Text key={i} modifiers={[font({ size: 13, weight: 'medium' }), foregroundStyle(c.text), lineLimit(1), minimumScaleFactor(0.8)]}>
+              {i === lines - 1 && training.length > lines ? `${t} +${training.length - lines}` : t}
+            </Text>
+          ))
+        ) : (
+          <Text modifiers={[font({ size: 13, weight: 'medium' }), foregroundStyle(c.text2), lineLimit(1), minimumScaleFactor(0.8)]}>{trainingNote}</Text>
+        )}
+      </VStack>
+    );
+    const waterBlock = (
+      <VStack alignment="leading" spacing={3}>
+        <HStack spacing={4}>
+          <Text modifiers={[font({ size: 10, weight: 'semibold' }), foregroundStyle(c.text2)]}>WATER</Text>
+          <Spacer minLength={2} />
+          <Text modifiers={[font({ size: 12, weight: 'semibold' }), monospacedDigit(), foregroundStyle(c.text), lineLimit(1), minimumScaleFactor(0.7)]}>
+            {waterText}
+          </Text>
+        </HStack>
+        {bar(waterMl, waterTarget, water.color, water.track, 6)}
+      </VStack>
+    );
+
+    if (medium) {
+      return (
+        <HStack alignment="top" spacing={16} modifiers={[containerBackground(c.bg, 'widget')]}>
+          <VStack alignment="leading" spacing={6}>
+            {header}
+            {kcalBlock}
+            <Text modifiers={[font({ size: 11, weight: 'medium' }), monospacedDigit(), foregroundStyle(c.text2), lineLimit(1), minimumScaleFactor(0.7)]}>
+              {fresh ? ' ' : `P ${num(props.protein)}/${num(props.proteinTarget)} · F ${num(props.fat)} · C ${num(props.carbs)}`}
+            </Text>
+            <Spacer minLength={0} />
+          </VStack>
+          <VStack alignment="leading" spacing={8}>
+            {trainingBlock(3)}
+            <Spacer minLength={0} />
+            {waterBlock}
+          </VStack>
+        </HStack>
+      );
+    }
+    return (
+      <VStack alignment="leading" spacing={6} modifiers={[containerBackground(c.bg, 'widget')]}>
+        {header}
+        {kcalBlock}
+        {trainingBlock(1)}
+        <Spacer minLength={0} />
+        {waterBlock}
+      </VStack>
+    );
+  }
+
   // Lock Screen: one line of calories, one of macros, in the system's tint.
   if (environment.widgetFamily === 'accessoryRectangular') {
     const k = rows[0];

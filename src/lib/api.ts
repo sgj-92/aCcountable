@@ -25,6 +25,8 @@ export interface Profile {
   eating_window_end: string | null;
   /** Accepted correction to estimated maintenance calories (from weigh-ins). */
   maintenance_adjust_kcal: number;
+  /** Daily water goal, in ml. */
+  water_target_ml: number;
   /** When the weigh-in correction last stepped by itself (at most weekly). */
   maintenance_adjusted_on: string | null;
   /** Today names meals Meal 1, Meal 2… ('meals') or by the time eaten ('time'). */
@@ -116,6 +118,8 @@ export function normaliseProfile(p: Profile): Profile {
     eating_window_end: p.eating_window_end ? p.eating_window_end.slice(0, 5) : null,
     // 0 until the burn-correction migration is applied.
     maintenance_adjust_kcal: p.maintenance_adjust_kcal == null ? 0 : num(p.maintenance_adjust_kcal),
+    // 2.5 L until the water migration is applied.
+    water_target_ml: p.water_target_ml == null ? 2500 : num(p.water_target_ml),
     maintenance_adjusted_on: p.maintenance_adjusted_on ?? null,
     meal_mode: p.meal_mode === 'time' ? 'time' : 'meals',
     week_balancing: p.week_balancing === true,

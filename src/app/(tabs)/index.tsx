@@ -5,6 +5,7 @@ import { Alert, Platform, RefreshControl, View } from 'react-native';
 
 import { ChecklistCard, useDayChecklist } from '@/components/coach-checklist';
 import { CoachReviews } from '@/components/day-review';
+import { useWater, WaterCard } from '@/components/water-card';
 import { CalendarSheet } from '@/components/calendar-sheet';
 import { CRing } from '@/components/c-ring';
 import { Icon } from '@/components/icon';
@@ -34,6 +35,9 @@ import { Spacing } from '@/constants/theme';
 import { useAsync } from '@/hooks/use-async';
 import { useAutoCorrect } from '@/hooks/use-auto-correct';
 import { useHealthSync } from '@/hooks/use-health-sync';
+import { setWaterTarget } from '@/lib/water';
+import { trainingLines } from '@/lib/widget-logic';
+import { useWidgetMode } from '@/lib/widget-pref';
 import { publishTarget } from '@/lib/groups';
 import { writeFoodToHealth } from '@/lib/health-sync';
 import { useMealsCollapsed, useMealsLayout } from '@/hooks/use-meals-layout';
@@ -446,6 +450,10 @@ function TodayBody({
 
   // Your coaches' expectations and checklists, ticked off for the day (and sent to Ledger).
   const checklist = useDayChecklist(profile.id, date);
+  // Water for the day, and the widget's view (macros, or the day at a glance).
+  const water = useWater(date);
+  const [waterTarget, setWaterTargetState] = useState(profile.water_target_ml);
+  const widgetMode = useWidgetMode();
 
   // Two-way sync with Ledger: send the day whenever it changes (skipped if not set up).
   const ledgerSnapshot = buildLedgerSnapshot({
@@ -475,6 +483,13 @@ function TodayBody({
   // Home-screen widget: today's eaten against the targets, whenever either changes.
   const widgetKey = isToday
     ? JSON.stringify({
+        mode: widgetMode,
+        training: trainingLines(sessions, data.planSessions, date).join('\n'),
+        waterMl: water.ml ?? 0,
+        waterTarget,
+        planName: data.trainingPlan?.name ?? '',
+        planStart: data.trainingPlan?.start_date ?? '',
+        planWeeks: data.trainingPlan?.weeks ?? 0,
         date,
         kcal: Math.round(eaten.kcal),
         kcalTarget: Math.round(target),
@@ -574,6 +589,15 @@ function TodayBody({
         </T>
       ) : null}
       <ChecklistCard lists={checklist.lists} items={checklist.items} onToggle={checklist.toggle} isToday={isToday} />
+      <WaterCard
+        ml={water.ml}
+        target={waterTarget}
+        onAdd={water.add}
+        onGoal={(ml) => {
+          setWaterTargetState(ml);
+          setWaterTarget(profile.id, ml).catch(() => setWaterTargetState(profile.water_target_ml));
+        }}
+      />
       {breakdown ? (
         <Card hero style={{ alignItems: 'center', gap: Spacing.md, paddingBottom: 14 }}>
           <CRing

@@ -17,6 +17,7 @@ import { useCountUp } from '@/hooks/use-count-up';
 import { AccountsCard } from '@/components/account-switcher';
 import { PeopleCard } from '@/components/coach-card';
 import { HealthRow } from '@/components/health-row';
+import { setWidgetMode, useWidgetMode } from '@/lib/widget-pref';
 import { healthName } from '@/lib/health-sync';
 import { setWhoopEnabled, useWhoopEnabled } from '@/lib/whoop-pref';
 import { useProfile } from '@/hooks/use-profile';
@@ -190,6 +191,7 @@ export default function ProfileScreen() {
   const c = useTheme();
   const whoop = useWhoopEnabled();
   const { mode, setMode } = useThemeMode();
+  const widgetMode = useWidgetMode();
   const { reload: reloadSharedProfile } = useProfile();
   const { data: profile, error: loadError } = useAsync(getProfile, 'profile');
   // null = untouched, so the form shows the loaded profile until the first edit.
@@ -599,6 +601,25 @@ export default function ProfileScreen() {
               ]}
             />
           </View>
+          {Platform.OS === 'web' ? null : (
+            <View style={{ gap: 6 }}>
+              <T variant="footnote">Home-screen widget</T>
+              <Segmented
+                value={widgetMode}
+                onChange={setWidgetMode}
+                options={[
+                  { label: 'Macros', value: 'macros' },
+                  { label: 'Today', value: 'today' },
+                ]}
+              />
+              <T variant="footnote">
+                {widgetMode === 'today'
+                  ? 'Calories left, today’s training, water, and the day of your training plan.'
+                  : 'Calories, protein, fat and carbs against your targets.'}{' '}
+                Add it from the home screen: long-press, Edit, Add Widget, aCcountable.
+              </T>
+            </View>
+          )}
           <AppVersion />
         </CollapsibleSection>
 

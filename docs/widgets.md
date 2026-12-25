@@ -1,7 +1,20 @@
 # Home-screen widgets
 
-aCcountable has one widget, **Macros**: today's calories, protein, fat and carbs against the
-day's targets, with a bar for each (over target turns red). It's built with `expo-widgets`:
+aCcountable has one widget, with two views. Choose which in **Profile → App → Home-screen
+widget** (it's a setting on the phone, so every copy of the widget shows the same view):
+
+- **Macros**: today's calories, protein, fat and carbs against the day's targets, with a bar
+  for each.
+- **Today**: calories left (or over, in red), the day's training (logged sessions marked
+  "done", then the training plan's sessions still to do; "Rest day" when there's nothing),
+  water against your goal, and "Week 3 of 12 · Day 19" when you're on a training plan (the
+  date otherwise). The medium size adds protein, fat and carbs and up to three sessions; the
+  Lock Screen shows calories left, the first session and water.
+
+Water is logged on Today (the Water card: +250 ml, +500 ml, −250). Tap the total to change the
+daily goal (1.5–4 L; 2.5 L to start).
+
+It's built with `expo-widgets`:
 
 - `src/widgets/macros.ios.tsx`: iOS (SwiftUI). Small and medium home-screen sizes, plus a
   Lock Screen size (calories and a bar, then P · F · C).

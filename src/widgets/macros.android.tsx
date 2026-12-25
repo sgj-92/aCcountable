@@ -31,6 +31,80 @@ const Macros = (props: MacroWidgetProps, environment: WidgetEnvironment) => {
     { label: 'CARBS', value: fresh ? 0 : props.carbs, target: fresh ? 0 : props.carbsTarget, color: c.carbs, track: pale.carbs },
   ];
 
+  // Label on the left and value on the right of one full-width line (two rows laid over each
+  // other, as Android widgets can't stretch a spacer).
+  const line = (label: string, value: string, size: number) => (
+    <Box modifiers={[fillMaxWidth()]}>
+      <Row horizontalAlignment="start" modifiers={[fillMaxWidth()]}>
+        <Text color={c.text2} maxLines={1} style={{ fontSize: 11 }}>
+          {label}
+        </Text>
+      </Row>
+      <Row horizontalAlignment="end" modifiers={[fillMaxWidth()]}>
+        <Text color={c.text} maxLines={1} style={{ fontSize: size, fontWeight: 'bold' }}>
+          {value}
+        </Text>
+      </Row>
+    </Box>
+  );
+
+  // ── "Today": calories left, the day's training, water, and the day of the training plan ──
+  if (props.mode === 'today') {
+    const water = dark ? { color: '#3FD0C9', track: '#1B3533' } : { color: '#0E8A84', track: '#CDEDEB' };
+    const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+    const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+    let planLine = '';
+    if (props.planStart && props.planWeeks) {
+      // (No destructuring: the widget runtime has no helpers for it.)
+      const parts = props.planStart.split('-');
+      const start = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])).getTime();
+      const day0 = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+      const day = Math.round((day0 - start) / 86400000) + 1;
+      if (day >= 1 && day <= props.planWeeks * 7) planLine = `Week ${Math.ceil(day / 7)} of ${props.planWeeks} · Day ${day}`;
+    }
+    const known = !fresh && props.kcalTarget > 0;
+    const left = props.kcalTarget - props.kcal;
+    const over = known && left < 0;
+    const training = fresh ? [] : (props.training ?? '').split('\n').filter((t) => t);
+    const waterTarget = props.waterTarget || 2500;
+    const waterMl = fresh ? 0 : (props.waterMl ?? 0);
+    const lit = (ml: number) => (ml < 1000 ? `${Math.round(ml)} ml` : `${(Math.round(ml / 50) * 50) / 1000} L`);
+    return (
+      <Column verticalArrangement="spaceEvenly" modifiers={[fillMaxSize(), background(c.bg), cornerRadius(22), paddingAll(14)]}>
+        <Text color={c.kcal} maxLines={1} style={{ fontSize: 11, fontWeight: 'bold' }}>
+          {planLine || `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`}
+        </Text>
+        <Row modifiers={[fillMaxWidth()]}>
+          <Text color={over ? '#E5484D' : c.text} maxLines={1} style={{ fontSize: 24, fontWeight: 'bold' }}>
+            {known ? num(Math.abs(left)) : '–'}
+          </Text>
+          <Text color={c.text2} maxLines={1} style={{ fontSize: 12 }}>
+            {over ? '  kcal over' : '  kcal left'}
+          </Text>
+        </Row>
+        <LinearProgressIndicator
+          progress={known ? Math.min(1, props.kcal / props.kcalTarget) : 0}
+          color={over ? '#E5484D' : c.kcal}
+          trackColor={pale.kcal}
+          modifiers={[fillMaxWidth(), height(8), cornerRadius(4)]}
+        />
+        <Text color={c.text2} maxLines={1} style={{ fontSize: 10 }}>
+          TRAINING
+        </Text>
+        <Text color={training.length ? c.text : c.text2} maxLines={2} style={{ fontSize: 13, fontWeight: 'bold' }}>
+          {training.length ? training.slice(0, 2).join('\n') : fresh ? 'Open aCcountable to update' : 'Rest day'}
+        </Text>
+        {line('WATER', `${lit(waterMl)} / ${lit(waterTarget)}`, 12)}
+        <LinearProgressIndicator
+          progress={Math.min(1, waterMl / waterTarget)}
+          color={water.color}
+          trackColor={water.track}
+          modifiers={[fillMaxWidth(), height(6), cornerRadius(3)]}
+        />
+      </Column>
+    );
+  }
+
   return (
     <Column
       verticalArrangement="spaceEvenly"

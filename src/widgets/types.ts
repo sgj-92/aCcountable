@@ -1,5 +1,9 @@
-/** What the macro widget shows: today's eaten amounts against the day's targets. */
+/**
+ * What the widget shows. "macros": today's eaten amounts against the day's targets. "today":
+ * calories left, the day's training, water and the day of your training plan.
+ */
 export interface MacroWidgetProps {
+  mode?: 'macros' | 'today';
   /** The day these numbers are for (YYYY-MM-DD). On a later day the widget shows a fresh day. */
   date: string;
   kcal: number;
@@ -10,6 +14,14 @@ export interface MacroWidgetProps {
   fatTarget: number;
   carbs: number;
   carbsTarget: number;
+  /** The day's training, one per line ("Padel · 18:00 · done"); empty for a rest day. */
+  training?: string;
+  waterMl?: number;
+  waterTarget?: number;
+  /** The training plan you're on (empty for none), so the day can be counted after midnight too. */
+  planName?: string;
+  planStart?: string;
+  planWeeks?: number;
 }
 
 export const EMPTY_MACROS: MacroWidgetProps = {
