@@ -34,7 +34,9 @@ Deno.test('coach: share-from dates are checked, and nothing before them is in vi
   assertEquals(shareFrom(undefined), null);
   assertEquals(shareFrom(''), null);
   assertEquals(shareFrom('2026-12-01', '2026-12-09'), '2026-12-01');
-  assertEquals(shareFrom('2027-01-01', '2026-12-09'), '2026-12-09');
+  // A later day is kept (they see nothing until then), up to a year ahead.
+  assertEquals(shareFrom('2027-01-01', '2026-12-09'), '2027-01-01');
+  assertEquals(shareFrom('2029-01-01', '2026-12-09'), '2027-12-10');
   assertEquals(shareFrom('1 Dec'), undefined);
   assertEquals(shareFrom(5), undefined);
   const r = { from: '2026-11-01', to: '2026-12-13' };

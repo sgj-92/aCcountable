@@ -106,13 +106,16 @@ export default function InviteSheet() {
           />
         ))}
       </Row>
-      {all ? null : <DayField label="From" value={from} onChange={setFrom} chips={false} max={t} />}
+      {/* A later day too: they see nothing until then. */}
+      {all ? null : <DayField label="From" value={from} onChange={setFrom} chips={false} max={addDays(t, 365)} />}
       <T variant="footnote">
         {all
           ? mutual
             ? 'You’ll see each other’s whole diaries, including everything already logged.'
             : 'They’ll see your whole diary, including everything already logged.'
-          : `${mutual ? 'You’ll see each other’s' : 'They’ll see your'} food, training and weight from ${from === t ? 'today' : formatDay(from)} on. Nothing before it is shown. You can change this later.`}
+          : from > t
+            ? `${mutual ? 'You’ll see each other’s' : 'They’ll see your'} food, training and weight from ${formatDay(from)} on. Until then nothing is shown. You can change this later.`
+            : `${mutual ? 'You’ll see each other’s' : 'They’ll see your'} food, training and weight from ${from === t ? 'today' : formatDay(from)} on. Nothing before it is shown. You can change this later.`}
       </T>
 
       <ErrorText message={error} />

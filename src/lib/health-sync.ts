@@ -25,6 +25,7 @@ import {
 } from './api';
 import { addDays, today } from './dates';
 import { saveSteps } from './groups';
+import { supabase } from './supabase';
 import { health, type HealthDay } from './health';
 import {
   duplicateSessions,
@@ -45,6 +46,12 @@ import { weightTrend } from './weight';
 import { matchToSessions } from './whoop';
 
 const ENABLED = 'health-enabled';
+/**
+ * The account Health is linked for. Health belongs to the phone, and you can switch accounts on
+ * it: only this account reads from or writes to Health, so another account (a test or coach one)
+ * never gets your workouts, steps and weigh-ins.
+ */
+const OWNER = 'health-owner';
 const LAST_SYNC = 'health-last-sync';
 const PROCESSED = 'health-processed';
 const OTHER_AS = 'health-other-as';
@@ -62,9 +69,23 @@ export const healthName = health.name;
 /** Weigh-ins go to Health too (Apple Health only, for now). */
 export const healthWritesWeight = health.canWriteWeight;
 
+const currentUserId = async () => (await supabase.auth.getSession()).data.session?.user.id ?? null;
+
 export async function healthEnabled(): Promise<boolean> {
   if (!health.name) return false;
-  return (await AsyncStorage.getItem(ENABLED).catch(() => null)) === '1';
+  const [[, on], [, owner]] = await AsyncStorage.multiGet([ENABLED, OWNER]).catch(() => [
+    [ENABLED, null],
+    [OWNER, null],
+  ]);
+  if (on !== '1') return false;
+  const me = await currentUserId();
+  if (!me) return false;
+  // Linked before accounts could be switched: it belongs to whoever is signed in now.
+  if (!owner) {
+    await AsyncStorage.setItem(OWNER, me).catch(() => {});
+    return true;
+  }
+  return owner === me;
 }
 
 export async function lastHealthSync(): Promise<Date | null> {
@@ -92,8 +113,13 @@ async function learnOtherAs(activity: Activity) {
 export async function connectHealth(): Promise<boolean> {
   if (!(await health.available())) return false;
   const ok = await health.connect();
-  if (ok) await AsyncStorage.multiSet([[ENABLED, '1'], [STEPS_ASKED, '1'], [WEIGHT_ASKED, '1']]).catch(() => {});
-  return ok;
+  if (!ok) return false;
+  const me = await currentUserId();
+  const owner = await AsyncStorage.getItem(OWNER).catch(() => null);
+  // Linked for a different account now: start its sync afresh.
+  if (owner && owner !== me) await AsyncStorage.multiRemove([LAST_SYNC, PROCESSED, WEIGHTS_WRITTEN]).catch(() => {});
+  await AsyncStorage.multiSet([[ENABLED, '1'], [STEPS_ASKED, '1'], [WEIGHT_ASKED, '1'], [OWNER, me ?? '']]).catch(() => {});
+  return true;
 }
 
 /** Saves the last week's steps (for your groups). Quiet when Health isn't linked or has none. */

@@ -7,9 +7,14 @@ const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
 export const isSupabaseConfigured = Boolean(url && key);
 
-export const supabase = createClient(url ?? 'http://localhost', key ?? 'missing-key', {
+const baseUrl = url ?? 'http://localhost';
+/** Where the sign-in is kept: Supabase's own default name, spelt out so switching accounts can clear it. */
+export const AUTH_STORAGE_KEY = `sb-${new URL(baseUrl).hostname.split('.')[0]}-auth-token`;
+
+export const supabase = createClient(baseUrl, key ?? 'missing-key', {
   auth: {
     storage: AsyncStorage,
+    storageKey: AUTH_STORAGE_KEY,
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: false,

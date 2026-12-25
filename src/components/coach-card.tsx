@@ -37,8 +37,8 @@ export function openConversation(otherId: string, name: string) {
   router.push({ pathname: '/messages', params: { other: otherId, name } });
 }
 
-/** Profile: everyone you're connected with (coaches and supporters), invites, and inviting more. */
-export function PeopleCard() {
+/** Profile and Community: everyone you're connected with (coaches and supporters), invites, and inviting more. */
+export function PeopleCard({ id = 'profile-people' }: { id?: string } = {}) {
   const c = useTheme();
   const [access, setAccess] = useState<CoachAccess | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -85,7 +85,7 @@ export function PeopleCard() {
   const people = access ? connections(access) : [];
 
   return (
-    <CollapsibleSection id="profile-people" title="Your people" icon="person" summary={peopleSummary(people, access?.invites.length ?? 0)}>
+    <CollapsibleSection id={id} title="Your people" icon="person" summary={peopleSummary(people, access?.invites.length ?? 0)}>
         <T variant="footnote">
           Coaches, friends and your support group: share your diary with them, see theirs, and message each other. Live and
           read-only, and you can remove anyone at any time.

@@ -14,6 +14,7 @@ import { Button, Card, Chip, ErrorText, Field, fmt, Loading, Num, Row, Screen, S
 import { Radius, Spacing } from '@/constants/theme';
 import { useAsync } from '@/hooks/use-async';
 import { useCountUp } from '@/hooks/use-count-up';
+import { AccountsCard } from '@/components/account-switcher';
 import { PeopleCard } from '@/components/coach-card';
 import { HealthRow } from '@/components/health-row';
 import { healthName } from '@/lib/health-sync';
@@ -582,6 +583,8 @@ export default function ProfileScreen() {
         </CollapsibleSection>
 
         <PeopleCard />
+
+        <AccountsCard />
 
         <CollapsibleSection id="profile-app" title="App" icon="info" summary={`Appearance: ${mode[0].toUpperCase()}${mode.slice(1)}`}>
           <View style={{ gap: 6 }}>

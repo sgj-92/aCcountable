@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 
+import { PeopleCard } from '@/components/coach-card';
 import { Avatar, MemberCard } from '@/components/member-card';
 import { Overline } from '@/components/sheet';
 import { TabHeader } from '@/components/tab-header';
@@ -92,6 +93,8 @@ export default function CommunityScreen() {
           <Button title="Start a group" onPress={() => router.push('/group-new')} />
           <Button title="Join with a code" variant="secondary" onPress={() => router.push('/group-join')} />
         </Card>
+        {/* Coaches and your support group, as on Profile. */}
+        <PeopleCard id="community-people" />
       </Screen>
     );
   }
@@ -186,6 +189,9 @@ export default function CommunityScreen() {
           ))}
         </Card>
       ) : null}
+
+      {/* Coaches and your support group, as on Profile. */}
+      <PeopleCard id="community-people" />
     </Screen>
   );
 }

@@ -5,6 +5,7 @@ import { Linking, Platform, Text, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { SavedAccountsList } from '@/components/account-switcher';
 import { BrandMark } from '@/components/brand-mark';
 import { Icon } from '@/components/icon';
 import { useKeyboardHeight } from '@/components/sheet';
@@ -146,6 +147,8 @@ export default function SignIn() {
             </T>
           </Card>
         ) : null}
+
+        {mode === 'sign-in' && !compact ? <SavedAccountsList /> : null}
 
         <Segmented
           height={44}

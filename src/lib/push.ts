@@ -10,6 +10,7 @@ import { router } from 'expo-router';
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
 
+import { forgetAccount } from './accounts';
 import { supabase } from './supabase';
 
 /** The conversation on screen, so a message in it doesn't also pop up a banner. */
@@ -59,6 +60,8 @@ export async function registerForPush(ask: boolean): Promise<boolean> {
 
 /** Signs out, first stopping notifications to this phone for the account. */
 export async function signOut() {
+  const { data } = await supabase.auth.getSession();
+  if (data.session) await forgetAccount(data.session.user.id);
   if (token) await supabase.from('push_tokens').delete().eq('token', token).then(() => {}, () => {});
   token = null;
   await supabase.auth.signOut();
