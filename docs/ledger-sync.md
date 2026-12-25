@@ -16,6 +16,8 @@ day-planning app). One owner on each side, one day at a time.
 | Day's nutrition (eaten, targets, macros, food diary, day type) | aCcountable → Ledger | aCcountable |
 | Day's carb level (Ledger's Nutrition Plan) | aCcountable → Ledger | aCcountable, on days Shaun leaves to it |
 | Weight for the day | both ways | whichever app last changed it |
+| Coaches' checklist (items, done) | aCcountable → Ledger | aCcountable: coaches set it there |
+| Checklist item ticked in Ledger | Ledger → aCcountable (ticks only) | aCcountable: unticking happens in aCcountable |
 
 Nothing is written unless something differs, so the echo of a change comes back as a no-op
 and the two apps never ping-pong.
@@ -93,6 +95,20 @@ Sent whenever the day changes in aCcountable (debounced; unchanged days are skip
   is dropped unless the meal is done. On a day with a Ledger Food Plan,
   aCcountable sends only those meals and meals with food already logged, no day-type meals.
 - `nutrition` is `null` when there's nothing to report; `weightKg` is `null` when not logged that day.
+- `checklist` (only on days with any items; left out otherwise) is what Shaun's coaches expect
+  of him for the day:
+
+  ```json
+  "checklist": [
+    { "ref": "acc:check:<coachId>:k3f9a1:2026-11-24", "title": "10k steps", "cadence": "daily", "done": false, "from": "Jay" },
+    { "ref": "acc:check:<coachId>:p2x7c0:2026-11-23", "title": "Weigh in twice", "cadence": "weekly", "done": true, "from": "Jay" }
+  ]
+  ```
+
+  Daily items belong to the day; weekly ones to the week (Monday to Sunday: the date in the ref
+  is that Monday), so the same weekly ref is sent with every day of the week. Show each as a
+  tickable task with who set it; replace the day's list with each send (items can be added,
+  renamed or removed by the coach). Ticking one in Ledger sends its ref in `checklistDone`.
 
 ## Ledger → aCcountable: one day
 
@@ -127,6 +143,9 @@ Sent when Ledger's plan for the day changes (training, Food Plan, meal ticks) or
   they had a ref, which Ledger logged in its own diary); aCcountable logs that meal's planned
   foods at the amounts it last sent.
 - `weightKg` is the day's weigh-in in Ledger, or `null`.
+- `checklistDone` (optional) lists the refs of checklist items ticked done in Ledger. aCcountable
+  ticks each one it last sent as not done (for a coach still linked). Like meals, only ticks
+  are taken: unticking happens in aCcountable, and comes back to Ledger with `done: false`.
 - `diaryAdded` (optional) is food Shaun typed in Ledger, additions only. aCcountable:
   - logs each `ref` once (`ledger:diary:<date>:<id>`, stored as the entry's `source_ref`
     under a unique index), so sending a line again does nothing;

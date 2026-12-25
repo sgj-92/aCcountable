@@ -8,6 +8,7 @@ import { useCallback, useState } from "react";
 import { Pressable, RefreshControl, View } from "react-native";
 
 import { CRing } from "@/components/c-ring";
+import { ChecklistEditor } from "@/components/coach-checklist";
 import { ReviewDayCard } from "@/components/day-review";
 import { MacroBars, TargetLedger, WeekStrip } from "@/components/hero";
 import { MealCard, MealTimeline } from "@/components/meal-card";
@@ -244,6 +245,7 @@ export default function ClientScreen() {
           {data.visibleFrom && date < data.visibleFrom ? null : (
             <ReviewDayCard key={`${params.id}:${date}`} clientId={params.id} clientName={name} date={date} />
           )}
+          <ChecklistEditor key={`checklist:${params.id}:${date}`} clientId={params.id} clientName={name} date={date} />
         </>
       )}
 

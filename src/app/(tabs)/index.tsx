@@ -3,6 +3,7 @@ import { useContext, useEffect, useState, type ReactNode } from 'react';
 import * as Haptics from 'expo-haptics';
 import { Alert, Platform, RefreshControl, View } from 'react-native';
 
+import { ChecklistCard, useDayChecklist } from '@/components/coach-checklist';
 import { CoachReviews } from '@/components/day-review';
 import { CalendarSheet } from '@/components/calendar-sheet';
 import { CRing } from '@/components/c-ring';
@@ -443,6 +444,9 @@ function TodayBody({
   );
   const showPlan = planGroups.length > 0;
 
+  // Your coaches' expectations and checklists, ticked off for the day (and sent to Ledger).
+  const checklist = useDayChecklist(profile.id, date);
+
   // Two-way sync with Ledger: send the day whenever it changes (skipped if not set up).
   const ledgerSnapshot = buildLedgerSnapshot({
     date,
@@ -460,6 +464,7 @@ function TodayBody({
     weightKg: data.weighIns.find((w) => w.date === date)?.weight_kg ?? null,
     // Training calories go to carbs, so a rest day's carbs are the day's less the training's.
     restCarbsG: day.carbsG - (targetFor(profile, date, sessions, view.rates)?.training ?? 0) / 4,
+    checklist: checklist.items,
   });
   const ledgerKey = snapshotKey(ledgerSnapshot);
   useEffect(() => {
@@ -568,6 +573,7 @@ function TodayBody({
           {[closed ? 'Day closed' : null, diary ? 'Diary only · not counted' : null].filter(Boolean).join(' · ')}
         </T>
       ) : null}
+      <ChecklistCard lists={checklist.lists} items={checklist.items} onToggle={checklist.toggle} isToday={isToday} />
       {breakdown ? (
         <Card hero style={{ alignItems: 'center', gap: Spacing.md, paddingBottom: 14 }}>
           <CRing

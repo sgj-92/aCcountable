@@ -91,6 +91,12 @@ export function useNotificationTaps(enabled: boolean) {
         Notifications.clearLastNotificationResponse();
         return;
       }
+      // Your coach changed your expectations or checklist: it's on Today.
+      if (d?.type === 'checklist') {
+        router.navigate('/');
+        Notifications.clearLastNotificationResponse();
+        return;
+      }
       if (d?.type !== 'message' || typeof d.other !== 'string') return;
       router.push({ pathname: '/messages', params: { other: d.other, name: typeof d.name === 'string' ? d.name : '' } });
       Notifications.clearLastNotificationResponse();

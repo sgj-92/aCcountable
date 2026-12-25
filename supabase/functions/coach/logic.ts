@@ -81,3 +81,33 @@ export function reviewInput(body: Record<string, unknown>): { clientId: string; 
 export function shortDay(date: string): string {
   return new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 }
+
+export type Cadence = 'daily' | 'weekly';
+export interface ChecklistItem {
+  id: string;
+  title: string;
+  cadence: Cadence;
+}
+
+/** A coach's expectations and checklist as sent by the app, checked: null if it isn't valid. */
+export function checklistInput(body: Record<string, unknown>): { clientId: string; expectations: string | null; items: ChecklistItem[] } | null {
+  const { clientId } = body;
+  if (typeof clientId !== 'string' || !clientId) return null;
+  const text = typeof body.expectations === 'string' ? body.expectations.trim() : '';
+  if (text.length > 2000) return null;
+  if (!Array.isArray(body.items) || body.items.length > 20) return null;
+  const items: ChecklistItem[] = [];
+  const ids = new Set<string>();
+  for (const raw of body.items as unknown[]) {
+    if (!raw || typeof raw !== 'object') return null;
+    const { id, title, cadence } = raw as Record<string, unknown>;
+    if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(id) || ids.has(id)) return null;
+    if (cadence !== 'daily' && cadence !== 'weekly') return null;
+    const t = typeof title === 'string' ? title.trim().replace(/\s+/g, ' ') : '';
+    if (!t) continue; // an empty row is dropped
+    if (t.length > 120) return null;
+    ids.add(id);
+    items.push({ id, title: t, cadence });
+  }
+  return { clientId, expectations: text || null, items };
+}

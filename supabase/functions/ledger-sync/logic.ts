@@ -55,6 +55,8 @@ export interface Inbound {
   weightKg: number | null;
   /** Food Shaun typed in Ledger: additions only, each logged once by its ref. */
   diaryAdded?: DiaryAdd[];
+  /** Refs of coaches' checklist items ticked done in Ledger. */
+  checklistDone?: string[];
 }
 
 export interface DiaryAdd {
@@ -93,6 +95,25 @@ const isInbound = (x: unknown): x is Inbound => {
   return !!o && o.v === 1 && o.origin === 'ledger' && /^\d{4}-\d{2}-\d{2}$/.test(o.date) && Array.isArray(o.training) && Array.isArray(o.mealsDone);
 };
 export { isInbound };
+
+const CHECK_REF = /^acc:check:([0-9a-f-]{36}):([A-Za-z0-9_-]{1,40}):(\d{4}-\d{2}-\d{2})$/;
+
+/**
+ * Checklist items ticked in Ledger that aCcountable last sent as not done: ticks to add. Like
+ * meals, only ticks are taken (unticking happens in aCcountable), and an item already sent as
+ * done is skipped, so a stale day from Ledger can't undo a change made since.
+ */
+export function checksToTick(done: unknown, lastSent: unknown): { coachId: string; itemId: string; period: string }[] {
+  if (!Array.isArray(done)) return [];
+  const sent = Array.isArray(lastSent) ? (lastSent as { ref?: unknown; done?: unknown }[]) : [];
+  const open = new Set(sent.filter((s) => s && s.done === false && typeof s.ref === 'string').map((s) => s.ref as string));
+  const out: { coachId: string; itemId: string; period: string }[] = [];
+  for (const ref of new Set(done.filter((r): r is string => typeof r === 'string'))) {
+    const m = CHECK_REF.exec(ref);
+    if (m && open.has(ref)) out.push({ coachId: m[1], itemId: m[2], period: m[3] });
+  }
+  return out;
+}
 
 /**
  * What an incoming day from Ledger changes. Only differences produce changes, so the

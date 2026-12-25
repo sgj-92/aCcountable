@@ -21,6 +21,7 @@ import {
   cleanFoodPlan,
   clockMinutes,
   foodPlanSlots,
+  checksToTick,
   isInbound,
   latestTrend,
   lineHead,
@@ -169,6 +170,19 @@ async function fromLedger(raw: string, req: Request) {
   // Ledger's Food Plan: its meals become the day's planned meals (Ledger's plan wins).
   const plan = await applyFoodPlan(db, userId, date, cleanFoodPlan((inbound as { foodPlan?: unknown }).foodPlan));
 
+  // Coaches' checklist items ticked in Ledger (only ones sent as not done, for a linked coach).
+  let ticked = 0;
+  const lastChecklist = (stateRes.data?.last_sent as { checklist?: unknown } | null)?.checklist;
+  for (const t of checksToTick(inbound.checklistDone, lastChecklist)) {
+    const linked = await db.from('coach_links').select('owner_id').eq('owner_id', userId).eq('coach_id', t.coachId).maybeSingle();
+    if (!linked.data) continue;
+    const r = await db
+      .from('checklist_ticks')
+      .upsert({ owner_id: userId, coach_id: t.coachId, item_id: t.itemId, period: t.period }, { onConflict: 'owner_id,coach_id,item_id,period', ignoreDuplicates: true });
+    if (r.error) console.error('checklist tick', r.error.message);
+    else ticked++;
+  }
+
   await db
     .from('ledger_sync_state')
     .upsert({ user_id: userId, date, last_received: inbound, updated_at: new Date().toISOString() }, { onConflict: 'user_id,date' });
@@ -189,6 +203,7 @@ async function fromLedger(raw: string, req: Request) {
     logged,
     foodAdded: diary.logged.length,
     plannedMeals: plan.meals,
+    checklistTicked: ticked,
   };
   // Lines that couldn't be logged stay pending in Ledger, which sends them again; logged refs are skipped.
   if (diary.error) return json({ ok: false, error: diary.error, applied }, diary.status ?? 502);

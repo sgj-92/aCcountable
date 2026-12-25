@@ -6,6 +6,7 @@
  * day's nutrition go to Ledger. Training plans and weight go both ways. Ledger
  * sends back its training, the meals ticked done and weigh-ins.
  */
+import type { DayItem } from './checklist-logic';
 import type { FoodEntry, TrainingSession } from './api';
 import { formatClock } from './fasting';
 import type { MealTime } from './meal-times';
@@ -90,6 +91,18 @@ export interface LedgerSnapshot {
   meals: LedgerMeal[];
   nutrition: LedgerNutrition | null;
   weightKg: number | null;
+  /** Your coaches' checklist items for the day (daily) and its week (weekly); only when there are any. */
+  checklist?: LedgerCheck[];
+}
+
+/** A coach's checklist item. Ticking it in Ledger sends its ref back in `checklistDone`. */
+export interface LedgerCheck {
+  ref: string;
+  title: string;
+  cadence: 'daily' | 'weekly';
+  done: boolean;
+  /** Who set it. */
+  from: string;
 }
 
 /** Ledger → aCcountable: one day. */
@@ -157,6 +170,8 @@ export interface SnapshotInput {
   weightKg: number | null;
   /** A rest day's carb target for the same date, to rate the day's carbs. */
   restCarbsG: number | null;
+  /** Coaches' checklist items for the day. */
+  checklist?: DayItem[];
 }
 
 const r = Math.round;
@@ -227,5 +242,23 @@ export function buildLedgerSnapshot(i: SnapshotInput): LedgerSnapshot {
     hasTraining: training.length > 0,
     diaryOnly: i.diaryOnly,
   });
-  return { v: 1, origin: 'accountable', date: i.date, carbLevel: level, training, meals, nutrition, weightKg: i.weightKg };
+  const checklist: LedgerCheck[] = (i.checklist ?? []).map((d) => ({
+    ref: d.ref,
+    title: d.item.title,
+    cadence: d.item.cadence,
+    done: d.done,
+    from: d.coachName,
+  }));
+  return {
+    v: 1,
+    origin: 'accountable',
+    date: i.date,
+    carbLevel: level,
+    training,
+    meals,
+    nutrition,
+    weightKg: i.weightKg,
+    // Left out with none, so days without a checklist are sent exactly as before.
+    ...(checklist.length ? { checklist } : {}),
+  };
 }

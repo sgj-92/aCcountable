@@ -1,6 +1,6 @@
 import { assertEquals } from 'jsr:@std/assert@1';
 
-import { cleanCode, inviteProblem, newCode, reviewInput, shareFrom, shortDay, validEmail, viewRange, visibleRange } from '../coach/logic.ts';
+import { checklistInput, cleanCode, inviteProblem, newCode, reviewInput, shareFrom, shortDay, validEmail, viewRange, visibleRange } from '../coach/logic.ts';
 
 Deno.test('coach: invite codes are 10 unambiguous characters, and typed codes are cleaned', () => {
   const c = newCode();
@@ -55,4 +55,29 @@ Deno.test('reviewInput checks a day review', () => {
   assertEquals(reviewInput({ date: '2026-12-24', verdict: 'good' }), null);
   assertEquals(reviewInput({ clientId: 'c', date: '2026-12-24', verdict: 'good', comment: 'x'.repeat(1001) }), null);
   assertEquals(shortDay('2026-12-24'), 'Thu 24 Dec');
+});
+
+Deno.test('checklistInput checks expectations and items', () => {
+  const ok = checklistInput({
+    clientId: 'c',
+    expectations: '  Log by 9pm  ',
+    items: [
+      { id: 'a1', title: ' 10k   steps ', cadence: 'daily' },
+      { id: 'b2', title: '', cadence: 'weekly' },
+      { id: 'c3', title: 'Weigh in', cadence: 'weekly' },
+    ],
+  });
+  assertEquals(ok, {
+    clientId: 'c',
+    expectations: 'Log by 9pm',
+    items: [
+      { id: 'a1', title: '10k steps', cadence: 'daily' },
+      { id: 'c3', title: 'Weigh in', cadence: 'weekly' },
+    ],
+  });
+  assertEquals(checklistInput({ clientId: 'c', expectations: '', items: [] }), { clientId: 'c', expectations: null, items: [] });
+  assertEquals(checklistInput({ clientId: 'c', items: [{ id: 'a', title: 'x', cadence: 'monthly' }] }), null);
+  assertEquals(checklistInput({ clientId: 'c', items: [{ id: 'a', title: 'x', cadence: 'daily' }, { id: 'a', title: 'y', cadence: 'daily' }] }), null);
+  assertEquals(checklistInput({ clientId: 'c', items: Array.from({ length: 21 }, (_, n) => ({ id: `i${n}`, title: 'x', cadence: 'daily' })) }), null);
+  assertEquals(checklistInput({ clientId: 'c', items: 'nope' }), null);
 });

@@ -24,6 +24,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 import { diaryView, pushTo } from '../_shared/diary-view.ts';
 import {
+  checklistInput,
   cleanCode,
   inviteProblem,
   MIN_PASSWORD,
@@ -282,6 +283,41 @@ async function signedIn(user: { id: string; email: string | null }, body: Record
         data: { type: 'review', date: r.date, other: user.id, name: who },
       });
       return json({ review: saved.data, sent });
+    }
+    case 'checklist': {
+      // A coach's expectations and daily/weekly checklist for a client (replacing the last), and a
+      // notification to the client.
+      const r = checklistInput(body);
+      if (!r) return json({ error: 'That checklist isn’t valid: up to 20 items of 120 characters.' }, 400);
+      const linked = await db.from('coach_links').select('owner_id').eq('owner_id', r.clientId).eq('coach_id', user.id).maybeSingle();
+      if (!linked.data) return json({ error: 'You don’t have access to this diary.' }, 403);
+      const before = await db.from('coach_checklists').select('expectations,items').eq('owner_id', r.clientId).eq('coach_id', user.id).maybeSingle();
+      const me = await nameOf(db, user.id);
+      const who = me.name || me.email || 'Your coach';
+      const saved = await db
+        .from('coach_checklists')
+        .upsert(
+          { owner_id: r.clientId, coach_id: user.id, expectations: r.expectations, items: r.items, coach_name: who, updated_at: new Date().toISOString() },
+          { onConflict: 'owner_id,coach_id' },
+        )
+        .select('owner_id,coach_id,expectations,items,coach_name,updated_at')
+        .single();
+      if (saved.error) return json({ error: saved.error.message }, 500);
+      // Only tell them when something they'd see changed.
+      const changed =
+        (before.data?.expectations ?? null) !== r.expectations || JSON.stringify(before.data?.items ?? []) !== JSON.stringify(r.items);
+      const sent = changed
+        ? await pushTo(db, r.clientId, {
+            title: `${who} updated your checklist`,
+            body: r.items.length
+              ? `${r.items.length} item${r.items.length === 1 ? '' : 's'}: ${r.items.map((i) => i.title).join(', ')}`.slice(0, 180)
+              : r.expectations
+                ? r.expectations.slice(0, 180)
+                : 'Their checklist is cleared.',
+            data: { type: 'checklist', other: user.id, name: who },
+          })
+        : 0;
+      return json({ checklist: saved.data, sent });
     }
     case 'view': {
       const clientId = typeof body.clientId === 'string' ? body.clientId : '';

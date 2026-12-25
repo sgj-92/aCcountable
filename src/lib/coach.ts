@@ -7,6 +7,7 @@ import { FunctionsHttpError } from '@supabase/supabase-js';
 
 import type { WeekData } from './adaptive';
 import { normaliseFood, normaliseProfile, normaliseSession, type FoodEntry, type Profile, type TrainingSession } from './api';
+import type { ChecklistItem, ChecklistTick, CoachChecklist } from './checklist-logic';
 import { addDays, startOfWeek, today } from './dates';
 import { normaliseDayType, type DayType } from './day-types';
 import { normalisePlanItem, type PlanItem } from './plans';
@@ -236,4 +237,37 @@ export async function reviewsOfMyDay(me: string, date: string): Promise<DayRevie
   const r = await supabase.from('day_reviews').select(REVIEW_COLUMNS).eq('owner_id', me).eq('date', date).order('updated_at');
   if (r.error) throw new Error(r.error.message);
   return (r.data as DayReview[]) ?? [];
+}
+
+// ───────────── expectations and checklist ─────────────
+
+const CHECKLIST_COLUMNS = 'owner_id,coach_id,expectations,items,coach_name,updated_at';
+
+/** Sets your expectations and checklist for someone (replacing the last) and notifies them. */
+export async function saveChecklist(clientId: string, expectations: string, items: ChecklistItem[]): Promise<CoachChecklist> {
+  const r = await call<{ checklist: CoachChecklist }>({ action: 'checklist', clientId, expectations, items });
+  return r.checklist;
+}
+
+/** The checklists for someone's diary that you can see: all of yours, or yours for theirs as a coach. */
+export async function checklistsFor(ownerId: string): Promise<CoachChecklist[]> {
+  const r = await supabase.from('coach_checklists').select(CHECKLIST_COLUMNS).eq('owner_id', ownerId).order('updated_at');
+  if (r.error) throw new Error(r.error.message);
+  return ((r.data ?? []) as CoachChecklist[]).map((l) => ({ ...l, items: Array.isArray(l.items) ? l.items : [] }));
+}
+
+/** Ticks for someone's diary in these periods (days, and weeks by their Monday). */
+export async function ticksFor(ownerId: string, periods: string[]): Promise<ChecklistTick[]> {
+  const r = await supabase.from('checklist_ticks').select('coach_id,item_id,period').eq('owner_id', ownerId).in('period', periods);
+  if (r.error) throw new Error(r.error.message);
+  return (r.data ?? []) as ChecklistTick[];
+}
+
+/** Ticks one of your items off (or back on). */
+export async function setTick(ownerId: string, coachId: string, itemId: string, period: string, done: boolean): Promise<void> {
+  const q = done
+    ? supabase.from('checklist_ticks').upsert({ owner_id: ownerId, coach_id: coachId, item_id: itemId, period }, { onConflict: 'owner_id,coach_id,item_id,period', ignoreDuplicates: true })
+    : supabase.from('checklist_ticks').delete().eq('owner_id', ownerId).eq('coach_id', coachId).eq('item_id', itemId).eq('period', period);
+  const { error } = await q;
+  if (error) throw new Error(error.message);
 }

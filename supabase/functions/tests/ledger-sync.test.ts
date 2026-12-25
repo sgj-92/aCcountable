@@ -1,6 +1,6 @@
 import { assert, assertEquals } from 'jsr:@std/assert@1';
 
-import { newDiary, normalizeDiaryFood, planInbound, sign, verify, withDiary, type Inbound, type Session } from '../ledger-sync/logic.ts';
+import { checksToTick, newDiary, normalizeDiaryFood, planInbound, sign, verify, withDiary, type Inbound, type Session } from '../ledger-sync/logic.ts';
 
 const date = '2026-11-24';
 const base: Inbound = { v: 1, origin: 'ledger', date, training: [], mealsDone: [], weightKg: null };
@@ -110,4 +110,18 @@ Deno.test('diaryAdded: the day sent to Ledger gains the foods in their meal, the
   assertEquals(out.nutrition.targetKcal, 2400);
   // The original is untouched.
   assertEquals(last.nutrition.diary.length, 1);
+});
+
+Deno.test('checklist ticks from Ledger: only items last sent as not done', () => {
+  const coach = '22222222-2222-4222-8222-222222222222';
+  const ref = (item: string, period: string) => `acc:check:${coach}:${item}:${period}`;
+  const sent = [
+    { ref: ref('steps', '2026-12-25'), done: false },
+    { ref: ref('weigh', '2026-12-21'), done: true },
+  ];
+  assertEquals(checksToTick([ref('steps', '2026-12-25'), ref('weigh', '2026-12-21'), ref('other', '2026-12-25'), 'acc:check:bad'], sent), [
+    { coachId: coach, itemId: 'steps', period: '2026-12-25' },
+  ]);
+  assertEquals(checksToTick(undefined, sent), []);
+  assertEquals(checksToTick([ref('steps', '2026-12-25')], undefined), []);
 });
