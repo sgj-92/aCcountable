@@ -37,6 +37,8 @@ export interface TrainingPlan {
   start_date: string;
   weeks: number;
   phases: { name: string; weeks: number; focus?: string }[];
+  /** The coach chat it was drafted in (null for plans from before that was kept). */
+  thread_id?: string | null;
 }
 
 /** Activities close enough that logging one does a session planned as the other. */

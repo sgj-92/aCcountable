@@ -285,7 +285,7 @@ interface Change {
   text: string;
 }
 
-async function createPlan(db: SupabaseClient, input: CreatePlanInput, today: string): Promise<{ result: string; changes: Change[] }> {
+async function createPlan(db: SupabaseClient, input: CreatePlanInput, today: string, threadId: string): Promise<{ result: string; changes: Change[] }> {
   if (input.start_date < addDays(today, -7)) return { result: 'start_date is too far in the past; start today or later.', changes: [] };
   const { sessions, weeks, endDate } = expandPlan(input);
   if (sessions.length === 0) return { result: 'That plan has no sessions. Add sessions to the phases.', changes: [] };
@@ -296,6 +296,8 @@ async function createPlan(db: SupabaseClient, input: CreatePlanInput, today: str
     .from('training_plans')
     .insert({
       status: 'draft',
+      // The chat it was drafted in, so the app can open that conversation from the plan.
+      thread_id: threadId,
       name: input.name,
       goal: input.goal,
       summary: input.summary,
@@ -694,7 +696,7 @@ async function answer(db: SupabaseClient, userId: string, apiKey: string, thread
         try {
           if (b.name === 'create_plan') {
             const parsed = CreatePlanSchema.safeParse(b.input);
-            out = parsed.success ? await createPlan(db, parsed.data, today) : { result: `Invalid input: ${issues(parsed.error)}`, changes: [] };
+            out = parsed.success ? await createPlan(db, parsed.data, today, threadId) : { result: `Invalid input: ${issues(parsed.error)}`, changes: [] };
           } else if (b.name === 'update_sessions') {
             const parsed = UpdateSessionsSchema.safeParse(b.input);
             out = parsed.success ? await updateSessions(db, parsed.data, suggested) : { result: `Invalid input: ${issues(parsed.error)}`, changes: [] };

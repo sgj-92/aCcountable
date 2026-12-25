@@ -321,7 +321,9 @@ export default function AiCoachScreen() {
           contentContainerStyle={{ padding: Spacing.lg, gap: Spacing.md, flexGrow: 1, justifyContent: 'flex-end' }}
           onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
           onLayout={() => scroll.current?.scrollToEnd({ animated: false })}
-          contentInsetAdjustmentBehavior="never"
+          // Clears the header, which the screen is laid out under from iOS 26 (the composer is
+          // below this scroll view, so there's nothing to inset at the bottom).
+          contentInsetAdjustmentBehavior="automatic"
           automaticallyAdjustContentInsets={false}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled">

@@ -35,14 +35,14 @@ function normalise(s: PlanSession): PlanSession {
 
 /** The plan you're following, or null (also if the tables aren't there yet). */
 export async function getActivePlan(): Promise<TrainingPlan | null> {
-  const res = await supabase.from('training_plans').select('id,name,goal,summary,start_date,weeks,phases').eq('status', 'active').maybeSingle();
+  const res = await supabase.from('training_plans').select('id,name,goal,summary,start_date,weeks,phases,thread_id').eq('status', 'active').maybeSingle();
   if (res.error) return null;
   return (res.data as TrainingPlan | null) ?? null;
 }
 
 /** The plan you're still talking through with the coach (not started), or null. */
 export async function getDraftPlan(): Promise<TrainingPlan | null> {
-  const res = await supabase.from('training_plans').select('id,name,goal,summary,start_date,weeks,phases').eq('status', 'draft').maybeSingle();
+  const res = await supabase.from('training_plans').select('id,name,goal,summary,start_date,weeks,phases,thread_id').eq('status', 'draft').maybeSingle();
   if (res.error) return null;
   return (res.data as TrainingPlan | null) ?? null;
 }

@@ -55,7 +55,7 @@ export default function TrainingPlanScreen() {
             day, with the exercises for each session. Keep shaping the draft together; nothing goes on your calendar until
             you start it.
           </T>
-          <Button title="Talk to your coach" onPress={() => router.push('/ai-coach')} />
+          <Button title="Talk to your coach" onPress={() => talkToCoach(null)} />
         </Card>
       </Screen>
     );
@@ -133,7 +133,7 @@ export default function TrainingPlanScreen() {
             </View>
           ) : null}
           {plan.summary ? <Summary text={plan.summary} /> : null}
-          <Button title="Talk to your coach" variant="secondary" onPress={() => router.push('/ai-coach')} />
+          <Button title="Talk to your coach" variant="secondary" onPress={() => talkToCoach(plan.thread_id)} />
         </Card>
         )}
 
@@ -198,13 +198,21 @@ export default function TrainingPlanScreen() {
           <ErrorText message={actionError} />
           {/* Side by side, so the footer leaves room for the plan. */}
           <Row gap={Spacing.sm}>
-            <Button title="Talk it through" variant="secondary" disabled={busy} onPress={() => router.push('/ai-coach')} style={{ flex: 1 }} />
+            <Button title="Talk it through" variant="secondary" disabled={busy} onPress={() => talkToCoach(plan.thread_id)} style={{ flex: 1 }} />
             <Button title="Start this plan" onPress={start} loading={busy} style={{ flex: 1 }} />
           </Row>
         </SheetFooter>
       ) : null}
     </View>
   );
+}
+
+/**
+ * Opens the chat the plan was drafted in: back to it if you came from there, rather than a new
+ * copy of the chat on top (or your latest chat, which may be a different conversation).
+ */
+function talkToCoach(threadId: string | null | undefined) {
+  router.dismissTo(threadId ? { pathname: '/ai-coach', params: { thread: threadId } } : '/ai-coach');
 }
 
 /** Top of the draft view: what it is, how long, and that nothing's on the calendar yet. */

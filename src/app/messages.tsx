@@ -106,7 +106,9 @@ export default function MessagesScreen() {
       <Stack.Screen options={{ title: params.name || 'Messages' }} />
       <View ref={keyboardRef} style={{ flex: 1, paddingBottom: keyboardInset }}>
         <ScrollView
-          contentInsetAdjustmentBehavior="never"
+          // Clears the header, which the screen is laid out under from iOS 26 (the composer is
+          // below this scroll view, so there's nothing to inset at the bottom).
+          contentInsetAdjustmentBehavior="automatic"
           automaticallyAdjustContentInsets={false}
           keyboardDismissMode="interactive"
           ref={scroll}
