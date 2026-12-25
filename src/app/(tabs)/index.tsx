@@ -3,6 +3,7 @@ import { useContext, useEffect, useState, type ReactNode } from 'react';
 import * as Haptics from 'expo-haptics';
 import { Alert, Platform, RefreshControl, View } from 'react-native';
 
+import { CoachReviews } from '@/components/day-review';
 import { CalendarSheet } from '@/components/calendar-sheet';
 import { CRing } from '@/components/c-ring';
 import { Icon } from '@/components/icon';
@@ -257,6 +258,8 @@ export default function TodayScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}>
         {header}
         <ErrorText message={error} />
+        {/* What your coach said about this day. */}
+        <CoachReviews key={`reviews-${date}`} date={date} />
 
         {!isProfileComplete(profile) || !view || !day ? (
           <Card hero>

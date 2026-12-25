@@ -8,6 +8,7 @@ import { useCallback, useState } from "react";
 import { Pressable, RefreshControl, View } from "react-native";
 
 import { CRing } from "@/components/c-ring";
+import { ReviewDayCard } from "@/components/day-review";
 import { MacroBars, TargetLedger, WeekStrip } from "@/components/hero";
 import { MealCard, MealTimeline } from "@/components/meal-card";
 import { Overline } from "@/components/sheet";
@@ -239,6 +240,10 @@ export default function ClientScreen() {
           <T variant="footnote" style={{ paddingHorizontal: 4, marginTop: -6 }}>
             Tap a meal, food, session or the weight to message about it.
           </T>
+          {/* Check in on the day: a verdict and comment they're notified of. */}
+          {data.visibleFrom && date < data.visibleFrom ? null : (
+            <ReviewDayCard key={`${params.id}:${date}`} clientId={params.id} clientName={name} date={date} />
+          )}
         </>
       )}
 

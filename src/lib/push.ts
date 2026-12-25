@@ -84,8 +84,9 @@ export function useNotificationTaps(enabled: boolean) {
         Notifications.clearLastNotificationResponse();
         return;
       }
-      // The morning reminder about an open day, or the evening training check-in: open that day on Today.
-      if ((d?.type === 'close-day' || d?.type === 'plan-check') && typeof d.date === 'string') {
+      // The morning reminder about an open day, the evening training check-in, or your coach's
+      // review of a day: open that day on Today.
+      if ((d?.type === 'close-day' || d?.type === 'plan-check' || d?.type === 'review') && typeof d.date === 'string') {
         router.navigate({ pathname: '/', params: { date: d.date } });
         Notifications.clearLastNotificationResponse();
         return;

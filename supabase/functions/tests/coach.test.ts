@@ -1,6 +1,6 @@
 import { assertEquals } from 'jsr:@std/assert@1';
 
-import { cleanCode, inviteProblem, newCode, shareFrom, validEmail, viewRange, visibleRange } from '../coach/logic.ts';
+import { cleanCode, inviteProblem, newCode, reviewInput, shareFrom, shortDay, validEmail, viewRange, visibleRange } from '../coach/logic.ts';
 
 Deno.test('coach: invite codes are 10 unambiguous characters, and typed codes are cleaned', () => {
   const c = newCode();
@@ -45,4 +45,14 @@ Deno.test('coach: share-from dates are checked, and nothing before them is in vi
   assertEquals(visibleRange(r, '2026-12-01'), { from: '2026-12-01', to: '2026-12-13' });
   // After the range: an empty one (from > to), so every dated query returns nothing.
   assertEquals(visibleRange(r, '2026-12-20'), { from: '2026-12-20', to: '2026-12-13' });
+});
+
+Deno.test('reviewInput checks a day review', () => {
+  assertEquals(reviewInput({ clientId: 'c', date: '2026-12-24', verdict: 'good', comment: '  Solid  ' }), { clientId: 'c', date: '2026-12-24', verdict: 'good', comment: 'Solid' });
+  assertEquals(reviewInput({ clientId: 'c', date: '2026-12-24', verdict: 'off', comment: '   ' })?.comment, null);
+  assertEquals(reviewInput({ clientId: 'c', date: '2026-12-24', verdict: 'meh' }), null);
+  assertEquals(reviewInput({ clientId: 'c', date: '24 Dec', verdict: 'good' }), null);
+  assertEquals(reviewInput({ date: '2026-12-24', verdict: 'good' }), null);
+  assertEquals(reviewInput({ clientId: 'c', date: '2026-12-24', verdict: 'good', comment: 'x'.repeat(1001) }), null);
+  assertEquals(shortDay('2026-12-24'), 'Thu 24 Dec');
 });

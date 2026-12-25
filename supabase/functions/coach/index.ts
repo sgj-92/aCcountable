@@ -23,7 +23,20 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 import { diaryView, pushTo } from '../_shared/diary-view.ts';
-import { cleanCode, inviteProblem, MIN_PASSWORD, newCode, shareFrom, validEmail, viewRange, visibleRange, type Invite } from './logic.ts';
+import {
+  cleanCode,
+  inviteProblem,
+  MIN_PASSWORD,
+  newCode,
+  reviewInput,
+  shareFrom,
+  shortDay,
+  validEmail,
+  VERDICTS,
+  viewRange,
+  visibleRange,
+  type Invite,
+} from './logic.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -229,6 +242,46 @@ async function signedIn(user: { id: string; email: string | null }, body: Record
         data: { type: 'message', other: user.id, name: from.name || from.email || '' },
       });
       return json({ ok: true, sent });
+    }
+    case 'review': {
+      // A coach's review of one day of a client's diary (replacing any earlier one), and a
+      // notification to the client.
+      const r = reviewInput(body);
+      if (!r) return json({ error: 'That review isn’t valid.' }, 400);
+      const linked = await db
+        .from('coach_links')
+        .select('visible_from')
+        .eq('owner_id', r.clientId)
+        .eq('coach_id', user.id)
+        .maybeSingle();
+      if (!linked.data) return json({ error: 'You don’t have access to this diary.' }, 403);
+      const from = linked.data.visible_from as string | null;
+      if (from && r.date < from) return json({ error: 'They don’t share that day with you.' }, 403);
+      const me = await nameOf(db, user.id);
+      const who = me.name || me.email || 'Your coach';
+      const saved = await db
+        .from('day_reviews')
+        .upsert(
+          {
+            owner_id: r.clientId,
+            coach_id: user.id,
+            date: r.date,
+            verdict: r.verdict,
+            comment: r.comment,
+            coach_name: who,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'owner_id,coach_id,date' },
+        )
+        .select('id,owner_id,coach_id,date,verdict,comment,coach_name,created_at,updated_at')
+        .single();
+      if (saved.error) return json({ error: saved.error.message }, 500);
+      const sent = await pushTo(db, r.clientId, {
+        title: `${who} reviewed your day`,
+        body: `${VERDICTS[r.verdict]} · ${shortDay(r.date)}${r.comment ? `: ${r.comment}` : ''}`,
+        data: { type: 'review', date: r.date, other: user.id, name: who },
+      });
+      return json({ review: saved.data, sent });
     }
     case 'view': {
       const clientId = typeof body.clientId === 'string' ? body.clientId : '';

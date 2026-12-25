@@ -61,3 +61,23 @@ export function shareFrom(input: unknown, today = new Date().toISOString().slice
 export function visibleRange(range: { from: string; to: string }, visibleFrom: string | null): { from: string; to: string } {
   return visibleFrom && visibleFrom > range.from ? { from: visibleFrom, to: range.to } : range;
 }
+
+/** A coach's verdict on a day, as shown in the app and the notification. */
+export const VERDICTS = { great: 'Great day', good: 'On track', mixed: 'Mixed day', off: 'Off track' } as const;
+export type Verdict = keyof typeof VERDICTS;
+
+/** A day review as sent by the app, checked: null if it isn't valid. */
+export function reviewInput(body: Record<string, unknown>): { clientId: string; date: string; verdict: Verdict; comment: string | null } | null {
+  const { clientId, date, verdict } = body;
+  if (typeof clientId !== 'string' || !clientId) return null;
+  if (typeof date !== 'string' || !ISO.test(date) || Number.isNaN(Date.parse(date))) return null;
+  if (typeof verdict !== 'string' || !(verdict in VERDICTS)) return null;
+  const raw = typeof body.comment === 'string' ? body.comment.trim() : '';
+  if (raw.length > 1000) return null;
+  return { clientId, date, verdict: verdict as Verdict, comment: raw || null };
+}
+
+/** "Thu 24 Dec", for the notification. */
+export function shortDay(date: string): string {
+  return new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+}

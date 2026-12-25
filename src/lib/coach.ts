@@ -196,3 +196,44 @@ export function myCoaches(refresh = false): Promise<Person[]> {
   if (refresh || !coachesCache) coachesCache = getAccess().then((a) => a.coaches).catch(() => []);
   return coachesCache;
 }
+
+// ───────────── day reviews ─────────────
+
+/** A coach's verdict on a day (the same list as the coach edge function's). */
+export const VERDICTS = { great: 'Great day', good: 'On track', mixed: 'Mixed day', off: 'Off track' } as const;
+export type Verdict = keyof typeof VERDICTS;
+
+/** A coach's review of one day of someone's diary: a verdict and an optional comment. */
+export interface DayReview {
+  id: string;
+  owner_id: string;
+  coach_id: string;
+  date: string;
+  verdict: Verdict;
+  comment: string | null;
+  coach_name: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+const REVIEW_COLUMNS = 'id,owner_id,coach_id,date,verdict,comment,coach_name,created_at,updated_at';
+
+/** Reviews your day (replacing your earlier review of it) and notifies them. */
+export async function sendDayReview(clientId: string, date: string, verdict: Verdict, comment: string): Promise<DayReview> {
+  const r = await call<{ review: DayReview }>({ action: 'review', clientId, date, verdict, comment });
+  return r.review;
+}
+
+/** Your review of someone's day, if you've reviewed it. */
+export async function myReviewOf(me: string, clientId: string, date: string): Promise<DayReview | null> {
+  const r = await supabase.from('day_reviews').select(REVIEW_COLUMNS).eq('owner_id', clientId).eq('coach_id', me).eq('date', date).maybeSingle();
+  if (r.error) throw new Error(r.error.message);
+  return (r.data as DayReview | null) ?? null;
+}
+
+/** Your coaches' reviews of one of your days. */
+export async function reviewsOfMyDay(me: string, date: string): Promise<DayReview[]> {
+  const r = await supabase.from('day_reviews').select(REVIEW_COLUMNS).eq('owner_id', me).eq('date', date).order('updated_at');
+  if (r.error) throw new Error(r.error.message);
+  return (r.data as DayReview[]) ?? [];
+}
