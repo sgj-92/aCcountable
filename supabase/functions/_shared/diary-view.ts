@@ -13,7 +13,7 @@ export async function diaryView(db: SupabaseClient, ownerId: string, range: Rang
   const weighFrom = visibleFrom && visibleFrom > weighBack ? visibleFrom : weighBack;
   const whoopFrom = visibleFrom ?? '0001-01-01';
   const planShown = !visibleFrom || planDate >= visibleFrom;
-  const [profile, sessions, food, weighIns, whoop, diary, dayTypes, assignments, plan, closed, notes] = await Promise.all([
+  const [profile, sessions, food, weighIns, whoop, diary, dayTypes, assignments, plan, closed, notes, checkins] = await Promise.all([
     db.from('profiles').select('*').eq('id', ownerId).single(),
     db.from('training_sessions').select('*').eq('user_id', ownerId).gte('date', range.from).lte('date', range.to).order('date').order('created_at'),
     db.from('food_entries').select('*').eq('user_id', ownerId).gte('date', range.from).lte('date', range.to).order('created_at'),
@@ -27,6 +27,12 @@ export async function diaryView(db: SupabaseClient, ownerId: string, range: Rang
       : Promise.resolve({ data: [] }),
     db.from('closed_days').select('date').eq('user_id', ownerId).gte('date', range.from).lte('date', range.to),
     db.from('day_notes').select('date,body').eq('user_id', ownerId).gte('date', range.from).lte('date', range.to),
+    db
+      .from('day_checkins')
+      .select('date,eating,eating_note,rest,training_note,updated_at')
+      .eq('user_id', ownerId)
+      .gte('date', range.from)
+      .lte('date', range.to),
   ]);
   if (profile.error) return { error: profile.error.message };
   return {
@@ -40,6 +46,8 @@ export async function diaryView(db: SupabaseClient, ownerId: string, range: Rang
       diaryDays: (diary.data ?? []).map((d) => d.date),
       closedDays: (closed.data ?? []).map((d) => d.date),
       dayNotes: notes.data ?? [],
+      // Empty until the simple-check-in migration is applied.
+      checkins: checkins.data ?? [],
       dayTypes: dayTypes.data ?? [],
       assignments: assignments.data ?? [],
       plan: plan.data ?? [],

@@ -6,6 +6,7 @@ import { Alert, Platform, RefreshControl, View } from 'react-native';
 import { ChecklistCard, useDayChecklist } from '@/components/coach-checklist';
 import { CoachReviews } from '@/components/day-review';
 import { useWater, WaterCard } from '@/components/water-card';
+import { SimpleToday } from '@/components/simple-day';
 import { CalendarSheet } from '@/components/calendar-sheet';
 import { CRing } from '@/components/c-ring';
 import { Icon } from '@/components/icon';
@@ -36,6 +37,7 @@ import { useAsync } from '@/hooks/use-async';
 import { useAutoCorrect } from '@/hooks/use-auto-correct';
 import { useHealthSync } from '@/hooks/use-health-sync';
 import { setWaterTarget } from '@/lib/water';
+import { noteSimpleMode, setSimpleMode } from '@/lib/simple-mode';
 import { trainingLines } from '@/lib/widget-logic';
 import { useWidgetMode } from '@/lib/widget-pref';
 import { publishTarget } from '@/lib/groups';
@@ -210,6 +212,10 @@ export default function TodayScreen() {
   );
 
   const view = fresh && profile ? computeWeek(fresh, today()) : null;
+  // The tab bar reads the phone's copy of the simple-version setting: keep it in step.
+  useEffect(() => {
+    if (profile) noteSimpleMode(profile.id, profile.simple_mode);
+  }, [profile]);
   // The weigh-in correction steps by itself once a week when it's due.
   useAutoCorrect(fresh?.profile, view, reload);
   // Workouts and weights from Apple Health / Health Connect, when linked.
@@ -255,6 +261,10 @@ export default function TodayScreen() {
   }
 
   const day = view?.days[date];
+  const simple = profile.simple_mode;
+  const useSimple = () => {
+    setSimpleMode(profile.id, true).then(reload, () => {});
+  };
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
@@ -266,12 +276,30 @@ export default function TodayScreen() {
         {/* What your coach said about this day. */}
         <CoachReviews key={`reviews-${date}`} date={date} />
 
-        {!isProfileComplete(profile) || !view || !day ? (
-          <Card hero>
-            <T variant="headline">Set up your profile</T>
-            <T variant="footnote">Add your sex, birth date, height and weight so we can work out your daily targets.</T>
-            <Button title="Go to profile" onPress={() => router.navigate('/profile')} />
-          </Card>
+        {simple ? (
+          <SimpleToday
+            userId={profile.id}
+            date={date}
+            isToday={isToday}
+            sessions={fresh.sessions.filter((s) => s.date === date)}
+            onChanged={reload}
+          />
+        ) : !isProfileComplete(profile) || !view || !day ? (
+          <>
+            <Card hero>
+              <T variant="headline">Set up your profile</T>
+              <T variant="footnote">Add your sex, birth date, height and weight so we can work out your daily targets.</T>
+              <Button title="Go to profile" onPress={() => router.navigate('/profile')} />
+            </Card>
+            <Card style={{ gap: Spacing.sm }}>
+              <T style={{ fontWeight: '600' }}>Just want to check in each day?</T>
+              <T variant="footnote">
+                The simple version skips calories and macros: each day, say how eating went and what training you did. The
+                people you share with see it. You can switch to the full app any time.
+              </T>
+              <Button title="Use the simple version" variant="secondary" size="S" onPress={useSimple} style={{ alignSelf: 'flex-start' }} />
+            </Card>
+          </>
         ) : (
           <FoodSelectionContext value={selection}>
             <TodayBody

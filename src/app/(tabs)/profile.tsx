@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Platform, Pressable, Switch, TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,6 +17,7 @@ import { useCountUp } from '@/hooks/use-count-up';
 import { AccountsCard } from '@/components/account-switcher';
 import { PeopleCard } from '@/components/coach-card';
 import { HealthRow } from '@/components/health-row';
+import { noteSimpleMode, setSimpleMode, useSimpleMode } from '@/lib/simple-mode';
 import { setWidgetMode, useWidgetMode } from '@/lib/widget-pref';
 import { healthName } from '@/lib/health-sync';
 import { setWhoopEnabled, useWhoopEnabled } from '@/lib/whoop-pref';
@@ -194,6 +195,15 @@ export default function ProfileScreen() {
   const widgetMode = useWidgetMode();
   const { reload: reloadSharedProfile } = useProfile();
   const { data: profile, error: loadError } = useAsync(getProfile, 'profile');
+  // The simple version: the phone's copy (kept in step with the profile), shown at once when switched.
+  const simpleStored = useSimpleMode();
+  const [simplePending, setSimplePending] = useState<boolean | null>(null);
+  const simpleOn = simplePending ?? simpleStored;
+  const profileId = profile?.id ?? '';
+  useEffect(() => {
+    if (profile) noteSimpleMode(profile.id, profile.simple_mode);
+  }, [profile]);
+  const setSimpleOn = (on: boolean) => setSimplePending(on);
   // null = untouched, so the form shows the loaded profile until the first edit.
   const [edited, setForm] = useState<Form | null>(null);
   const [saving, setSaving] = useState(false);
@@ -601,6 +611,26 @@ export default function ProfileScreen() {
               ]}
             />
           </View>
+          <Row style={{ justifyContent: 'space-between', gap: Spacing.md }}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <T style={{ fontWeight: '600' }}>Simple version</T>
+              <T variant="footnote">
+                A daily check-in instead of the full diary: how eating went and what training you did, for the people you
+                share with. No calories or macros.
+              </T>
+            </View>
+            <Switch
+              accessibilityLabel="Simple version"
+              value={simpleOn}
+              onValueChange={(on) => {
+                setSimpleOn(on);
+                setSimpleMode(profileId, on).then(
+                  () => setSimplePending(null),
+                  () => setSimplePending(null),
+                );
+              }}
+            />
+          </Row>
           {Platform.OS === 'web' ? null : (
             <View style={{ gap: 6 }}>
               <T variant="footnote">Home-screen widget</T>

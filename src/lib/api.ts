@@ -36,6 +36,8 @@ export interface Profile {
    * is just recorded, and weigh-ins correct the base from what was actually eaten.
    */
   week_balancing: boolean;
+  /** The simple version: a daily check-in instead of the full diary. */
+  simple_mode: boolean;
   /** Pantry categories in order; null = Foods / Drinks / Snacks. */
   pantry_categories?: string[] | null;
   /**
@@ -123,6 +125,7 @@ export function normaliseProfile(p: Profile): Profile {
     maintenance_adjusted_on: p.maintenance_adjusted_on ?? null,
     meal_mode: p.meal_mode === 'time' ? 'time' : 'meals',
     week_balancing: p.week_balancing === true,
+    simple_mode: p.simple_mode === true,
     // Defaults until the macro-split migration is applied.
     macro_mode: p.macro_mode === 'split' ? 'split' : 'fuel',
     split_protein_pct: p.split_protein_pct == null ? 30 : num(p.split_protein_pct),

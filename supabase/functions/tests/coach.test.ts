@@ -1,6 +1,6 @@
 import { assertEquals } from 'jsr:@std/assert@1';
 
-import { checklistInput, cleanCode, inviteProblem, newCode, reviewInput, shareFrom, shortDay, validEmail, viewRange, visibleRange } from '../coach/logic.ts';
+import { checkinSummary, checklistInput, cleanCode, inviteProblem, newCode, reviewInput, shareFrom, shortDay, validEmail, viewRange, visibleRange } from '../coach/logic.ts';
 
 Deno.test('coach: invite codes are 10 unambiguous characters, and typed codes are cleaned', () => {
   const c = newCode();
@@ -86,4 +86,12 @@ Deno.test('checklistInput checks expectations and items', () => {
   assertEquals(checklistInput({ clientId: 'c', items: [{ id: 'g', title: 'Gym', cadence: 'days', days: 1 }] })?.items, [{ id: 'g', title: 'Gym', cadence: 'weekly' }]);
   assertEquals(checklistInput({ clientId: 'c', items: [{ id: 'g', title: 'Gym', cadence: 'days', days: 9 }] }), null);
   assertEquals(checklistInput({ clientId: 'c', items: [{ id: 'g', title: 'Gym', cadence: 'days' }] }), null);
+});
+
+Deno.test('checkinSummary: a simple check-in in a line', () => {
+  assertEquals(checkinSummary('on', false, 1, null), 'Eating on plan · Trained');
+  assertEquals(checkinSummary('mostly', false, 2, null), 'Eating mostly on plan · Trained (2 sessions)');
+  assertEquals(checkinSummary('off', true, 0, null), 'Eating off plan · Rest day');
+  assertEquals(checkinSummary(null, false, 0, 'Walked the dog'), 'Trained');
+  assertEquals(checkinSummary(null, false, 0, null), 'Checked in');
 });

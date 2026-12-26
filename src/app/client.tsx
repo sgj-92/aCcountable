@@ -7,6 +7,7 @@ import {
 import { useCallback, useState } from "react";
 import { Pressable, RefreshControl, View } from "react-native";
 
+import { CheckinView } from "@/components/checkin-view";
 import { CRing } from "@/components/c-ring";
 import { ChecklistEditor } from "@/components/coach-checklist";
 import { ReviewDayCard } from "@/components/day-review";
@@ -122,17 +123,40 @@ export default function ClientScreen() {
   const view = computeWeek(data.week, today());
   const day = view?.days[date];
   const profile = data.week.profile;
-  if (!view || !day) {
+  // Someone on the simple version (or without targets yet): their check-in and training.
+  if (profile.simple_mode || !view || !day) {
+    const daySessions = data.week.sessions.filter((s) => s.date === date);
+    const hidden = !!data.visibleFrom && date < data.visibleFrom;
     return (
-      <Screen padTop={false}>
+      <Screen padTop={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}>
         <Stack.Screen options={{ title: name }} />
         {header}
-        <Card>
-          <T variant="footnote">
-            {name} hasn’t finished setting up their profile yet, so there are no
-            targets to show.
+        {hidden ? (
+          <Card>
+            <T variant="footnote">
+              {name} shares from {formatDay(data.visibleFrom!)}, so nothing before then is shown.
+            </T>
+          </Card>
+        ) : (
+          <CheckinView checkin={data.checkins[date]} sessions={daySessions} name={name} isToday={isToday} full />
+        )}
+        {group ? null : (
+          <>
+            <Button
+              title={unread ? `Message ${name} · ${unread} new repl${unread === 1 ? "y" : "ies"}` : `Message ${name} about this day`}
+              variant="secondary"
+              icon="💬"
+              onPress={() => messageAbout({ type: "day", date, label: formatDay(date) })}
+            />
+            {hidden ? null : <ReviewDayCard key={`${params.id}:${date}`} clientId={params.id} clientName={name} date={date} />}
+            <ChecklistEditor key={`checklist:${params.id}:${date}`} clientId={params.id} clientName={name} date={date} />
+          </>
+        )}
+        {profile.simple_mode ? null : (
+          <T variant="footnote" style={{ paddingHorizontal: 4 }}>
+            {name} hasn’t finished setting up their profile yet, so there are no targets to show.
           </T>
-        </Card>
+        )}
       </Screen>
     );
   }
@@ -223,6 +247,11 @@ export default function ClientScreen() {
           ]}
         />
       </Card>
+
+      {/* A check-in, if they wrote one (anyone can, on the simple version). */}
+      {data.visibleFrom && date < data.visibleFrom ? null : (
+        <CheckinView checkin={data.checkins[date]} sessions={sessions} name={name} isToday={isToday} />
+      )}
 
       {group ? null : (
         <>

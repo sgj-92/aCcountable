@@ -1,10 +1,13 @@
 import { NativeTabs } from 'expo-router/native-tabs';
 
 import { useTheme, useThemeMode } from '@/hooks/use-theme';
+import { useSimpleMode } from '@/lib/simple-mode';
 
 export default function TabsLayout() {
   const c = useTheme();
   const { scheme } = useThemeMode();
+  // The simple version has no plan or week to look at.
+  const simple = useSimpleMode();
   return (
     <NativeTabs
       backgroundColor={c.surface}
@@ -22,11 +25,11 @@ export default function TabsLayout() {
         <NativeTabs.Trigger.Label>Today</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf={{ default: 'c.circle', selected: 'c.circle.fill' }} md="data_usage" />
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="plan">
+      <NativeTabs.Trigger name="plan" hidden={simple}>
         <NativeTabs.Trigger.Label>Plan</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="list.bullet.clipboard" md="checklist" />
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="week">
+      <NativeTabs.Trigger name="week" hidden={simple}>
         <NativeTabs.Trigger.Label>Week</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="calendar" md="calendar_month" />
       </NativeTabs.Trigger>

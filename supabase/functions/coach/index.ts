@@ -31,6 +31,7 @@ import {
   newCode,
   reviewInput,
   shareFrom,
+  checkinSummary,
   shortDay,
   validEmail,
   VERDICTS,
@@ -283,6 +284,41 @@ async function signedIn(user: { id: string; email: string | null }, body: Record
         data: { type: 'review', date: r.date, other: user.id, name: who },
       });
       return json({ review: saved.data, sent });
+    }
+    case 'checkin': {
+      // Someone on the simple version checked in for a day: tell the people they share it with,
+      // once a day (later edits don't notify again).
+      const date = typeof body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : '';
+      if (!date) return json({ error: 'Invalid request' }, 400);
+      const row = await db
+        .from('day_checkins')
+        .select('eating,rest,training_note,notified_at')
+        .eq('user_id', user.id)
+        .eq('date', date)
+        .maybeSingle();
+      if (!row.data) return json({ error: 'No check-in for that day.' }, 404);
+      if (row.data.notified_at) return json({ sent: 0, already: true });
+      // Only today's (or yesterday's, late at night) check-in notifies anyone.
+      const now = Date.now();
+      if (Math.abs(Date.parse(date) - now) > 2 * 86_400_000) return json({ sent: 0 });
+      const [me, links, sessions] = await Promise.all([
+        nameOf(db, user.id),
+        db.from('coach_links').select('coach_id,visible_from').eq('owner_id', user.id),
+        db.from('training_sessions').select('id').eq('user_id', user.id).eq('date', date),
+      ]);
+      const who = me.name || me.email || 'Someone';
+      const viewers = (links.data ?? []).filter((l) => !l.visible_from || (l.visible_from as string) <= date).map((l) => l.coach_id as string);
+      const text = checkinSummary(row.data.eating as string | null, row.data.rest === true, (sessions.data ?? []).length, row.data.training_note as string | null);
+      let sent = 0;
+      for (const id of viewers) {
+        sent += await pushTo(db, id, {
+          title: `${who} checked in`,
+          body: `${shortDay(date)} · ${text}`,
+          data: { type: 'checkin', date, other: user.id, name: who },
+        });
+      }
+      await db.from('day_checkins').update({ notified_at: new Date().toISOString() }).eq('user_id', user.id).eq('date', date);
+      return json({ sent, viewers: viewers.length });
     }
     case 'checklist': {
       // A coach's expectations and daily/weekly checklist for a client (replacing the last), and a

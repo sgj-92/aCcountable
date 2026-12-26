@@ -5,6 +5,7 @@
  */
 import { FunctionsHttpError } from '@supabase/supabase-js';
 
+import { normaliseCheckin, type DayCheckin } from './checkins';
 import type { WeekData } from './adaptive';
 import { normaliseFood, normaliseProfile, normaliseSession, type FoodEntry, type Profile, type TrainingSession } from './api';
 import type { ChecklistItem, ChecklistTick, CoachChecklist } from './checklist-logic';
@@ -20,7 +21,7 @@ export const inviteLink = (code: string) => `${COACH_SITE}/coach-join?code=${cod
 /** "K7QM-3XPA-WN": easier to read out or type. */
 export const prettyCode = (code: string) => code.replace(/(.{4})(?=.)/g, '$1-');
 
-async function call<T>(body: Record<string, unknown>): Promise<T> {
+export async function call<T>(body: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.functions.invoke<T>('coach', { body });
   if (error) {
     let message: string | undefined;
@@ -145,6 +146,8 @@ export interface ViewResponse {
   closedDays?: string[];
   /** Days written out as notes (missing from older versions). */
   dayNotes?: { date: string; body: string }[];
+  /** Simple-version check-ins (missing from older versions). */
+  checkins?: Record<string, unknown>[];
   dayTypes: DayType[];
   assignments: { date: string; day_type_id: string; position?: number }[];
   plan: PlanItem[];
@@ -158,7 +161,10 @@ export function viewWindow(date: string): { weekStart: string; from: string; to:
 }
 
 /** Someone else's week (same shape as your own, so the numbers match what they see) and the day's plan. */
-export function weekFromView(r: ViewResponse, weekStart: string): { week: WeekData; plan: PlanItem[]; visibleFrom: string | null } {
+export function weekFromView(
+  r: ViewResponse,
+  weekStart: string,
+): { week: WeekData; plan: PlanItem[]; visibleFrom: string | null; checkins: Record<string, DayCheckin> } {
   const rates = ratesFromRows(r.whoop.map((w) => ({ ...w, duration_min: Number(w.duration_min), kcal: Number(w.kcal) })));
   const assignments: Record<string, string[]> = {};
   for (const a of [...r.assignments].sort((x, y) => (x.position ?? 0) - (y.position ?? 0))) {
@@ -181,6 +187,7 @@ export function weekFromView(r: ViewResponse, weekStart: string): { week: WeekDa
     },
     plan: r.plan.map(normalisePlanItem),
     visibleFrom: r.visibleFrom ?? null,
+    checkins: Object.fromEntries((r.checkins ?? []).map((x) => normaliseCheckin(x)).map((x) => [x.date, x])),
   };
 }
 

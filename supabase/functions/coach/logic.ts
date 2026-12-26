@@ -122,3 +122,16 @@ export function checklistInput(body: Record<string, unknown>): { clientId: strin
   }
   return { clientId, expectations: text || null, items };
 }
+
+/** A simple check-in in a line: "Eating on plan · Trained (2 sessions)" or "… · Rest day". */
+export function checkinSummary(eating: string | null, rest: boolean, sessions: number, trainingNote: string | null): string {
+  const food = eating === 'on' ? 'Eating on plan' : eating === 'mostly' ? 'Eating mostly on plan' : eating === 'off' ? 'Eating off plan' : null;
+  const training = rest
+    ? 'Rest day'
+    : sessions > 1
+      ? `Trained (${sessions} sessions)`
+      : sessions === 1 || trainingNote
+        ? 'Trained'
+        : null;
+  return [food, training].filter(Boolean).join(' · ') || 'Checked in';
+}
