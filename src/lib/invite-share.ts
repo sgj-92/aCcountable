@@ -10,15 +10,24 @@ export const INVITES: { label: string; mutual: boolean; kind: Kind; note: string
 ];
 export const WHO_NOTE = ['They see your diary', 'You see each other’s diaries', 'They see your diary'];
 
+/**
+ * What happened to a shared invite: "sent" (the share sheet says it went somewhere; on Android it
+ * can't tell, so this means the sheet was used), "cancelled" (closed without sending, iOS), or
+ * "shown" (no share sheet: the link was shown to copy).
+ */
+export type ShareResult = 'sent' | 'cancelled' | 'shown';
+
 /** Shares an invite link (the share sheet; a dialog with the link where there isn't one). */
-export async function shareInvite(code: string, note: string) {
+export async function shareInvite(code: string, note: string): Promise<ShareResult> {
   const link = inviteLink(code);
   const message = `I’d like you to ${note} in aCcountable. Open this link to connect (it works once, for 7 days): ${link}\n\nInvite code: ${prettyCode(code)}`;
   try {
     if (Platform.OS === 'web' && typeof navigator !== 'undefined' && !('share' in navigator)) throw new Error('no share');
-    await Share.share({ message });
+    const r = await Share.share({ message });
+    return r.action === Share.dismissedAction ? 'cancelled' : 'sent';
   } catch {
     Alert.alert('Send this link', `${link}\n\nInvite code: ${prettyCode(code)}`);
+    return 'shown';
   }
 }
 

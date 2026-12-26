@@ -97,6 +97,12 @@ export function useNotificationTaps(enabled: boolean) {
         Notifications.clearLastNotificationResponse();
         return;
       }
+      // Someone accepted your invite: they're in Your people.
+      if (d?.type === 'joined') {
+        router.navigate('/community');
+        Notifications.clearLastNotificationResponse();
+        return;
+      }
       // Your coach changed your expectations or checklist: it's on Today.
       if (d?.type === 'checklist') {
         router.navigate('/');

@@ -1,6 +1,6 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { DayField } from '@/components/day-field';
 import { Icon } from '@/components/icon';
@@ -8,11 +8,11 @@ import { Overline } from '@/components/sheet';
 import { Button, Chip, ErrorText, Row, Screen, T } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { createInvite, getAccess, setShareFrom, shareBack, type Person } from '@/lib/coach';
+import { createInvite, getAccess, inviteLink, peekInvite, prettyCode, setShareFrom, shareBack, type Person } from '@/lib/coach';
 import { useAsync } from '@/hooks/use-async';
 import { useSimpleMode } from '@/lib/simple-mode';
 import { addDays, formatDay, isValidISODate, today } from '@/lib/dates';
-import { INVITES, shareInvite, WHO_NOTE } from '@/lib/invite-share';
+import { INVITES, shareInvite, WHO_NOTE, type ShareResult } from '@/lib/invite-share';
 import { registerForPush } from '@/lib/push';
 
 /**
@@ -28,6 +28,10 @@ export default function InviteSheet() {
   const [all, setAll] = useState(editing ? !params.from : false);
   const [from, setFrom] = useState(params.from && isValidISODate(params.from) ? params.from : t);
   const [busy, setBusy] = useState(false);
+  // After creating an invite: what the share sheet did, and whether the code checks out.
+  const [made, setMade] = useState<{ code: string; note: string; sent: ShareResult; check: { ok: true; until: string } | { ok: false; why: string } } | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
   const shared = all ? null : from;
   // People who already share with you (your clients) but don't see yours: share straight back.
@@ -60,15 +64,30 @@ export default function InviteSheet() {
         registerForPush(true);
       } else {
         const i = INVITES[who!];
-        const { code } = await createInvite({ mutual: i.mutual, kind: i.kind, from: shared });
+        const { code, expiresAt } = await createInvite({ mutual: i.mutual, kind: i.kind, from: shared });
         registerForPush(true);
-        await shareInvite(code, i.note);
+        const sent = await shareInvite(code, i.note);
+        // Check the code as the person you invited will use it.
+        const check = await peekInvite(code).then(
+          () => ({ ok: true as const, until: expiresAt.slice(0, 10) }),
+          (e: unknown) => ({ ok: false as const, why: e instanceof Error ? e.message : String(e) }),
+        );
+        setMade({ code, note: i.note, sent, check });
+        setBusy(false);
+        return;
       }
       router.back();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setBusy(false);
     }
+  }
+
+  if (made) {
+    return <InviteMade made={made} onResend={async () => {
+      const sent = await shareInvite(made.code, made.note);
+      setMade({ ...made, sent: made.sent === 'sent' ? 'sent' : sent });
+    }} />;
   }
 
   return (
@@ -186,6 +205,73 @@ export default function InviteSheet() {
         disabled={!editing && who == null && !target}
         style={{ marginTop: Spacing.md }}
       />
+    </Screen>
+  );
+}
+
+/** After creating an invite: whether it was sent, that the code works, and what happens next. */
+function InviteMade({
+  made,
+  onResend,
+}: {
+  made: { code: string; sent: ShareResult; check: { ok: true; until: string } | { ok: false; why: string } };
+  onResend: () => void;
+}) {
+  const c = useTheme();
+  const sent = made.sent === 'sent';
+  const line = (ok: boolean, title: string, body: string) => (
+    <Row gap={Spacing.md} style={{ alignItems: 'flex-start' }}>
+      <View
+        style={{
+          width: 26,
+          height: 26,
+          borderRadius: 13,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: ok ? c.goodBg : c.warnBg,
+          marginTop: 1,
+        }}>
+        <Icon name={ok ? 'check' : 'warn'} size={15} color={ok ? c.good : c.warn} strokeWidth={2.6} />
+      </View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <T style={{ fontWeight: '600' }}>{title}</T>
+        <T variant="footnote">{body}</T>
+      </View>
+    </Row>
+  );
+  return (
+    <Screen padTop={false}>
+      <Stack.Screen options={{ title: sent ? 'Invite sent' : 'Invite ready' }} />
+      <View style={{ alignItems: 'center', gap: 4, paddingVertical: Spacing.md }}>
+        <T variant="footnote">Invite code</T>
+        {/* Selectable, so it can be copied. */}
+        <Text
+          selectable
+          accessibilityLabel={`Invite code ${made.code.split('').join(' ')}`}
+          style={{ color: c.text, fontSize: 30, lineHeight: 36, fontWeight: '700', letterSpacing: 2, fontVariant: ['tabular-nums'] }}>
+          {prettyCode(made.code)}
+        </Text>
+        <Text selectable numberOfLines={1} style={{ color: c.text2, fontSize: 13 }}>
+          {inviteLink(made.code)}
+        </Text>
+      </View>
+      <View style={{ gap: Spacing.lg, backgroundColor: c.surface, borderRadius: Radius.md, padding: Spacing.lg }}>
+        {made.sent === 'sent'
+          ? line(true, 'Sent', 'The invite went out from the share sheet.')
+          : made.sent === 'cancelled'
+            ? line(false, 'Not sent yet', 'The share sheet was closed without sending. Send it below, or give them the code.')
+            : line(false, 'Copy the link', 'Send them the link or the code above.')}
+        {made.check.ok
+          ? line(true, 'Code works', `Checked just now. It can be used once, until ${formatDay(made.check.until)}.`)
+          : line(false, 'Couldn’t check the code', made.check.why)}
+        {line(
+          true,
+          'You’ll know when they join',
+          'They open the link (or enter the code) and sign in or create a login. You get a notification, and they show in Your people.',
+        )}
+      </View>
+      <Button title={sent ? 'Send again' : 'Send invite'} variant={sent ? 'secondary' : 'primary'} size="L" onPress={onResend} />
+      <Button title="Done" variant={sent ? 'primary' : 'ghost'} size="L" onPress={() => router.back()} />
     </Screen>
   );
 }

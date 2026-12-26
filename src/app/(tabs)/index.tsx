@@ -7,6 +7,7 @@ import { ChecklistCard, useDayChecklist } from '@/components/coach-checklist';
 import { CoachReviews } from '@/components/day-review';
 import { useWater, WaterCard } from '@/components/water-card';
 import { SimpleToday } from '@/components/simple-day';
+import { DayNotesCard } from '@/components/day-notes';
 import { CalendarSheet } from '@/components/calendar-sheet';
 import { CRing } from '@/components/c-ring';
 import { Icon } from '@/components/icon';
@@ -835,6 +836,7 @@ function TodayBody({
 
       <View style={{ height: Spacing.sm }} />
       {tiles}
+      <DayNotesCard key={`notes-${date}`} userId={profile.id} date={date} />
       {statusCard}
       {isToday ? <MessagesCard show="read" /> : null}
       {isToday ? <PeopleYouSeeCard /> : null}

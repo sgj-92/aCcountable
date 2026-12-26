@@ -80,6 +80,14 @@ async function link(db: SupabaseClient, invite: FullInvite, joinerId: string): P
   const l = await db.from('coach_links').upsert(rows, { onConflict: 'owner_id,coach_id' });
   if (l.error) return l.error.message;
   await db.from('coach_invites').update({ used_by: joinerId, used_at: new Date().toISOString() }).eq('code', invite.code);
+  // Tell the inviter it worked.
+  const them = await nameOf(db, joinerId);
+  const who = them.name || them.email || 'Someone';
+  await pushTo(db, invite.owner_id, {
+    title: `${who} accepted your invite`,
+    body: invite.mutual ? 'You’re connected: you can see each other’s days now.' : 'You’re connected: they can see your days now.',
+    data: { type: 'joined', other: joinerId, name: who },
+  }).catch(() => 0);
   return null;
 }
 

@@ -5,6 +5,7 @@ import { useCallback, useState } from 'react';
 import { Alert, Platform, Pressable, View } from 'react-native';
 
 import { ChecklistCard, useDayChecklist } from '@/components/coach-checklist';
+import { DayNotesCard } from '@/components/day-notes';
 import { MessagesCard, PeopleYouSeeCard } from '@/components/coach-card';
 import { Button, Card, Chip, ErrorText, Field, Row, T } from '@/components/ui';
 import { Overline } from '@/components/sheet';
@@ -54,6 +55,7 @@ export function SimpleToday({
       {/* Keyed by day: each day's check-in starts from what was saved for it. */}
       <CheckinCard key={date} userId={userId} date={date} isToday={isToday} sessions={sessions} sharedWith={sharedWith} />
       <ChecklistCard lists={checklist.lists} items={checklist.items} onToggle={checklist.toggle} isToday={isToday} />
+      <DayNotesCard key={`notes-${date}`} userId={userId} date={date} />
       {isToday ? <MessagesCard show="all" /> : null}
       {isToday ? <PeopleYouSeeCard /> : null}
       <SwitchToFull userId={userId} onChanged={onChanged} />
