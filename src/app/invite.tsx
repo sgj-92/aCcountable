@@ -8,7 +8,9 @@ import { Overline } from '@/components/sheet';
 import { Button, Chip, ErrorText, Row, Screen, T } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { createInvite, setShareFrom } from '@/lib/coach';
+import { createInvite, getAccess, setShareFrom, shareBack, type Person } from '@/lib/coach';
+import { useAsync } from '@/hooks/use-async';
+import { useSimpleMode } from '@/lib/simple-mode';
 import { addDays, formatDay, isValidISODate, today } from '@/lib/dates';
 import { INVITES, shareInvite, WHO_NOTE } from '@/lib/invite-share';
 import { registerForPush } from '@/lib/push';
@@ -28,7 +30,17 @@ export default function InviteSheet() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const shared = all ? null : from;
-  const mutual = who != null && INVITES[who].mutual;
+  // People who already share with you (your clients) but don't see yours: share straight back.
+  const { data: access } = useAsync(() => (editing ? Promise.resolve(null) : getAccess()), `invite-access:${editing ?? ''}`);
+  const seeMe = new Set((access?.coaches ?? []).map((p) => p.id));
+  const suggested: Person[] = (access?.clients ?? []).filter((p) => !seeMe.has(p.id));
+  const coachOf = (access?.clients ?? []).some((p) => p.kind === 'coach');
+  const [target, setTarget] = useState<Person | null>(null);
+  const targetName = target ? target.name || target.email || 'them' : null;
+  const mutual = !target && who != null && INVITES[who].mutual;
+  // On the simple version you share check-ins (and training), not a food diary.
+  const simple = useSimpleMode();
+  const what = simple && !mutual ? 'check-ins and training' : 'food, training and weight';
 
   const presets: { label: string; date: string | null }[] = [
     { label: 'Today', date: t },
@@ -43,6 +55,9 @@ export default function InviteSheet() {
     try {
       if (editing) {
         await setShareFrom(editing, shared);
+      } else if (target) {
+        await shareBack(target.id, shared);
+        registerForPush(true);
       } else {
         const i = INVITES[who!];
         const { code } = await createInvite({ mutual: i.mutual, kind: i.kind, from: shared });
@@ -61,14 +76,57 @@ export default function InviteSheet() {
       <Stack.Screen options={{ title: editing ? `What ${params.name || 'they'} see` : 'Invite someone' }} />
       {editing ? null : (
         <>
-          <Overline>Who are you inviting?</Overline>
+          {suggested.length ? (
+            <>
+              <Overline>{coachOf ? 'Share with someone you coach' : 'Share back'}</Overline>
+              <View style={{ gap: Spacing.sm }}>
+                {suggested.map((p) => {
+                  const on = target?.id === p.id;
+                  return (
+                    <Pressable
+                      key={p.id}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: on }}
+                      onPress={() => {
+                        setTarget(p);
+                        setWho(null);
+                      }}
+                      style={({ pressed }) => ({
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: Spacing.md,
+                        minHeight: 60,
+                        paddingHorizontal: Spacing.lg,
+                        borderRadius: Radius.md,
+                        borderWidth: 2,
+                        borderColor: on ? c.accentLine : 'transparent',
+                        backgroundColor: pressed ? c.raised : c.surface,
+                      })}>
+                      <Icon name="person" size={20} color={c.accentText} />
+                      <View style={{ flex: 1 }}>
+                        <T style={{ fontWeight: '600' }} numberOfLines={1}>
+                          {p.name || p.email || 'Someone'}
+                        </T>
+                        <T variant="footnote">{p.kind === 'coach' ? 'You coach them · no invite needed' : 'Shares with you · no invite needed'}</T>
+                      </View>
+                      {on ? <Icon name="check" size={18} color={c.accentText} strokeWidth={2.6} /> : null}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </>
+          ) : null}
+          <Overline>{suggested.length ? 'Or invite someone new' : 'Who are you inviting?'}</Overline>
           <View style={{ gap: Spacing.sm }}>
             {INVITES.map((i, n) => (
               <Pressable
                 key={i.label}
                 accessibilityRole="radio"
                 accessibilityState={{ checked: who === n }}
-                onPress={() => setWho(n)}
+                onPress={() => {
+                  setWho(n);
+                  setTarget(null);
+                }}
                 style={({ pressed }) => ({
                   flexDirection: 'row',
                   alignItems: 'center',
@@ -112,19 +170,20 @@ export default function InviteSheet() {
         {all
           ? mutual
             ? 'You’ll see each other’s whole diaries, including everything already logged.'
-            : 'They’ll see your whole diary, including everything already logged.'
+            : `${targetName ? `${targetName} will` : 'They’ll'} see your whole diary, including everything already logged.`
           : from > t
-            ? `${mutual ? 'You’ll see each other’s' : 'They’ll see your'} food, training and weight from ${formatDay(from)} on. Until then nothing is shown. You can change this later.`
-            : `${mutual ? 'You’ll see each other’s' : 'They’ll see your'} food, training and weight from ${from === t ? 'today' : formatDay(from)} on. Nothing before it is shown. You can change this later.`}
+            ? `${mutual ? 'You’ll see each other’s' : (targetName ? `${targetName} will see your` : 'They’ll see your')} ${what} from ${formatDay(from)} on. Until then nothing is shown. You can change this later.`
+            : `${mutual ? 'You’ll see each other’s' : (targetName ? `${targetName} will see your` : 'They’ll see your')} ${what} from ${from === t ? 'today' : formatDay(from)} on. Nothing before it is shown. You can change this later.`}
+        {target ? (simple ? ' They’ll get a notification, and another each day you check in.' : ' They’ll get a notification.') : ''}
       </T>
 
       <ErrorText message={error} />
       <Button
-        title={editing ? 'Save' : 'Create invite and send'}
+        title={editing ? 'Save' : targetName ? `Share with ${targetName}` : 'Create invite and send'}
         size="L"
         onPress={save}
         loading={busy}
-        disabled={!editing && who == null}
+        disabled={!editing && who == null && !target}
         style={{ marginTop: Spacing.md }}
       />
     </Screen>

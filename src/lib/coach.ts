@@ -105,6 +105,8 @@ export const createInvite = (opts: { mutual: boolean; kind: Kind; from: string |
   call<{ code: string; expiresAt: string }>({ action: 'invite', ...opts });
 /** Change from when someone who sees your diary can see it (null: all of it). */
 export const setShareFrom = (coachId: string, from: string | null) => call({ action: 'share-from', coachId, from });
+/** Shares your diary with someone who already shares theirs with you (no invite needed). */
+export const shareBack = (clientId: string, from: string | null) => call({ action: 'share-back', clientId, from, kind: 'support' });
 /** Who an invite is from and what it grants (before accepting it). */
 export const peekInvite = (code: string) =>
   call<{ name: string | null; email: string | null; mutual: boolean; kind: Kind; visibleFrom?: string | null }>({

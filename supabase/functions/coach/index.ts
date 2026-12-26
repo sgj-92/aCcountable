@@ -161,6 +161,31 @@ async function signedIn(user: { id: string; email: string | null }, body: Record
       if (r.error) return json({ error: r.error.message }, 500);
       return json({ code: r.data.code, expiresAt: r.data.expires_at, visibleFrom: r.data.visible_from });
     }
+    case 'share-back': {
+      // Share your diary with someone who already shares theirs with you (your client, say): no
+      // invite needed, as you're already connected. They're told by a notification.
+      const clientId = typeof body.clientId === 'string' ? body.clientId : '';
+      const from = shareFrom(body.from);
+      const kind: Kind = body.kind === 'coach' ? 'coach' : 'support';
+      if (!clientId || clientId === user.id || from === undefined) return json({ error: 'Invalid request' }, 400);
+      const theirs = await db.from('coach_links').select('owner_id').eq('owner_id', clientId).eq('coach_id', user.id).maybeSingle();
+      if (!theirs.data) return json({ error: 'You can only share straight back with someone who shares with you. Send them an invite instead.' }, 403);
+      const already = await db.from('coach_links').select('owner_id').eq('owner_id', user.id).eq('coach_id', clientId).maybeSingle();
+      const l = await db
+        .from('coach_links')
+        .upsert({ owner_id: user.id, coach_id: clientId, kind, visible_from: from }, { onConflict: 'owner_id,coach_id' });
+      if (l.error) return json({ error: l.error.message }, 500);
+      if (!already.data) {
+        const me = await nameOf(db, user.id);
+        const who = me.name || me.email || 'Someone';
+        await pushTo(db, clientId, {
+          title: `${who} is sharing with you`,
+          body: `You can now see ${who}’s days${from && from > new Date().toISOString().slice(0, 10) ? ` from ${shortDay(from)}` : ''}, and you’ll hear when they check in.`,
+          data: { type: 'checkin', date: new Date().toISOString().slice(0, 10), other: user.id, name: who },
+        });
+      }
+      return json({ ok: true, visibleFrom: from });
+    }
     case 'share-from': {
       // Only the diary's owner changes this, for someone who sees it.
       const coachId = typeof body.coachId === 'string' ? body.coachId : '';

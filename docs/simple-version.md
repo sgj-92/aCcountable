@@ -11,7 +11,9 @@ accountable to a client, say) without logging food and calories.
   Health / Health Connect, or **Rest day**, plus an optional note). **Share check-in** saves
   it. A coach's checklist, messages and the people you see still show below.
 - **Plan and Week tabs are hidden.** Community and Profile stay.
-- **Who sees it:** everyone you share with (Profile → Your people). They get a notification
+- **Who sees it:** everyone you share with (Profile → Your people). If someone already shares
+  with you (your client), **Invite someone** lists them first: one tap shares back, no invite
+  needed, and they get a notification. They get a notification
   the first time you check in each day ("Jay checked in · Sat 26 Dec · Eating on plan · Rest
   day"). Editing later doesn't notify again. Tapping it opens your day, where they see the
   check-in, can message you about it and can review the day.
