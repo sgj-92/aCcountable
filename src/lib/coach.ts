@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 /**
  * Coach / PT access: invite a coach to see your diary, training and weight (read-only), and,
  * as a coach, load a client's week. Everything goes through the `coach` edge function, which
@@ -18,6 +19,8 @@ import { ratesFromRows, type ActivityRate } from './whoop';
 /** Where invite links open: the web app (works on a laptop or phone, no install needed). */
 export const COACH_SITE = 'https://accountable-app.expo.app';
 export const inviteLink = (code: string) => `${COACH_SITE}/coach-join?code=${code}`;
+/** Where password-reset emails send people: the website's page for choosing a new password. */
+export const RESET_PASSWORD_URL = `${COACH_SITE}/reset-password`;
 /** "K7QM-3XPA-WN": easier to read out or type. */
 export const prettyCode = (code: string) => code.replace(/(.{4})(?=.)/g, '$1-');
 
@@ -124,6 +127,15 @@ export interface Joined {
   email: string | null;
 }
 export const acceptInvite = (code: string) => call<Joined>({ action: 'accept', code });
+
+/** An invite being joined while signing in (confirming an email or resetting a password on the way): picked up once signed in. */
+const PENDING_INVITE = 'pending-invite-code';
+export const setPendingInviteCode = (code: string) => AsyncStorage.setItem(PENDING_INVITE, code).catch(() => {});
+export async function takePendingInviteCode(): Promise<string | null> {
+  const code = await AsyncStorage.getItem(PENDING_INVITE).catch(() => null);
+  if (code) await AsyncStorage.removeItem(PENDING_INVITE).catch(() => {});
+  return code;
+}
 /** Creates the coach's login from an invite (before they have one). */
 export const joinAsCoach = (code: string, email: string, password: string) => call<Joined>({ action: 'join', code, email, password });
 

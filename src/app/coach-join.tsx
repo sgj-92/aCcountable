@@ -6,7 +6,8 @@ import { BrandMark } from '@/components/brand-mark';
 import { Button, Card, ErrorText, Field, Screen, Segmented, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
-import { acceptInvite, joinAsCoach, myClients, myCoaches, peekInvite, prettyCode, type Joined, type Kind } from '@/lib/coach';
+import { acceptInvite, joinAsCoach, myClients, myCoaches, peekInvite, prettyCode, RESET_PASSWORD_URL, setPendingInviteCode, takePendingInviteCode, type Joined, type Kind } from '@/lib/coach';
+import { friendlyAuthError } from '@/lib/auth-errors';
 import { registerForPush, signOut } from '@/lib/push';
 import { formatDay } from '@/lib/dates';
 import { supabase } from '@/lib/supabase';
@@ -25,6 +26,32 @@ export default function CoachJoinScreen() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Signing in hit an unconfirmed email, or a wrong password: offer the fix.
+  const [stuck, setStuck] = useState<'unconfirmed' | 'password' | null>(null);
+  const [emailNote, setEmailNote] = useState<string | null>(null);
+  const cleanCode = code.toUpperCase().replace(/[\s-]/g, '');
+
+  /** Emails a confirmation link (or a password reset) and remembers the invite for after. */
+  async function sendEmail(kind: 'confirm' | 'reset') {
+    setBusy(true);
+    setEmailNote(null);
+    try {
+      await setPendingInviteCode(cleanCode);
+      const { error: e } =
+        kind === 'confirm' ? await supabase.auth.resend({ type: 'signup', email: email.trim() }) : await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: RESET_PASSWORD_URL });
+      if (e) throw e;
+      setError(null);
+      setEmailNote(
+        kind === 'confirm'
+          ? `Sent a new confirmation link to ${email.trim()}. Open it on this phone (check Junk too), then come back to this invite. It’s remembered.`
+          : `Sent a password reset link to ${email.trim()}. Open it on this phone (check Junk too) and set a new password; the invite is remembered.`,
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   // Who it's from and what it grants, once the code is complete.
   const [invite, setInvite] = useState<{ name: string; mutual: boolean; kind: Kind; from: string | null } | null>(null);
   useEffect(() => {
@@ -59,14 +86,19 @@ export default function CoachJoinScreen() {
     setBusy(true);
     setError(null);
     try {
+      // Joining here: nothing left for the sign-in to pick up afterwards.
+      await takePendingInviteCode();
       const j = await joinAsCoach(code, email.trim(), password);
       const signIn = await supabase.auth.signInWithPassword({ email: email.trim(), password });
       if (signIn.error) throw new Error(signIn.error.message);
       open(j);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
-      if (/already has an aCcountable login/.test(message)) setMode('existing');
-      setError(message);
+      if (/already has an aCcountable login/.test(message)) {
+        setMode('existing');
+        setPassword('');
+        setError('That email already has an aCcountable login. Sign in with its password below to accept the invite.');
+      } else setError(friendlyAuthError(message, 'sign-up').text);
       setBusy(false);
     }
   }
@@ -75,8 +107,15 @@ export default function CoachJoinScreen() {
     setBusy(true);
     setError(null);
     try {
+      setStuck(null);
+      setEmailNote(null);
+      await takePendingInviteCode();
       const signIn = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-      if (signIn.error) throw new Error(signIn.error.message);
+      if (signIn.error) {
+        const f = friendlyAuthError(signIn.error.message, 'sign-in');
+        setStuck(f.unconfirmed ? 'unconfirmed' : /wrong email or password/i.test(f.text) ? 'password' : null);
+        throw new Error(f.text);
+      }
       open(await acceptInvite(code));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -137,6 +176,8 @@ export default function CoachJoinScreen() {
               onChange={(v) => {
                 setMode(v);
                 setError(null);
+                setStuck(null);
+                setEmailNote(null);
               }}
               options={[
                 { label: 'New to aCcountable', value: 'new' },
@@ -167,9 +208,23 @@ export default function CoachJoinScreen() {
               loading={busy}
               disabled={code.length < 8 || !email.includes('@') || password.length < (mode === 'new' ? 8 : 1)}
             />
+            {mode === 'existing' ? (
+              stuck === 'unconfirmed' ? (
+                <Button title="Resend confirmation email" variant="secondary" onPress={() => sendEmail('confirm')} disabled={busy || !email.includes('@')} />
+              ) : (
+                <Button
+                  title="Forgot password?"
+                  variant={stuck === 'password' ? 'secondary' : 'ghost'}
+                  onPress={() => sendEmail('reset')}
+                  disabled={busy || !email.includes('@')}
+                  style={stuck === 'password' ? undefined : { alignSelf: 'center' }}
+                />
+              )
+            ) : null}
           </>
         )}
         <ErrorText message={error} />
+        {emailNote ? <T variant="footnote">{emailNote}</T> : null}
       </Card>
     </Screen>
   );

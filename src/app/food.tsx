@@ -506,6 +506,20 @@ export default function FoodEditor() {
                       },
                     })
             }
+            onScanLabel={(barcode) =>
+              // Reading a label logs to the same day, time and meal (or saves to the Pantry).
+              router.replace({
+                pathname: '/scan-label',
+                params: {
+                  date,
+                  meal: logMeal,
+                  ...(eatenAt != null ? { time: String(eatenAt) } : {}),
+                  ...(params.group ? { group: params.group, groupName: params.groupName || 'Meal' } : {}),
+                  ...(barcode ? { barcode } : {}),
+                  ...(forPantry ? { pantry: '1' } : {}),
+                },
+              })
+            }
           />
           <Button title="Enter manually" variant="ghost" onPress={() => setMode('manual')} />
           <Button

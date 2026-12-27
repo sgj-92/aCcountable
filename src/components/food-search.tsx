@@ -23,7 +23,10 @@ export function FoodSearch({
   meal,
   initialQuery,
   onScanPhoto,
+  onScanLabel,
 }: {
+  /** Offers "Scan a label": read a nutrition panel for a food that isn't in the databases (with the barcode, if one wasn't found). */
+  onScanLabel?: (barcode?: string) => void;
   /** Shows "Scan meal" beside "Scan barcode": photograph the plate instead. */
   onScanPhoto?: () => void;
   onSelect: (food: FoodResult) => void;
@@ -38,6 +41,8 @@ export function FoodSearch({
 }) {
   const c = useTheme();
   const [query, setQuery] = useState(initialQuery ?? '');
+  // A scanned barcode no database knows: offer to read its label instead.
+  const [unknownCode, setUnknownCode] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -91,17 +96,26 @@ export function FoodSearch({
     setBusy(true);
     setError(null);
     setResults(null);
+    setUnknownCode(null);
     try {
+      // A label you read before is kept under its barcode.
+      const mine = pantry?.find((p) => p.source_ref === code);
+      if (mine) {
+        onSelect(pantryToFood(mine));
+        return;
+      }
       const r = await lookupBarcode(code);
       const all = [...r.off, ...r.usda];
       if (all.length === 1) {
         onSelect(all[0]);
       } else if (all.length === 0) {
-        setError(
-          r.errors.length
-            ? r.errors.join(' ')
-            : `No product found for barcode ${code}. Try searching by name, or enter it manually.`,
-        );
+        if (onScanLabel && !r.errors.length) setUnknownCode(code);
+        else
+          setError(
+            r.errors.length
+              ? r.errors.join(' ')
+              : `No product found for barcode ${code}. Try searching by name, or enter it manually.`,
+          );
       } else {
         setResults(r);
       }
@@ -224,6 +238,18 @@ export function FoodSearch({
       ) : (
         <Button title="Scan barcode" icon="▥" variant="secondary" onPress={() => setScanning(true)} style={{ height: 52 }} />
       )}
+
+      {onScanLabel && !scanning ? (
+        unknownCode ? (
+          <Card style={{ gap: Spacing.sm }}>
+            <T style={{ fontWeight: '600' }}>Barcode {unknownCode} isn’t in the food databases</T>
+            <T variant="footnote">Photograph its nutrition label and it’s read for you, then kept in your Pantry so this barcode finds it next time.</T>
+            <Button title="Scan the nutrition label" icon="📷" onPress={() => onScanLabel(unknownCode)} />
+          </Card>
+        ) : (
+          <Button title="Not listed? Scan its nutrition label" variant="ghost" size="S" onPress={() => onScanLabel()} style={{ alignSelf: 'center' }} />
+        )
+      ) : null}
 
       <ErrorText message={error} />
 

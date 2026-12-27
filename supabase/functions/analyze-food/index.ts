@@ -7,7 +7,7 @@
 // SUPABASE_URL / SUPABASE_ANON_KEY are injected by the platform.
 
 import Anthropic from '@anthropic-ai/sdk';
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 
 const MODEL = 'claude-opus-5-5';
@@ -32,6 +32,8 @@ const RequestSchema = z.object({
     .max(MAX_PHOTOS)
     .optional(),
   note: z.string().max(500).optional(),
+  // "label": read a nutrition label exactly (per 100 g and per serving) instead of estimating a meal.
+  mode: z.enum(['meal', 'label']).default('meal'),
   // Follow-ups: each earlier estimate and the person's reply to it, oldest first.
   turns: z
     .array(z.object({ previous: z.unknown(), reply: z.string().trim().min(1).max(1000) }))
@@ -108,6 +110,55 @@ How to estimate:
 - If the image does not contain food or drink, set is_food to false and return an empty items list.
 - The person may reply to correct an estimate ("the 288 g was raw weight", "no butter", "that's cheese, not egg"). Their reply is more reliable than the photo or your earlier assumptions: apply it, keep everything they didn't dispute, and return the complete updated list (not just the changes). Use notes to say briefly what you changed.`;
 
+// ── Label mode: read the panel, don't estimate ──
+const LABEL_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['is_label', 'name', 'brand', 'per', 'kcal_100', 'protein_100', 'carbs_100', 'fat_100', 'serving_label', 'serving_size', 'pack_size', 'derived', 'notes'],
+  properties: {
+    is_label: { type: 'boolean', description: 'False if no nutrition information panel can be read.' },
+    name: { type: 'string', description: 'Product name as printed on the pack (without the brand), or a short plain description if not visible.' },
+    brand: { type: 'string', description: 'Brand, or empty if not visible.' },
+    per: { type: 'string', enum: ['g', 'ml'], description: 'Whether the reference column is per 100 g or per 100 ml.' },
+    kcal_100: { type: 'number', description: 'Energy in kcal per 100 g/ml.' },
+    protein_100: { type: 'number' },
+    carbs_100: { type: 'number', description: 'Total carbohydrate per 100 g/ml (EU/UK labels: the "Carbohydrate" line, not "of which sugars").' },
+    fat_100: { type: 'number' },
+    serving_label: { type: 'string', description: 'The serving as printed, e.g. "1 bar", "30 g", "half a pack". Empty if none.' },
+    serving_size: { type: 'number', description: 'Grams (or ml) in one serving, 0 if not stated.' },
+    pack_size: { type: 'number', description: 'Grams (or ml) in the whole pack if printed, else 0.' },
+    derived: { type: 'boolean', description: 'True if any per-100 value had to be worked out (from per-serving values or kJ) rather than read.' },
+    notes: { type: 'string', description: 'Anything the person should check (blurry digits, as-sold vs prepared). Empty if none.' },
+  },
+} as const;
+
+const LabelSchema = z.object({
+  is_label: z.boolean(),
+  name: z.string(),
+  brand: z.string(),
+  per: z.enum(['g', 'ml']),
+  kcal_100: z.number().nonnegative().max(1000),
+  protein_100: z.number().nonnegative().max(100),
+  carbs_100: z.number().nonnegative().max(100),
+  fat_100: z.number().nonnegative().max(100),
+  serving_label: z.string(),
+  serving_size: z.number().nonnegative().max(5000),
+  pack_size: z.number().nonnegative().max(20000),
+  derived: z.boolean(),
+  notes: z.string(),
+});
+
+const LABEL_PROMPT = `You read nutrition labels from photos for a calorie-tracking app. Transcribe what is printed: do not estimate or use typical values for the food.
+
+- Use the per 100 g (or per 100 ml) column. If the label only gives values per serving, work out per 100 from the serving size and set derived to true.
+- Energy: use the kcal figure. If only kJ is printed, divide by 4.184 and set derived to true.
+- Carbohydrate is total carbohydrate. On EU/UK labels that is the "Carbohydrate" line (sugars are part of it; fibre is listed separately). On US labels use "Total Carbohydrate".
+- If there are columns for the product as sold and as prepared (e.g. cereal with milk), use as sold and say so in notes.
+- serving_label and serving_size come from the label ("per bar (40 g)", "30 g serving", "Serving size 2 biscuits (25 g)"). pack_size is the pack's net weight if visible (e.g. "500 g" on the front).
+- The name and brand come from the packaging if visible in any photo; otherwise give a short plain description of the product.
+- If a digit is unclear, give your best reading and mention it in notes.
+- If no nutrition panel is readable, set is_label to false and the numbers to 0.`;
+
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -158,6 +209,7 @@ Deno.serve(async (req) => {
   }
 
   const client = new Anthropic({ apiKey });
+  if (body.mode === 'label') return readLabel(client, supabase, userId, photos);
   const ask =
     photos.length > 1 ? `Estimate the nutrition of this meal (${photos.length} photos of it).` : 'Estimate the nutrition of this meal.';
   const userText = body.note?.trim() ? `${ask} Note from me: ${body.note.trim()}` : ask;
@@ -253,3 +305,66 @@ Deno.serve(async (req) => {
 
   return json({ ...parsed.data, model: response.model });
 });
+
+/** Label mode: transcribe the nutrition panel into per-100 values and a serving. */
+async function readLabel(
+  client: Anthropic,
+  supabase: SupabaseClient,
+  userId: string,
+  photos: { data: string; mediaType: 'image/jpeg' | 'image/png' | 'image/webp' }[],
+) {
+  let response: Anthropic.Beta.BetaMessage;
+  try {
+    response = await client.beta.messages.create({
+      model: MODEL,
+      max_tokens: 8000,
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      // Reading, not judging: low effort is enough and keeps it quick.
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: LABEL_SCHEMA } },
+      system: LABEL_PROMPT,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            ...photos.map((p) => ({ type: 'image', source: { type: 'base64', media_type: p.mediaType, data: p.data } }) as const),
+            { type: 'text', text: photos.length > 1 ? `Read the nutrition label (${photos.length} photos of the same pack).` : 'Read the nutrition label.' },
+          ],
+        },
+      ],
+    });
+  } catch (err) {
+    if (err instanceof Anthropic.RateLimitError) return json({ error: 'The AI service is busy. Try again in a moment.' }, 503);
+    if (err instanceof Anthropic.BadRequestError) {
+      console.error('Anthropic rejected label request:', err.message);
+      return json({ error: 'The photo could not be processed. Try a smaller or clearer image.' }, 400);
+    }
+    console.error('Label read failed:', err instanceof Error ? err.message : err);
+    return json({ error: 'AI service error. Try again.' }, 502);
+  }
+
+  const { error: logError } = await supabase.from('ai_scans').insert({
+    user_id: userId,
+    model: response.model,
+    input_tokens: response.usage.input_tokens,
+    output_tokens: response.usage.output_tokens,
+  });
+  if (logError) console.error('Failed to log scan usage:', logError.message);
+
+  if (response.stop_reason === 'refusal') return json({ error: 'The AI declined to read this image. Enter the values yourself.' }, 422);
+  if (response.stop_reason === 'max_tokens') return json({ error: 'The AI response was cut off. Try again.' }, 502);
+  const text = response.content.find((b) => b.type === 'text');
+  if (!text || text.type !== 'text') return json({ error: 'Empty AI response. Try again.' }, 502);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text.text);
+  } catch {
+    return json({ error: 'Unexpected AI response. Try again.' }, 502);
+  }
+  const parsed = LabelSchema.safeParse(raw);
+  if (!parsed.success) {
+    console.error('Unexpected label output shape:', parsed.error.message);
+    return json({ error: 'Unexpected AI response. Try again.' }, 502);
+  }
+  return json({ ...parsed.data, model: response.model });
+}

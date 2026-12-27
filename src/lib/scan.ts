@@ -26,9 +26,14 @@ export interface ScanResult {
  * Downscale + JPEG-compress a photo before upload. ~1280px is plenty for food
  * recognition and keeps the request small (and the vision tokens cheap).
  */
-export async function prepareImage(uri: string): Promise<string> {
-  const ref = await ImageManipulator.manipulate(uri, { maxWidth: 1280, maxHeight: 1280 }).renderAsync();
-  const out = await ref.saveAsync({ format: SaveFormat.JPEG, compress: 0.7, base64: true });
+export function prepareImage(uri: string): Promise<string> {
+  return prepareImageAt(uri, 1280, 0.7);
+}
+
+/** The same at another size and quality (labels need more pixels for small print). */
+export async function prepareImageAt(uri: string, size: number, compress: number): Promise<string> {
+  const ref = await ImageManipulator.manipulate(uri, { maxWidth: size, maxHeight: size }).renderAsync();
+  const out = await ref.saveAsync({ format: SaveFormat.JPEG, compress, base64: true });
   if (!out.base64) throw new Error('Could not read the photo');
   return out.base64;
 }

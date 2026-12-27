@@ -12,7 +12,7 @@ import { SheetClose } from '@/components/sheet';
 import { AuthProvider, useAuth } from '@/hooks/use-auth';
 import { ProfileProvider } from '@/hooks/use-profile';
 import { AppThemeProvider, useTheme, useThemeMode } from '@/hooks/use-theme';
-import { getAccess } from '@/lib/coach';
+import { getAccess, takePendingInviteCode } from '@/lib/coach';
 import { takePendingGroupCode } from '@/lib/groups';
 import { registerForPush, useNotificationTaps } from '@/lib/push';
 
@@ -25,6 +25,16 @@ const sheet = {
   // In a wide browser window, a readable column rather than edge to edge.
   ...(Platform.OS === 'web' ? { contentStyle: { width: '100%', maxWidth: 720, alignSelf: 'center' as const } } : null),
 } as const;
+
+// A password-reset link that landed on another page of the website (the site's home, say).
+if (
+  Platform.OS === 'web' &&
+  typeof window !== 'undefined' &&
+  /(^|[#&])type=recovery(&|$)/.test(window.location.hash) &&
+  !window.location.pathname.startsWith('/reset-password')
+) {
+  window.location.replace(`/reset-password${window.location.hash}`);
+}
 
 function RootNavigator() {
   const { session, initialising } = useAuth();
@@ -50,6 +60,10 @@ function RootNavigator() {
       if (code === signedUpWith) router.navigate('/community');
       else router.push({ pathname: '/group-join', params: { code } });
     });
+    // …or an invite from a coach or friend (signed in after confirming an email or a new password).
+    takePendingInviteCode().then((code) => {
+      if (code) router.push({ pathname: '/coach-join', params: { code } });
+    });
   }, [ready, userId, session?.user.user_metadata?.invite_code]);
   useEffect(() => {
     if (!userId) return;
@@ -67,6 +81,7 @@ function RootNavigator() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="scan" options={{ ...sheet, title: 'Scan a meal' }} />
         <Stack.Screen name="food" options={{ ...sheet, title: 'Food' }} />
+        <Stack.Screen name="scan-label" options={{ ...sheet, title: 'Scan a label' }} />
         <Stack.Screen name="training" options={{ ...sheet, title: 'Training session' }} />
         <Stack.Screen name="plan-item" options={{ ...sheet, title: 'Planned food' }} />
         <Stack.Screen name="weigh-in" options={{ ...sheet, title: 'Weight' }} />
@@ -103,6 +118,8 @@ function RootNavigator() {
       <Stack.Protected guard={!signedIn}>
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />
       </Stack.Protected>
+      {/* Password-reset emails land here (on the website), signed in or not. */}
+      <Stack.Screen name="reset-password" options={{ headerShown: false }} />
       {/* Coach invite links open here, signed in or not. */}
       <Stack.Screen name="coach-join" options={{ headerShown: false }} />
       {/* Group invite links too: signed out, it leads to creating a login with the code. */}

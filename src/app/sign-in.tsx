@@ -15,21 +15,13 @@ import { useTheme } from '@/hooks/use-theme';
 import { peekGroupCode } from '@/lib/groups';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { motion } from '@/lib/motion';
+import { friendlyAuthError } from '@/lib/auth-errors';
+import { RESET_PASSWORD_URL } from '@/lib/coach';
 
 type Mode = 'sign-in' | 'sign-up';
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/** Plain-words versions of the auth errors people actually hit. */
-function friendly(message: string, mode: Mode): { text: string; flip?: boolean } {
-  const m = message.toLowerCase();
-  if (m.includes('invalid login')) return { text: 'Wrong email or password.' };
-  if (m.includes('already registered') || m.includes('already exists'))
-    return { text: 'That email already has an account.', flip: mode === 'sign-up' };
-  if (m.includes('email not confirmed')) return { text: 'Confirm your email first: check your inbox for the link.' };
-  if (m.includes('invite code') || m.includes('database error saving new user'))
-    return { text: 'That invite code isn’t valid. Check it with whoever shared the app.' };
-  return { text: message };
-}
+const friendly = friendlyAuthError;
 
 export default function SignIn() {
   const c = useTheme();
@@ -106,7 +98,7 @@ export default function SignIn() {
     setBusy(true);
     setError(null);
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: RESET_PASSWORD_URL });
       if (error) throw error;
       setSent('reset');
     } catch (e) {
@@ -276,7 +268,7 @@ function CheckEmail({ email, kind, onBack, bottom }: { email: string; kind: 'con
     const { error } =
       kind === 'confirm'
         ? await supabase.auth.resend({ type: 'signup', email })
-        : await supabase.auth.resetPasswordForEmail(email);
+        : await supabase.auth.resetPasswordForEmail(email, { redirectTo: RESET_PASSWORD_URL });
     setNote(error ? error.message : 'Sent again.');
     setWait(60);
   }
