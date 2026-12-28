@@ -184,8 +184,11 @@ Sent when Ledger's plan for the day changes (training, Food Plan, meal ticks) or
   sends it: `[]` means no Food Plan that day; a missing field (an older Ledger) changes nothing.
   aCcountable:
   - makes each line still to eat (`done: false`) a planned meal, filling the meal slots in time
-    order, one line per meal (at most six), named and timed as written (`time`, else a time in
-    the text). A meal partly eaten keeps its slot;
+    order (else the order written), one line per meal (at most six). Each is named by its place in
+    the Food Plan: Meal 1, Meal 2… (ticked lines count too). Only a time written in Ledger
+    (`time`) is used; none is guessed. A meal partly eaten keeps its slot;
+  - handles one send of a day's Food Plan at a time (`ledger_plan_locks`): a second send waits
+    up to ~40 s for the first, so the same foods aren't added twice;
   - reads each new or changed line once (one AI call for the day's new lines) into its foods,
     with amounts and nutrition per 100 g. A line whose id and text haven't changed isn't read
     again; when it can't be read (AI unavailable, daily limit), aCcountable replies with an

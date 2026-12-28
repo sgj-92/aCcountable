@@ -24,7 +24,6 @@ import {
   checksToTick,
   isInbound,
   latestTrend,
-  lineHead,
   newDiary,
   planFoodPlan,
   planInbound,
@@ -315,6 +314,27 @@ async function logDiary(
  * with its foods (read by AI; unchanged lines aren't read again), replacing the day's other
  * not-yet-eaten planned foods, such as a day type's. Foods already eaten stay as they are.
  */
+/**
+ * Claims the day's Food Plan, waiting up to ~40 s for another send of the same day to finish.
+ * A claim older than 2 minutes (a send that died) is taken over. False: still busy, or no table yet.
+ */
+async function claimPlan(db: SupabaseClient, userId: string, date: string): Promise<boolean | null> {
+  for (let tries = 0; tries < 40; tries++) {
+    await db
+      .from('ledger_plan_locks')
+      .delete()
+      .eq('user_id', userId)
+      .eq('date', date)
+      .lt('locked_at', new Date(Date.now() - 120_000).toISOString());
+    const r = await db.from('ledger_plan_locks').insert({ user_id: userId, date });
+    if (!r.error) return true;
+    // Before the migration: carry on without a claim.
+    if (r.error.code === '42P01' || /does not exist|schema cache/i.test(r.error.message)) return null;
+    await new Promise((res) => setTimeout(res, 1000));
+  }
+  return false;
+}
+
 async function applyFoodPlan(
   db: SupabaseClient,
   userId: string,
@@ -322,6 +342,21 @@ async function applyFoodPlan(
   lines: FoodPlanLine[] | null,
 ): Promise<{ meals: number; error?: string; status?: number }> {
   if (lines == null) return { meals: 0 };
+  const claim = await claimPlan(db, userId, date);
+  if (claim === false) return { meals: 0, error: 'Still updating this day’s food plan. Try again shortly.', status: 503 };
+  try {
+    return await applyFoodPlanNow(db, userId, date, lines);
+  } finally {
+    if (claim) await db.from('ledger_plan_locks').delete().eq('user_id', userId).eq('date', date);
+  }
+}
+
+async function applyFoodPlanNow(
+  db: SupabaseClient,
+  userId: string,
+  date: string,
+  lines: FoodPlanLine[],
+): Promise<{ meals: number; error?: string; status?: number }> {
   const [mealsRes, itemsRes, eatenRes, profile] = await Promise.all([
     db.from('plan_meals').select('meal,name,minutes,ledger_line_id,line_text').eq('user_id', userId).eq('date', date),
     db.from('plan_items').select('id,meal,position').eq('user_id', userId).eq('date', date).is('logged_entry_id', null),
@@ -399,8 +434,9 @@ async function applyFoodPlan(
       user_id: userId,
       date,
       meal: m.meal,
-      name: got?.name || was?.name || lineHead(m.line.text) || 'Meal',
-      minutes: clockMinutes(m.line.time) ?? clockMinutes(got?.time) ?? was?.minutes ?? null,
+      name: m.name,
+      // Only a time written in Ledger: a guessed one would reorder the meals.
+      minutes: clockMinutes(m.line.time),
       ledger_line_id: m.line.id,
       // Unread lines (the AI failed) keep no text, so they're read next time.
       line_text: was || got ? m.line.text : null,

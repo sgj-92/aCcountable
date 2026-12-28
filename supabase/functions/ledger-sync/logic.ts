@@ -380,7 +380,7 @@ export interface FoodPlanChanges {
    * Each line still to eat, with the meal slot it fills. `keepFrom`: the slot its foods are in
    * now (the line hasn't changed), else null (read the line).
    */
-  meals: { meal: string; line: FoodPlanLine; keepFrom: string | null }[];
+  meals: { meal: string; line: FoodPlanLine; keepFrom: string | null; name: string }[];
   /** Whether the day's other not-yet-eaten planned foods go (Ledger's plan wins, while it has meals to eat). */
   replaceAll: boolean;
 }
@@ -416,15 +416,17 @@ export function planFoodPlan(
     .sort((a, b) => (a.m != null && b.m != null ? a.m - b.m : a.i - b.i))
     .map((x) => x.l)
     .slice(0, free.length);
+  // Named by where the line is in Ledger's Food Plan: Meal 1, Meal 2… (ticked lines count too).
+  const nameOf = (line: FoodPlanLine) => planMealName(lines.indexOf(line));
   const meals = [
     ...stay.map((line) => {
       const was = rowOf(line)!;
       // A ticked line plans nothing new, even if its words changed; an edited one is read again.
-      return { meal: was.meal, line, keepFrom: line.done || was.line_text === line.text ? was.meal : null };
+      return { meal: was.meal, line, keepFrom: line.done || was.line_text === line.text ? was.meal : null, name: nameOf(line) };
     }),
     ...open.map((line, n) => {
       const was = rowOf(line);
-      return { meal: free[n], line, keepFrom: was && was.line_text === line.text ? was.meal : null };
+      return { meal: free[n], line, keepFrom: was && was.line_text === line.text ? was.meal : null, name: nameOf(line) };
     }),
   ];
   const unchanged =
@@ -432,12 +434,21 @@ export function planFoodPlan(
     meals.every((m) => {
       const was = fromLedger.find((r) => r.meal === m.meal);
       // A line without a time keeps the time read from its words.
-      return m.keepFrom === m.meal && !!was && was.ledger_line_id === m.line.id && (m.line.time == null || was.minutes === clockMinutes(m.line.time));
+      return (
+        m.keepFrom === m.meal &&
+        !!was &&
+        was.ledger_line_id === m.line.id &&
+        was.name === m.name &&
+        was.minutes === clockMinutes(m.line.time)
+      );
     });
   // Only a change to Ledger's lines touches the day's other planned foods, so foods you add in
   // aCcountable afterwards stay until the plan in Ledger changes.
   return { unchanged, meals, replaceAll: open.length > 0 };
 }
+
+/** A Food Plan meal's name: its place in Ledger's list. */
+export const planMealName = (index: number) => `Meal ${index + 1}`;
 
 /** The slots a food plan fills: the person's meals in order, then the remaining keys. */
 export function foodPlanSlots(configured: string[]): string[] {
