@@ -25,6 +25,7 @@ import {
 } from './api';
 import { addDays, today } from './dates';
 import { saveSteps } from './groups';
+import { pushStepsToLedger } from './ledger-push';
 import { supabase } from './supabase';
 import { health, type HealthDay } from './health';
 import {
@@ -126,7 +127,10 @@ export async function connectHealth(): Promise<boolean> {
 export async function syncSteps(): Promise<number> {
   if (!(await healthEnabled())) return 0;
   const steps = await health.steps(7).catch(() => []);
-  if (steps.length) await saveSteps(steps).catch(() => {});
+  if (!steps.length) return 0;
+  const changed = await saveSteps(steps).catch(() => [] as string[]);
+  // Ledger's step challenge: today's goes again each time its count rises.
+  if (changed.length) await pushStepsToLedger(changed).catch(() => {});
   return steps.length;
 }
 

@@ -21,6 +21,18 @@ export async function pushToLedger(snapshot: LedgerSnapshot): Promise<void> {
   lastSent.set(snapshot.date, key);
 }
 
+/**
+ * Days whose steps changed: the server re-sends each day it has sent Ledger before with the new
+ * count (a day never sent goes whole, steps included, when it's next opened).
+ */
+export async function pushStepsToLedger(dates: string[]): Promise<void> {
+  if (notConfigured || !dates.length) return;
+  const { data, error } = await supabase.functions.invoke<{ configured: boolean }>('ledger-sync', {
+    body: { action: 'steps', dates: dates.slice(0, 14) },
+  });
+  if (!error && data && !data.configured) notConfigured = true;
+}
+
 export async function ledgerSyncStatus(): Promise<boolean> {
   const { data, error } = await supabase.functions.invoke<{ configured: boolean }>('ledger-sync', { body: { action: 'status' } });
   return !error && !!data?.configured;

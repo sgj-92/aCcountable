@@ -91,6 +91,8 @@ export interface LedgerSnapshot {
   meals: LedgerMeal[];
   nutrition: LedgerNutrition | null;
   weightKg: number | null;
+  /** The day's steps from Health (filled in by the server from `daily_steps`); null = none recorded. */
+  steps: number | null;
   /** Your coaches' checklist items for the day (daily) and its week (weekly); only when there are any. */
   checklist?: LedgerCheck[];
 }
@@ -172,6 +174,8 @@ export interface SnapshotInput {
   dayType: string | null;
   diaryOnly: boolean;
   weightKg: number | null;
+  /** The day's steps, if known (the server replaces it with what's saved). */
+  steps?: number | null;
   /** A rest day's carb target for the same date, to rate the day's carbs. */
   restCarbsG: number | null;
   /** Coaches' checklist items for the day. */
@@ -263,6 +267,7 @@ export function buildLedgerSnapshot(i: SnapshotInput): LedgerSnapshot {
     meals,
     nutrition,
     weightKg: i.weightKg,
+    steps: i.steps ?? null,
     // Left out with none, so days without a checklist are sent exactly as before.
     ...(checklist.length ? { checklist } : {}),
   };

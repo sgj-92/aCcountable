@@ -72,6 +72,12 @@ describe('ledger sync', () => {
     expect(s.nutrition).toBeNull();
   });
 
+  it('sends the day’s steps, null when there are none', () => {
+    const base = { date, sessions: [], slots: [], food: [], plan: [], isLogged: () => false, gramsFor: () => 0, times: null, target: null, dayType: null, diaryOnly: false, weightKg: null, restCarbsG: null };
+    expect(buildLedgerSnapshot(base).steps).toBeNull();
+    expect(buildLedgerSnapshot({ ...base, steps: 10412 }).steps).toBe(10412);
+  });
+
   it('rates the day\'s carbs against a rest day', () => {
     const base = { restCarbsG: 200, hasTraining: false, diaryOnly: false };
     expect(carbLevel({ ...base, carbsG: 200 })).toBe('low');

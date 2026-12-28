@@ -441,6 +441,35 @@ async function applyFoodPlan(
   return { meals: mealRows.length, error, status };
 }
 
+/** The day's saved step count (what Health gave), or null with none. */
+async function stepsOn(db: SupabaseClient, userId: string, date: string): Promise<number | null> {
+  const r = await db.from('daily_steps').select('steps').eq('user_id', userId).eq('date', date).maybeSingle();
+  return r.data ? Math.round(Number(r.data.steps)) : null;
+}
+
+/**
+ * Days whose steps changed (after Health synced): each day sent before goes again with the new
+ * count. A day never sent is left for the app, which sends it whole when it's next opened.
+ */
+async function sendSteps(db: SupabaseClient, userId: string, dates: string[]) {
+  let sent = 0;
+  for (const date of [...new Set(dates)].filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).slice(0, 14)) {
+    const prev = await db.from('ledger_sync_state').select('last_sent').eq('user_id', userId).eq('date', date).maybeSingle();
+    const last = prev.data?.last_sent as Record<string, unknown> | null;
+    if (!last) continue;
+    const steps = await stepsOn(db, userId, date);
+    if (steps == null || last.steps === steps) continue;
+    const snap = { ...last, steps };
+    const out = await postToLedger(snap);
+    if (!out.ok) return { sent, error: out.error };
+    await db
+      .from('ledger_sync_state')
+      .upsert({ user_id: userId, date, last_sent: snap, updated_at: new Date().toISOString() }, { onConflict: 'user_id,date' });
+    sent++;
+  }
+  return { sent, error: null };
+}
+
 /** Adds the new foods to the day last sent to Ledger and sends it (if aCcountable has sent that day). */
 async function echoDiary(db: SupabaseClient, userId: string, date: string, foods: DiaryFood[], labelOf: (m: string) => string) {
   if (!configured()) return;
@@ -448,7 +477,7 @@ async function echoDiary(db: SupabaseClient, userId: string, date: string, foods
   const last = prev.data?.last_sent as Record<string, unknown> | null;
   // Without a day sent before, the app sends the whole day when it's next opened.
   if (!last) return;
-  const snap = withDiary(last, foods, labelOf);
+  const snap = { ...withDiary(last, foods, labelOf), steps: await stepsOn(db, userId, date) };
   const sent = await postToLedger(snap);
   if (sent.ok) {
     await db
@@ -500,21 +529,28 @@ async function fromApp(raw: string, req: Request) {
   const { data: userData, error: userError } = await userClient.auth.getUser(authHeader.replace(/^Bearer\s+/i, ''));
   if (userError || !userData.user) return json({ error: 'Not signed in' }, 401);
 
-  let body: { action?: string; snapshot?: { v?: number; origin?: string; date?: string } };
+  let body: { action?: string; snapshot?: { v?: number; origin?: string; date?: string; steps?: number | null }; dates?: unknown };
   try {
     body = JSON.parse(raw);
   } catch {
     return json({ error: 'Invalid JSON' }, 400);
   }
   if (body.action === 'status') return json({ configured: configured() });
-  if (body.action !== 'push') return json({ error: 'Unknown action' }, 400);
+  if (body.action !== 'push' && body.action !== 'steps') return json({ error: 'Unknown action' }, 400);
   if (!configured()) return json({ configured: false, sent: false });
+  const db = admin();
+  if (body.action === 'steps') {
+    const dates = Array.isArray(body.dates) ? body.dates.filter((d): d is string => typeof d === 'string') : [];
+    const r = await sendSteps(db, userData.user.id, dates);
+    return r.error ? json({ configured: true, sent: r.sent, error: r.error }, 502) : json({ configured: true, sent: r.sent });
+  }
 
   const snap = body.snapshot;
   if (!snap || snap.v !== 1 || snap.origin !== 'accountable' || !/^\d{4}-\d{2}-\d{2}$/.test(snap.date ?? '')) {
     return json({ error: 'Invalid snapshot' }, 400);
   }
-  const db = admin();
+  // Steps come from what's saved, so a screen opened earlier never sends an older count.
+  snap.steps = await stepsOn(db, userData.user.id, snap.date!);
   const prev = await db.from('ledger_sync_state').select('last_sent').eq('user_id', userData.user.id).eq('date', snap.date!).maybeSingle();
   if (prev.data?.last_sent && JSON.stringify(prev.data.last_sent) === JSON.stringify(snap)) {
     return json({ configured: true, sent: false });

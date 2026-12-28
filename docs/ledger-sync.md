@@ -73,7 +73,8 @@ Sent whenever the day changes in aCcountable (debounced; unchanged days are skip
     "diaryOnly": false,
     "diary": ["Meal 1: Eggs · 2 eggs · 100 g (143 kcal)"]
   },
-  "weightKg": 98.3
+  "weightKg": 98.3,
+  "steps": 10412
 }
 ```
 
@@ -95,6 +96,13 @@ Sent whenever the day changes in aCcountable (debounced; unchanged days are skip
   is dropped unless the meal is done. On a day with a Ledger Food Plan,
   aCcountable sends only those meals and meals with food already logged, no day-type meals.
 - `nutrition` is `null` when there's nothing to report; `weightKg` is `null` when not logged that day.
+- `steps` is the day's step count from Health (as saved in `daily_steps`), or `null` with none.
+  The server fills it in on every send, so an older count is never sent from a screen opened
+  earlier. After a Health sync, the app sends the dates whose count changed
+  (`{ action: "steps", dates }`). The server sends each date it has sent Ledger before again,
+  with the new count; a day never sent goes whole when it's next opened. Today goes again
+  each time its count rises. Ledger takes 0–200,000, replaces the day's Steps record, and
+  leaves it alone for `null`. Steps only go from aCcountable to Ledger.
 - `checklist` (only on days with any items; left out otherwise) is what Shaun's coaches expect
   of him for the day:
 

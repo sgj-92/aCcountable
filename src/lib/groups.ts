@@ -165,14 +165,27 @@ export function groupInviteMessage(name: string, code: string) {
 
 // ───────────── your own numbers, for your groups ─────────────
 
-export async function saveSteps(rows: { date: string; steps: number }[]): Promise<void> {
-  if (!rows.length) return;
+/** Saves Health's daily step counts; returns the dates whose count changed (or is new). */
+export async function saveSteps(rows: { date: string; steps: number }[]): Promise<string[]> {
+  if (!rows.length) return [];
+  const clean = rows.map((r) => ({ date: r.date, steps: Math.min(200000, Math.max(0, Math.round(r.steps))) }));
+  const before = await supabase
+    .from('daily_steps')
+    .select('date,steps')
+    .in(
+      'date',
+      clean.map((r) => r.date),
+    );
+  const had = new Map((before.data ?? []).map((r: { date: string; steps: number }) => [r.date, Number(r.steps)]));
+  const changed = clean.filter((r) => had.get(r.date) !== r.steps);
+  if (!changed.length) return [];
   const at = new Date().toISOString();
   const res = await supabase.from('daily_steps').upsert(
-    rows.map((r) => ({ date: r.date, steps: Math.min(200000, Math.max(0, Math.round(r.steps))), updated_at: at })),
+    changed.map((r) => ({ ...r, updated_at: at })),
     { onConflict: 'user_id,date' },
   );
   if (res.error) throw new Error(res.error.message);
+  return changed.map((r) => r.date);
 }
 
 let published = '';
