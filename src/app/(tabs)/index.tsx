@@ -934,10 +934,11 @@ function WeightTile({ view, date, isToday }: { view: WeekView; date: string; isT
     <Tile
       overline="Weight"
       onPress={() => router.push('/weigh-in')}
-      accessibilityLabel={latest ? `Weight, ${latest.trend.toFixed(1)} kg. ${note.label}. Log weight` : 'Weight. Log your first weigh-in'}>
+      accessibilityLabel={latest ? `Weight, ${latest.weight.toFixed(1)} kg. ${note.label}. Log weight` : 'Weight. Log your first weigh-in'}>
       {latest ? (
         <>
-          <TileValue value={latest.trend.toFixed(1)} unit="kg" />
+          {/* The latest weigh-in, as you'd read it on the scale; the line below is the trend. */}
+          <TileValue value={latest.weight.toFixed(1)} unit="kg" />
           <T variant="footnote" color={note.color} style={{ fontWeight: '600', fontVariant: ['tabular-nums'] }}>
             {note.label}
           </T>
