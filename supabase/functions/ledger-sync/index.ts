@@ -448,16 +448,30 @@ async function stepsOn(db: SupabaseClient, userId: string, date: string): Promis
 }
 
 /**
+ * Ledger reads only `steps` from a day marked `stepsOnly: true`, so a day never sent can get its
+ * steps without its empty lists clearing anything. Off until Ledger's accountableSync with that
+ * flag is deployed: before then Ledger would read the empty lists as a normal day.
+ */
+const STEPS_ONLY_LIVE = false;
+
+/**
  * Days whose steps changed (after Health synced): each day sent before goes again with the new
- * count. A day never sent is left for the app, which sends it whole when it's next opened.
+ * count. A day never sent goes as a steps-only day (once Ledger takes them, see STEPS_ONLY_LIVE),
+ * which isn't kept as the day last sent: the app still sends the whole day when it's next opened.
  */
 async function sendSteps(db: SupabaseClient, userId: string, dates: string[]) {
   let sent = 0;
   for (const date of [...new Set(dates)].filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).slice(0, 14)) {
     const prev = await db.from('ledger_sync_state').select('last_sent').eq('user_id', userId).eq('date', date).maybeSingle();
     const last = prev.data?.last_sent as Record<string, unknown> | null;
-    if (!last) continue;
     const steps = await stepsOn(db, userId, date);
+    if (!last) {
+      if (!STEPS_ONLY_LIVE || steps == null) continue;
+      const out = await postToLedger(stepsOnlyDay(date, steps));
+      if (!out.ok) return { sent, error: out.error };
+      sent++;
+      continue;
+    }
     if (steps == null || last.steps === steps) continue;
     const snap = { ...last, steps };
     const out = await postToLedger(snap);
@@ -468,6 +482,11 @@ async function sendSteps(db: SupabaseClient, userId: string, dates: string[]) {
     sent++;
   }
   return { sent, error: null };
+}
+
+/** A day carrying only its steps: Ledger ignores everything else on it. */
+function stepsOnlyDay(date: string, steps: number) {
+  return { v: 1, origin: 'accountable', date, stepsOnly: true, carbLevel: null, training: [], meals: [], nutrition: null, weightKg: null, steps };
 }
 
 /** Adds the new foods to the day last sent to Ledger and sends it (if aCcountable has sent that day). */

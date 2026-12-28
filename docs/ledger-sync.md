@@ -100,7 +100,10 @@ Sent whenever the day changes in aCcountable (debounced; unchanged days are skip
   The server fills it in on every send, so an older count is never sent from a screen opened
   earlier. After a Health sync, the app sends the dates whose count changed
   (`{ action: "steps", dates }`). The server sends each date it has sent Ledger before again,
-  with the new count; a day never sent goes whole when it's next opened. Today goes again
+  with the new count. A day never sent goes whole when it's next opened. Once Ledger takes
+  `"stepsOnly": true` (switched on with `STEPS_ONLY_LIVE` in the function, after Ledger's
+  accountableSync is deployed), a day never sent also gets its steps straight away, as a day with
+  `stepsOnly: true` (Ledger reads only `steps` from it). That day isn't kept as the day last sent. Today goes again
   each time its count rises. Ledger takes 0–200,000, replaces the day's Steps record, and
   leaves it alone for `null`. Steps only go from aCcountable to Ledger.
 - `checklist` (only on days with any items; left out otherwise) is what Shaun's coaches expect
