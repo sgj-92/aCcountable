@@ -94,8 +94,37 @@ describe('share day as text', () => {
 
   it('says rest day and nothing logged when empty', () => {
     const text = shareDayText({ ...summary, training: [], meals: [], foodCount: 0, eaten: { kcal: 0, protein: 0, carbs: 0, fat: 0 } }, { dateLabel: 'Today', title: 'Rest day' });
-    expect(text).toContain('(2,034 left)');
+    expect(text).not.toContain('kcal (');
     expect(text).toContain('• Rest day');
     expect(text).toContain('🍽️ Food · 0 items\n• Nothing logged');
+  });
+
+  it('shares a written day as written, with water and steps, and no zeros', () => {
+    const empty = { ...summary, meals: [], foodCount: 0, eaten: { kcal: 0, protein: 0, carbs: 0, fat: 0 } };
+    const text = shareDayText(empty, {
+      dateLabel: 'Monday 28 December',
+      title: 'Strength day',
+      note: 'Diary only: not counted',
+      written: '4 Eggs, Smoked Salmon & Iced Latte\n\n- Mandarin & Banana',
+      water: { ml: 1500, target: 2500 },
+      steps: 10412,
+    });
+    expect(text).toBe(
+      [
+        'Monday 28 December · Strength day',
+        '',
+        '💧 Water 1.5 L / 2.5 L',
+        '👟 10,412 steps',
+        '',
+        '🏋️ Training',
+        '• Other · 38 min (+116 kcal)',
+        '',
+        '📝 What I ate',
+        '• 4 Eggs, Smoked Salmon & Iced Latte',
+        '• Mandarin & Banana',
+        '',
+        'Tracked with aCcountable',
+      ].join('\n'),
+    );
   });
 });

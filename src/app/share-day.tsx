@@ -12,7 +12,9 @@ import { useTheme } from '@/hooks/use-theme';
 import { computeWeek, loadWeek } from '@/lib/adaptive';
 import { formatLongDay, isValidISODate, today } from '@/lib/dates';
 import { resolveSlots } from '@/lib/meals';
+import { getSteps } from '@/lib/groups';
 import { shareDaySummary, shareDayText } from '@/lib/share-day';
+import { getWater } from '@/lib/water';
 import { sessionKcalDetail, sessionLabel } from '@/lib/targets';
 
 /** Share a day as one picture: training, food, and calories and macros against the targets. */
@@ -25,6 +27,14 @@ export default function ShareDaySheet() {
   const [copied, setCopied] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
   const { data, error } = useAsync(() => loadWeek(date), `share:${date}`);
+  // Water and steps for the day (left off the picture if they can't be read).
+  const { data: extras } = useAsync(
+    async () => {
+      const [ml, steps] = await Promise.all([getWater(date).catch(() => 0), getSteps(date).catch(() => null)]);
+      return { ml, steps };
+    },
+    `share-extras:${date}`,
+  );
 
   if (!data) return <Screen padTop={false}>{error ? <ErrorText message={error} /> : <Loading />}</Screen>;
 
@@ -58,6 +68,8 @@ export default function ShareDaySheet() {
     title,
     note: diary ? 'Diary only: not counted' : null,
     written: data.notes?.[date] ?? null,
+    water: extras ? { ml: extras.ml, target: profile.water_target_ml } : null,
+    steps: extras?.steps ?? null,
   });
 
   async function shareText() {
@@ -112,6 +124,9 @@ export default function ShareDaySheet() {
             dateLabel={formatLongDay(date)}
             title={title}
             note={diary ? 'Diary only: not counted' : null}
+            written={data.notes?.[date] ?? null}
+            water={extras ? { ml: extras.ml, target: profile.water_target_ml } : null}
+            steps={extras?.steps ?? null}
           />
         </View>
       </View>

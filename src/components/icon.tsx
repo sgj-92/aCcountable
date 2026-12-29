@@ -26,7 +26,10 @@ export type IconName =
   | 'share'
   | 'more'
   | 'people'
-  | 'hand';
+  | 'hand'
+  | 'drop'
+  | 'steps'
+  | 'chevron-down';
 
 export function Icon({
   name,
@@ -60,6 +63,16 @@ export function Icon({
       ) : null}
       {name === 'chevron-left' ? <Path d="M14.5 6l-6 6 6 6" {...p} /> : null}
       {name === 'chevron-right' ? <Path d="M9.5 6l6 6-6 6" {...p} /> : null}
+      {name === 'chevron-down' ? <Path d="M6 9.5l6 6 6-6" {...p} /> : null}
+      {name === 'drop' ? <Path d="M12 3.5c3.2 4 5.5 7.2 5.5 10.2a5.5 5.5 0 0 1-11 0c0-3 2.3-6.2 5.5-10.2z" {...p} /> : null}
+      {name === 'steps' ? (
+        <>
+          <Path d="M8.5 3.5c1.6 0 2.4 1.9 2.4 4.1s-.8 4.4-2.4 4.4-2.4-2.2-2.4-4.4.8-4.1 2.4-4.1z" {...p} />
+          <Circle cx={8.5} cy={15.2} r={1.6} {...p} />
+          <Path d="M15.5 7.5c1.6 0 2.4 1.9 2.4 4.1s-.8 4.4-2.4 4.4-2.4-2.2-2.4-4.4.8-4.1 2.4-4.1z" {...p} />
+          <Circle cx={15.5} cy={19.2} r={1.6} {...p} />
+        </>
+      ) : null}
       {name === 'close' ? <Path d="M6 6l12 12M18 6L6 18" {...p} /> : null}
       {name === 'plus' ? <Path d="M12 5v14M5 12h14" {...p} /> : null}
       {name === 'check' ? <Path d="M5 12.5l4.5 4.5L19 7.5" {...p} /> : null}

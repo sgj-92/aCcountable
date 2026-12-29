@@ -4,7 +4,7 @@ import { BrandMark } from '@/components/brand-mark';
 import { Icon } from '@/components/icon';
 import { fmt, Num } from '@/components/ui';
 import { useTheme } from '@/hooks/use-theme';
-import type { ShareDaySummary } from '@/lib/share-day';
+import { litresText, writtenLines, type ShareDaySummary } from '@/lib/share-day';
 
 /** Width of the picture (points); captured at the screen's pixel ratio. */
 export const SHARE_CARD_WIDTH = 360;
@@ -36,7 +36,14 @@ export function ShareDayCard({
   dateLabel,
   title,
   note,
+  written,
+  water,
+  steps,
 }: {
+  /** The day as written ("As you wrote it"): shown instead of the numbers when nothing's counted. */
+  written?: string | null;
+  water?: { ml: number; target: number } | null;
+  steps?: number | null;
   summary: ShareDaySummary;
   /** e.g. "Wednesday 9 December" */
   dateLabel: string;
@@ -54,6 +61,14 @@ export function ShareDayCard({
     { key: 'C', label: 'Carbs', value: eaten.carbs, target: target.carbs, color: c.carbs },
   ];
   const small = { color: c.text2, fontSize: 13 } as const;
+  const counted = summary.foodCount > 0;
+  const lines = writtenLines(written);
+  const stats = [
+    water && water.ml > 0
+      ? { key: 'water', icon: 'drop' as const, color: c.info, label: 'WATER', value: litresText(water.ml), sub: `of ${litresText(water.target)}`, share: water.ml / water.target }
+      : null,
+    steps != null ? { key: 'steps', icon: 'steps' as const, color: c.good, label: 'STEPS', value: fmt(steps), sub: 'steps', share: null } : null,
+  ].filter((x) => x != null);
   const section = { color: c.text3, fontSize: 11, fontWeight: '700', letterSpacing: 0.8 } as const;
 
   return (
@@ -78,7 +93,8 @@ export function ShareDayCard({
         </View>
       </View>
 
-      {/* Calories */}
+      {/* Calories and macros: only for a day with food counted (no row of zeros). */}
+      {counted ? (
       <View style={{ gap: 8 }}>
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' }}>
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 6 }}>
@@ -99,8 +115,9 @@ export function ShareDayCard({
         <Bar value={eaten.kcal} target={target.kcal} color={c.accent} />
         {note ? <Text style={small}>{note}</Text> : null}
       </View>
+      ) : null}
 
-      {/* Macros */}
+      {counted ? (
       <View style={{ flexDirection: 'row', gap: 14 }}>
         {macros.map((m) => (
           <View key={m.key} style={{ flex: 1, gap: 6 }}>
@@ -113,6 +130,57 @@ export function ShareDayCard({
           </View>
         ))}
       </View>
+      ) : null}
+
+      {/* What I ate, as written: the heart of the picture on a day without calories. */}
+      {!counted && lines.length ? (
+        <View style={{ gap: 10 }}>
+          <Text style={section}>WHAT I ATE</Text>
+          {lines.slice(0, 10).map((l, i) => (
+            <View key={i} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+              <View
+                style={{
+                  width: 24,
+                  height: 24,
+                  borderRadius: 12,
+                  backgroundColor: c.accentBg,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginTop: 1,
+                }}>
+                <Text style={{ color: c.accentText, fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'] }}>{i + 1}</Text>
+              </View>
+              <Text style={{ flex: 1, color: c.text, fontSize: 15, lineHeight: 21, fontWeight: '500' }} numberOfLines={3}>
+                {l}
+              </Text>
+            </View>
+          ))}
+          {lines.length > 10 ? <Text style={small}>+{lines.length - 10} more</Text> : null}
+        </View>
+      ) : null}
+
+      {/* Water and steps */}
+      {stats.length ? (
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          {stats.map((t) => (
+            <View key={t.key} style={{ flex: 1, backgroundColor: c.raised, borderRadius: 18, padding: 14, gap: 4 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Icon name={t.icon} size={15} color={t.color} strokeWidth={2.4} />
+                <Text style={{ color: t.color, fontSize: 11, fontWeight: '800', letterSpacing: 0.8 }}>{t.label}</Text>
+              </View>
+              <Text style={{ color: c.text, fontSize: 22, fontWeight: '800', fontVariant: ['tabular-nums'] }}>{t.value}</Text>
+              {t.share != null ? (
+                <View style={{ gap: 6 }}>
+                  <Text style={small}>{t.sub}</Text>
+                  <Bar value={t.share} target={1} color={t.color} />
+                </View>
+              ) : (
+                <Text style={small}>{t.sub}</Text>
+              )}
+            </View>
+          ))}
+        </View>
+      ) : null}
 
       {/* Training */}
       <View style={{ gap: 8 }}>
@@ -146,6 +214,7 @@ export function ShareDayCard({
       </View>
 
       {/* Food */}
+      {counted || !lines.length ? (
       <View style={{ gap: 10 }}>
         <Text style={section}>
           FOOD{summary.foodCount ? ` · ${summary.foodCount} ITEM${summary.foodCount === 1 ? '' : 'S'}` : ''}
@@ -170,6 +239,7 @@ export function ShareDayCard({
           <Text style={{ color: c.text2, fontSize: 15 }}>Nothing logged</Text>
         )}
       </View>
+      ) : null}
 
       <Text style={{ color: c.text3, fontSize: 11, textAlign: 'center' }}>Tracked with aCcountable</Text>
     </View>

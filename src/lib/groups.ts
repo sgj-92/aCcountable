@@ -165,6 +165,13 @@ export function groupInviteMessage(name: string, code: string) {
 
 // ───────────── your own numbers, for your groups ─────────────
 
+/** A day's steps as saved from Health, or null with none. */
+export async function getSteps(date: string): Promise<number | null> {
+  const r = await supabase.from('daily_steps').select('steps').eq('date', date).maybeSingle();
+  if (r.error) throw new Error(r.error.message);
+  return r.data ? Number(r.data.steps) : null;
+}
+
 /** Saves Health's daily step counts; returns the dates whose count changed (or is new). */
 export async function saveSteps(rows: { date: string; steps: number }[]): Promise<string[]> {
   if (!rows.length) return [];

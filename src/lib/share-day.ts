@@ -90,23 +90,51 @@ export function shareDaySummary(opts: {
 
 const n = (v: number) => Math.round(v).toLocaleString('en-GB');
 
+/** The day as written ("As you wrote it"), one food or meal a line, blank lines dropped. */
+export function writtenLines(written: string | null | undefined): string[] {
+  return (written ?? '')
+    .split('\n')
+    .map((l) => l.replace(/^\s*[-•*]\s*/, '').trim())
+    .filter(Boolean);
+}
+
+/** "1.5 L of 2.5 L" style water, and steps with thousands separators. */
+export function litresText(ml: number): string {
+  return ml < 1000 ? `${Math.round(ml)} ml` : `${(Math.round(ml / 50) * 50) / 1000} L`;
+}
+
 /**
  * The same day as plain text for a message: reads well in iMessage, WhatsApp or an email, with
  * no markup that only some apps render. Adherence-neutral, like the picture.
  */
-export function shareDayText(s: ShareDaySummary, opts: { dateLabel: string; title: string; note?: string | null; written?: string | null }): string {
+export function shareDayText(
+  s: ShareDaySummary,
+  opts: {
+    dateLabel: string;
+    title: string;
+    note?: string | null;
+    written?: string | null;
+    water?: { ml: number; target: number } | null;
+    steps?: number | null;
+  },
+): string {
   const { eaten, target } = s;
   const diff = Math.round(eaten.kcal - target.kcal);
   const vs = diff === 0 ? 'on target' : diff > 0 ? `${n(diff)} over` : `${n(-diff)} left`;
-  const lines = [
-    `${opts.dateLabel} · ${opts.title}`,
-    '',
-    `🔥 ${n(eaten.kcal)} / ${n(target.kcal)} kcal (${vs})`,
-    `Protein ${n(eaten.protein)} / ${n(target.protein)} g`,
-    `Fat ${n(eaten.fat)} / ${n(target.fat)} g`,
-    `Carbs ${n(eaten.carbs)} / ${n(target.carbs)} g`,
-  ];
-  if (opts.note) lines.push(opts.note);
+  const lines = [`${opts.dateLabel} · ${opts.title}`, ''];
+  // With nothing counted, no row of zeros: the day as written (below) says it.
+  if (s.foodCount) {
+    lines.push(
+      `🔥 ${n(eaten.kcal)} / ${n(target.kcal)} kcal (${vs})`,
+      `Protein ${n(eaten.protein)} / ${n(target.protein)} g`,
+      `Fat ${n(eaten.fat)} / ${n(target.fat)} g`,
+      `Carbs ${n(eaten.carbs)} / ${n(target.carbs)} g`,
+    );
+    if (opts.note) lines.push(opts.note);
+  }
+  if (opts.water && opts.water.ml > 0) lines.push(`💧 Water ${litresText(opts.water.ml)} / ${litresText(opts.water.target)}`);
+  if (opts.steps != null) lines.push(`👟 ${n(opts.steps)} steps`);
+  if (lines.length === 2) lines.pop();
   lines.push('', '🏋️ Training');
   if (s.training.length) {
     for (const t of s.training) {
@@ -115,11 +143,12 @@ export function shareDayText(s: ShareDaySummary, opts: { dateLabel: string; titl
   } else {
     lines.push('• Rest day');
   }
-  if (opts.written) lines.push('', '📝 As written', opts.written);
-  if (s.meals.length || !opts.written) lines.push('', `🍽️ Food · ${s.foodCount} item${s.foodCount === 1 ? '' : 's'}`);
+  const written = writtenLines(opts.written);
+  if (written.length) lines.push('', '📝 What I ate', ...written.map((l) => `• ${l}`));
+  if (s.meals.length || !written.length) lines.push('', `🍽️ Food · ${s.foodCount} item${s.foodCount === 1 ? '' : 's'}`);
   if (s.meals.length) {
     for (const m of s.meals) lines.push(`• ${m.title} · ${n(m.kcal)} kcal`, `   ${m.foods.join(', ')}`);
-  } else if (!opts.written) {
+  } else if (!written.length) {
     lines.push('• Nothing logged');
   }
   lines.push('', 'Tracked with aCcountable');
