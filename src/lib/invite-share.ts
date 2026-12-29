@@ -20,7 +20,7 @@ export type ShareResult = 'sent' | 'cancelled' | 'shown';
 /** Shares an invite link (the share sheet; a dialog with the link where there isn't one). */
 export async function shareInvite(code: string, note: string): Promise<ShareResult> {
   const link = inviteLink(code);
-  const message = `I’d like you to ${note} in aCcountable. Open this link to connect (it works once, for 7 days): ${link}\n\nInvite code: ${prettyCode(code)}`;
+  const message = `I’d like you to ${note} in aCcountable. Open this link to connect (it works once, for 7 days): ${link}\n\nAlready in aCcountable? Enter this code in Community → Your people → Enter a code: ${prettyCode(code)}`;
   try {
     if (Platform.OS === 'web' && typeof navigator !== 'undefined' && !('share' in navigator)) throw new Error('no share');
     const r = await Share.share({ message });

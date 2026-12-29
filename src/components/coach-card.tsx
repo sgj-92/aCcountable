@@ -143,6 +143,7 @@ export function PeopleCard({ id = 'profile-people' }: { id?: string } = {}) {
           </Row>
         ))}
         <Button title="Invite someone" icon="＋" onPress={invite} />
+        <Button title="Enter a code" variant="secondary" onPress={() => router.push('/enter-code')} />
         <ErrorText message={error} />
     </CollapsibleSection>
   );

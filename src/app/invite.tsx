@@ -205,6 +205,9 @@ export default function InviteSheet() {
         disabled={!editing && who == null && !target}
         style={{ marginTop: Spacing.md }}
       />
+      {editing ? null : (
+        <Button title="Got a code from them? Enter it" variant="ghost" onPress={() => router.replace('/enter-code')} />
+      )}
     </Screen>
   );
 }
@@ -267,7 +270,7 @@ function InviteMade({
         {line(
           true,
           'You’ll know when they join',
-          'They open the link (or enter the code) and sign in or create a login. You get a notification, and they show in Your people.',
+          'They open the link and sign in or create a login. Already in aCcountable? They can enter the code in Your people → Enter a code. You get a notification, and they show in Your people.',
         )}
       </View>
       <Button title={sent ? 'Send again' : 'Send invite'} variant={sent ? 'secondary' : 'primary'} size="L" onPress={onResend} />
