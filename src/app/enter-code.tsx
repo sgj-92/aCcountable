@@ -9,8 +9,8 @@ import { peekGroupCode } from '@/lib/groups';
 import { registerForPush } from '@/lib/push';
 
 const clean = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
-/** Invite codes (from Invite someone) are 12 characters; group codes are 8. */
-const INVITE_LENGTH = 12;
+/** Invite codes (from Invite someone) are 10 characters, e.g. K7QM-3XPA-WN; group codes are 8. */
+const INVITE_LENGTH = 10;
 const GROUP_LENGTH = 8;
 
 type Found =
@@ -87,10 +87,10 @@ export default function EnterCode() {
         label="Code"
         value={code.length ? prettyCode(code) : ''}
         onChangeText={(v) => {
-          setCode(clean(v).slice(0, INVITE_LENGTH));
+          setCode(clean(v).slice(0, 16));
           setError(null);
         }}
-        placeholder="XXXX-XXXX-XXXX"
+        placeholder="XXXX-XXXX-XX"
         autoCapitalize="characters"
         autoCorrect={false}
         autoFocus
