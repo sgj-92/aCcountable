@@ -50,6 +50,8 @@ export default function DayTypesScreen() {
   const [drafts, setDrafts] = useState<(NewDayType & { include: boolean })[] | null>(null);
   const [notes, setNotes] = useState('');
   const [addToPantry, setAddToPantry] = useState(true);
+  // Off: save just the targets (calories and macros) and training, with no meals planned.
+  const [withMeals, setWithMeals] = useState(true);
   const [describe, setDescribe] = useState('');
   const [describing, setDescribing] = useState(false);
 
@@ -172,9 +174,9 @@ export default function DayTypesScreen() {
     try {
       const start = data.dayTypes.length;
       for (const [i, { include: _include, ...d }] of chosen.entries()) {
-        await saveDayType({ ...d, position: start + i });
+        await saveDayType({ ...d, meals: withMeals ? d.meals : [], position: start + i });
       }
-      if (addToPantry) {
+      if (addToPantry && withMeals) {
         const known = new Set(data.pantry.map((p) => p.name.toLowerCase()));
         const fresh = new Map<string, NewDayType['meals'][number]>();
         for (const d of chosen) for (const f of d.meals) if (!f.pantry_id && !known.has(f.name.toLowerCase())) fresh.set(f.name.toLowerCase(), f);
@@ -234,18 +236,44 @@ export default function DayTypesScreen() {
             {drafts.map((d, i) => (
               <DayTypeCard
                 key={`${d.name}-${i}`}
-                dayType={d}
+                dayType={withMeals ? d : { ...d, meals: [] }}
                 slots={slots}
                 included={d.include}
+                targetsOnly={!withMeals}
                 onToggle={() => setDrafts((all) => (all ?? []).map((x, j) => (j === i ? { ...x, include: !x.include } : x)))}
               />
             ))}
-            <Card style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md }}>
-              <View style={{ flex: 1 }}>
-                <T style={{ fontWeight: '600' }}>Add new foods to my pantry</T>
-                <T variant="footnote">Foods that aren’t in your pantry yet, at these portions.</T>
-              </View>
-              <Switch value={addToPantry} onValueChange={setAddToPantry} trackColor={{ true: c.switchOn, false: c.track }} thumbColor="#FFFFFF" />
+            <Card style={{ gap: Spacing.md }}>
+              <Row gap={Spacing.md}>
+                <View style={{ flex: 1 }}>
+                  <T style={{ fontWeight: '600' }}>Plan meals with it</T>
+                  <T variant="footnote">
+                    {withMeals ? 'Picking the day plans these foods.' : 'Just the calories, macros and training: you choose what to eat.'}
+                  </T>
+                </View>
+                <Switch
+                  accessibilityLabel="Plan meals with it"
+                  value={withMeals}
+                  onValueChange={setWithMeals}
+                  trackColor={{ true: c.switchOn, false: c.track }}
+                  thumbColor="#FFFFFF"
+                />
+              </Row>
+              {withMeals ? (
+                <Row gap={Spacing.md}>
+                  <View style={{ flex: 1 }}>
+                    <T style={{ fontWeight: '600' }}>Add new foods to my pantry</T>
+                    <T variant="footnote">Foods that aren’t in your pantry yet, at these portions.</T>
+                  </View>
+                  <Switch
+                    accessibilityLabel="Add new foods to my pantry"
+                    value={addToPantry}
+                    onValueChange={setAddToPantry}
+                    trackColor={{ true: c.switchOn, false: c.track }}
+                    thumbColor="#FFFFFF"
+                  />
+                </Row>
+              ) : null}
             </Card>
             <T variant="footnote" style={{ paddingHorizontal: 4 }}>
               You can fine-tune any day type after saving: targets, training, foods and portions.
@@ -356,7 +384,10 @@ function DayTypeCard({
   onPress,
   included,
   onToggle,
+  targetsOnly,
 }: {
+  /** Saved without meals: say so instead of "No meals yet". */
+  targetsOnly?: boolean;
   dayType: NewDayType | DayType;
   slots: { key: string; label: string }[];
   onPress?: () => void;
@@ -422,7 +453,7 @@ function DayTypeCard({
             {Math.abs(off) <= 50 ? ', on target.' : ` (${off > 0 ? '+' : '−'}${fmt(Math.abs(off))} vs target): the plan re-balances portions each day.`}
           </T>
         ) : (
-          <T variant="footnote">No meals yet.</T>
+          <T variant="footnote">{targetsOnly ? 'Targets only: no meals planned.' : 'No meals yet.'}</T>
         )}
       </Card>
     </Pressable>

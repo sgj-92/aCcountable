@@ -242,7 +242,17 @@ export default function DayTypeEditor() {
           />
         </Card>
 
-        <Overline>Meals</Overline>
+        <Row style={{ justifyContent: 'space-between' }}>
+          <Overline>Meals · optional</Overline>
+          {meals.length ? (
+            <Button title="Remove all meals" variant="ghost" size="S" onPress={() => setMeals([])} />
+          ) : null}
+        </Row>
+        {meals.length ? null : (
+          <T variant="footnote" style={{ paddingHorizontal: 4 }}>
+            No meals: picking this day sets just the targets and training, and you choose what to eat.
+          </T>
+        )}
         {slots.map((slot) => {
           const rows = meals.map((m, i) => ({ m, i })).filter(({ m }) => m.meal === slot.key);
           return (
