@@ -9,6 +9,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import '@/lib/web-alert';
 import { MenuHost } from '@/components/menu';
 import { SheetClose } from '@/components/sheet';
+import { UpdateBanner } from '@/components/update-banner';
 import { AuthProvider, useAuth } from '@/hooks/use-auth';
 import { ProfileProvider } from '@/hooks/use-profile';
 import { AppThemeProvider, useTheme, useThemeMode } from '@/hooks/use-theme';
@@ -153,6 +154,7 @@ function ThemedNavigation() {
         <ProfileProvider>
           <RootNavigator />
           <MenuHost />
+          <UpdateBanner />
         </ProfileProvider>
       </AuthProvider>
     </ThemeProvider>
