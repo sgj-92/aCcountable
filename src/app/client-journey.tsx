@@ -8,12 +8,14 @@ import { useAsync } from '@/hooks/use-async';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDay, today } from '@/lib/dates';
 import { loadClientJourney } from '@/lib/journey';
+import { useNicknames } from '@/lib/nicknames';
 
 /** A client's Journey, for their coach: read-only, from the date they share from. */
 export default function ClientJourneyScreen() {
   const c = useTheme();
   const params = useLocalSearchParams<{ id: string; name?: string }>();
-  const name = params.name || 'Client';
+  const nick = useNicknames();
+  const name = nick(params.id) || params.name || 'Client';
   const day = today();
   const { data, error, refreshing, refresh } = useAsync(() => loadClientJourney(params.id, day, name), `client-journey:${params.id}:${day}`);
   return (

@@ -13,6 +13,7 @@ import type { ChecklistItem, ChecklistTick, CoachChecklist } from './checklist-l
 import { addDays, startOfWeek, today } from './dates';
 import { normaliseDayType, type DayType } from './day-types';
 import { normalisePlanItem, type PlanItem } from './plans';
+import { loadNicknames, nicknameOf, withNickname } from './nicknames';
 import { supabase } from './supabase';
 import { ratesFromRows, type ActivityRate } from './whoop';
 
@@ -102,7 +103,11 @@ export interface CoachAccess {
   clients: Person[];
 }
 
-export const getAccess = () => call<CoachAccess>({ action: 'access' });
+/** Who you're connected with, with your own names for them (see nicknames). */
+export async function getAccess(): Promise<CoachAccess> {
+  const [a] = await Promise.all([call<CoachAccess>({ action: 'access' }), loadNicknames()]);
+  return { ...a, coaches: a.coaches.map(withNickname), clients: a.clients.map(withNickname) };
+}
 /** `mutual`: you'll see each other's diaries; otherwise they see yours. `from`: they see it from that date (null: all of it). */
 export const createInvite = (opts: { mutual: boolean; kind: Kind; from: string | null }) =>
   call<{ code: string; expiresAt: string }>({ action: 'invite', ...opts });
@@ -262,9 +267,9 @@ export async function myReviewOf(me: string, clientId: string, date: string): Pr
 
 /** Your coaches' reviews of one of your days. */
 export async function reviewsOfMyDay(me: string, date: string): Promise<DayReview[]> {
-  const r = await supabase.from('day_reviews').select(REVIEW_COLUMNS).eq('owner_id', me).eq('date', date).order('updated_at');
+  const [r] = await Promise.all([supabase.from('day_reviews').select(REVIEW_COLUMNS).eq('owner_id', me).eq('date', date).order('updated_at'), loadNicknames()]);
   if (r.error) throw new Error(r.error.message);
-  return (r.data as DayReview[]) ?? [];
+  return ((r.data as DayReview[]) ?? []).map((v) => ({ ...v, coach_name: nicknameOf(v.coach_id) ?? v.coach_name }));
 }
 
 // ───────────── expectations and checklist ─────────────
@@ -282,9 +287,14 @@ export async function saveChecklist(clientId: string, expectations: string, item
 
 /** The checklists for someone's diary that you can see: all of yours, or yours for theirs as a coach. */
 export async function checklistsFor(ownerId: string): Promise<CoachChecklist[]> {
-  const r = await supabase.from('coach_checklists').select(CHECKLIST_COLUMNS).eq('owner_id', ownerId).order('updated_at');
+  const [r] = await Promise.all([supabase.from('coach_checklists').select(CHECKLIST_COLUMNS).eq('owner_id', ownerId).order('updated_at'), loadNicknames()]);
   if (r.error) throw new Error(r.error.message);
-  return ((r.data ?? []) as CoachChecklist[]).map((l) => ({ ...l, items: Array.isArray(l.items) ? l.items : [] }));
+  return ((r.data ?? []) as CoachChecklist[]).map((l) => ({
+    ...l,
+    items: Array.isArray(l.items) ? l.items : [],
+    // Your name for the coach (not for "someone not on aCcountable", whose list is under your own id).
+    coach_name: (l.coach_id !== ownerId && nicknameOf(l.coach_id)) || l.coach_name,
+  }));
 }
 
 /**

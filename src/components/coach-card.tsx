@@ -64,6 +64,10 @@ export function PeopleCard({ id = 'profile-people' }: { id?: string } = {}) {
   function remove(p: Connection) {
     const run = (fn: () => Promise<unknown>) => () => fn().then(load).catch(() => {});
     const options = [
+      {
+        label: 'Rename…',
+        onPress: () => router.push({ pathname: '/rename-person', params: { id: p.id, name: p.name ?? '', email: p.email ?? '' } }),
+      },
       ...(p.seesYours
         ? [
             {
@@ -119,7 +123,7 @@ export function PeopleCard({ id = 'profile-people' }: { id?: string } = {}) {
                   style={{ flex: 1 }}
                 />
               ) : null}
-              <Button title={p.seesYours ? 'Manage' : 'Remove'} variant="ghost" size="S" onPress={() => remove(p)} />
+              <Button title="Manage" variant="ghost" size="S" onPress={() => remove(p)} />
             </Row>
           </View>
         ))}

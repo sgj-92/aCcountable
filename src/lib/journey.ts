@@ -13,6 +13,7 @@ import { getProgram } from './program';
 import { formatDay } from './dates';
 import { supabase } from './supabase';
 import { getActivePlan, listPlanSessions } from './training-plan';
+import { loadNicknames, nicknameOf } from './nicknames';
 
 export { AHEAD_DAYS, BACK_DAYS, rowsToInput, type JourneyRows } from './journey-rows';
 
@@ -96,8 +97,11 @@ export async function loadJourney(today: string): Promise<Journey> {
   const planSessions = plan ? await listPlanSessions(plan.id).catch(() => []) : [];
   const eaten: Record<string, number> = {};
   for (const f of food) eaten[f.date] = (eaten[f.date] ?? 0) + f.kcal;
+  // Your own names for your coaches (see nicknames).
+  await loadNicknames();
+  const named = reviews.map((r) => ({ ...r, coach_name: nicknameOf(r.coach_id) ?? r.coach_name }));
   const input = rowsToInput(
-    { weighIns, sessions, workouts, checkins, reviews, eaten, targets, closed, plan, planSessions, program, dayTypes, assignments, messages },
+    { weighIns, sessions, workouts, checkins, reviews: named, eaten, targets, closed, plan, planSessions, program, dayTypes, assignments, messages },
     today,
   );
   input.checklist = await checklistDays(me, from, today);

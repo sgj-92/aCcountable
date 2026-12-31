@@ -44,6 +44,7 @@ import { unreadForMe, type MessageContext } from "@/lib/messages";
 import { sumTotals } from "@/lib/nutrition";
 import { sessionKcalDetail, sessionLabel } from "@/lib/targets";
 import { weekSummary } from "@/lib/week-summary";
+import { useNicknames } from "@/lib/nicknames";
 
 /**
  * A client's diary, as their coach sees it: the day's target and what they ate, their meals,
@@ -72,7 +73,8 @@ export default function ClientScreen() {
         : loadClientWeek(params.id, date),
     `client:${group ?? ""}:${params.id}:${date}`,
   );
-  const name = params.name || (group ? "Member" : "Client");
+  const nick = useNicknames();
+  const name = nick(params.id) || params.name || (group ? "Member" : "Client");
   // A coach can open the client's Journey (a group member's day has no Journey).
   const screenOptions = {
     title: name,

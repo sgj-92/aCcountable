@@ -12,6 +12,7 @@ import { useKeyboardInset } from '@/hooks/use-keyboard-inset';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDay } from '@/lib/dates';
 import { setOpenConversation } from '@/lib/push';
+import { useNicknames } from '@/lib/nicknames';
 import {
   contextLabel,
   fromMe,
@@ -39,6 +40,8 @@ export default function MessagesScreen() {
   const params = useLocalSearchParams<{ other: string; name?: string; ctx?: string; about?: string }>();
   const me = useAuth().session?.user.id ?? '';
   const other = params.other;
+  // Your own name for them, if you've given them one (a notification brings their own).
+  const nick = useNicknames();
   const [messages, setMessages] = useState<CoachMessage[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [text, setText] = useState('');
@@ -103,7 +106,7 @@ export default function MessagesScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <Stack.Screen options={{ title: params.name || 'Messages' }} />
+      <Stack.Screen options={{ title: nick(other) || params.name || 'Messages' }} />
       <View ref={keyboardRef} style={{ flex: 1, paddingBottom: keyboardInset }}>
         <ScrollView
           // Clears the header, which the screen is laid out under from iOS 26 (the composer is

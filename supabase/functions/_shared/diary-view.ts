@@ -56,6 +56,24 @@ export async function diaryView(db: SupabaseClient, ownerId: string, range: Rang
 }
 
 /** Sends a push notification to each of a person's phones; forgets phones Expo says are gone. */
+/**
+ * The sender as the recipient named them (their nickname for them, in place of the sender's
+ * own name or email), when they've named them.
+ */
+async function withRecipientsName<M extends { title: string; body: string; data: Record<string, unknown> }>(
+  db: SupabaseClient,
+  userId: string,
+  message: M,
+): Promise<M> {
+  const { other, name } = message.data;
+  if (typeof other !== 'string' || typeof name !== 'string' || !name) return message;
+  const nick = await db.from('nicknames').select('name').eq('owner_id', userId).eq('person_id', other).maybeSingle();
+  const n = (nick.data?.name as string | undefined)?.trim();
+  if (!n || n === name) return message;
+  const swap = (s: string) => s.split(name).join(n);
+  return { ...message, title: swap(message.title), body: swap(message.body), data: { ...message.data, name: n } };
+}
+
 export async function pushTo(
   db: SupabaseClient,
   userId: string,
@@ -64,6 +82,7 @@ export async function pushTo(
   const tokens = await db.from('push_tokens').select('token').eq('user_id', userId);
   const list = (tokens.data ?? []).map((t) => t.token as string);
   if (!list.length) return 0;
+  message = await withRecipientsName(db, userId, message);
   const res = await fetch('https://exp.host/--/api/v2/push/send', {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },

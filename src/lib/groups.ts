@@ -9,6 +9,7 @@ import { FunctionsHttpError } from '@supabase/supabase-js';
 import type { Meal } from './api';
 import { COACH_SITE, viewWindow, weekFromView, type ViewResponse } from './coach';
 import { today } from './dates';
+import { loadNicknames, withNickname } from './nicknames';
 import type { Activity } from './nutrition';
 import { supabase } from './supabase';
 
@@ -109,7 +110,10 @@ export interface Board {
   members: BoardMember[];
 }
 
-export const listGroups = () => call<{ groups: Group[] }>({ action: 'list' }).then((r) => r.groups);
+export const listGroups = async () => {
+  const [r] = await Promise.all([call<{ groups: Group[] }>({ action: 'list' }), loadNicknames()]);
+  return r.groups.map((g) => ({ ...g, members: g.members.map((m) => (m.you ? m : withNickname(m))) }));
+};
 export const createGroup = (name: string) =>
   call<{ group: { id: string; name: string; code: string } }>({ action: 'create', name, today: today() }).then((r) => r.group);
 /** `shareHistory`: the group sees everything you've logged; otherwise from today. */
@@ -121,7 +125,10 @@ export const renameGroup = (groupId: string, name: string) => call({ action: 're
 export const replaceGroupCode = (groupId: string) => call<{ code: string }>({ action: 'new-code', groupId }).then((r) => r.code);
 /** From when the group sees your data (null: all of it). */
 export const setGroupShareFrom = (groupId: string, from: string | null) => call({ action: 'share-from', groupId, from });
-export const loadBoard = (groupId: string, date: string) => call<Board>({ action: 'board', groupId, date });
+export const loadBoard = async (groupId: string, date: string) => {
+  const [b] = await Promise.all([call<Board>({ action: 'board', groupId, date }), loadNicknames()]);
+  return { ...b, members: b.members.map((m) => (m.you ? m : withNickname(m))) };
+};
 /** A high five for someone's day (or take it back). */
 export const cheer = (groupId: string, toId: string, date: string, on: boolean) => call({ action: 'cheer', groupId, toId, date, on });
 
