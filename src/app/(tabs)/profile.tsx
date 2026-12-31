@@ -18,7 +18,6 @@ import { AccountsCard } from '@/components/account-switcher';
 import { PeopleCard } from '@/components/coach-card';
 import { HealthRow } from '@/components/health-row';
 import { noteSimpleMode, setSimpleMode, useSimpleMode } from '@/lib/simple-mode';
-import { setWidgetMode, useWidgetMode } from '@/lib/widget-pref';
 import { healthName } from '@/lib/health-sync';
 import { setWhoopEnabled, useWhoopEnabled } from '@/lib/whoop-pref';
 import { useProfile } from '@/hooks/use-profile';
@@ -192,7 +191,6 @@ export default function ProfileScreen() {
   const c = useTheme();
   const whoop = useWhoopEnabled();
   const { mode, setMode } = useThemeMode();
-  const widgetMode = useWidgetMode();
   const { reload: reloadSharedProfile } = useProfile();
   const { data: profile, error: loadError } = useAsync(getProfile, 'profile');
   // The simple version: the phone's copy (kept in step with the profile), shown at once when switched.
@@ -639,25 +637,11 @@ export default function ProfileScreen() {
           </Row>
           {Platform.OS === 'web' ? null : (
             <View style={{ gap: 6 }}>
-              <T variant="footnote">Home-screen widget</T>
-              <Segmented
-                value={widgetMode}
-                onChange={setWidgetMode}
-                options={[
-                  { label: 'Macros', value: 'macros' },
-                  { label: 'Today', value: 'today' },
-                  { label: 'Checklist', value: 'checklist' },
-                ]}
-              />
+              <T variant="footnote" style={{ fontWeight: '600' }}>
+                Home-screen widgets
+              </T>
               <T variant="footnote">
-                {widgetMode === 'today'
-                  ? 'Calories left, today’s training, water, and the day of your training plan.'
-                  : widgetMode === 'checklist'
-                    ? Platform.OS === 'ios'
-                      ? 'Today’s checklist from your coaches. Tick items off right on the widget (iOS 17 or later); they’re saved when you next open aCcountable.'
-                      : 'Today’s checklist from your coaches, with what’s done. Tick items off in the app.'
-                    : 'Calories, protein, fat and carbs against your targets.'}{' '}
-                Add it from the home screen: long-press, Edit, Add Widget, aCcountable.
+                {`Add any of them, as many as you like: long-press the home screen, ${Platform.OS === 'ios' ? 'Edit, Add Widget' : 'Widgets'}, aCcountable.\n• Macros: calories, protein, fat and carbs against your targets.\n• Today: calories left, today’s training, water, and the day of your training plan.\n• Checklist: today’s checklist from your coaches${Platform.OS === 'ios' ? ', ticked off right on the widget (iOS 17 or later)' : ''}.`}
               </T>
             </View>
           )}

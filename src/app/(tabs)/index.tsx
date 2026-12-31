@@ -41,7 +41,6 @@ import { setWaterTarget } from '@/lib/water';
 import { noteSimpleMode, setSimpleMode } from '@/lib/simple-mode';
 import { setTick } from '@/lib/coach';
 import { checklistForWidget, trainingLines, widgetTicks } from '@/lib/widget-logic';
-import { useWidgetMode } from '@/lib/widget-pref';
 import { publishTarget } from '@/lib/groups';
 import { writeFoodToHealth } from '@/lib/health-sync';
 import { useMealsCollapsed, useMealsLayout } from '@/hooks/use-meals-layout';
@@ -480,10 +479,9 @@ function TodayBody({
 
   // Your coaches' expectations and checklists, ticked off for the day (and sent to Ledger).
   const checklist = useDayChecklist(profile.id, date);
-  // Water for the day, and the widget's view (macros, or the day at a glance).
+  // Water for the day (also on the Today widget).
   const water = useWater(date);
   const [waterTarget, setWaterTargetState] = useState(profile.water_target_ml);
-  const widgetMode = useWidgetMode();
 
   // Two-way sync with Ledger: send the day whenever it changes (skipped if not set up).
   const ledgerSnapshot = buildLedgerSnapshot({
@@ -528,7 +526,6 @@ function TodayBody({
     ? JSON.stringify({
         refresh: widgetRefresh,
         checklist: checklistForWidget(checklist.items),
-        mode: widgetMode,
         training: trainingLines(sessions, data.planSessions, date).join('\n'),
         waterMl: water.ml ?? 0,
         waterTarget,

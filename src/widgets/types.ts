@@ -6,9 +6,11 @@ export interface WidgetCheck {
 }
 
 /**
- * What the widget shows. "macros": today's eaten amounts against the day's targets. "today":
- * calories left, the day's training, water and the day of your training plan. "checklist":
- * today's checklist items from coaches, ticked off on the widget (iPhone) or shown (Android).
+ * What a widget shows. There are three widgets, one per view, sharing one layout: "macros"
+ * (the Macros widget): today's eaten amounts against the day's targets. "today" (Today):
+ * calories left, the day's training, water and the day of your training plan. "checklist"
+ * (Checklist): today's checklist items from coaches, ticked off on the widget (iPhone) or
+ * shown (Android).
  */
 export interface MacroWidgetProps {
   mode?: 'macros' | 'today' | 'checklist';
@@ -58,3 +60,10 @@ export interface MacroWidgetHandle {
   /** Receives ticks made on the widget (iPhone), oldest first. */
   onTicks?: (ops: string[]) => void;
 }
+
+/** The widgets, by name (as in app.json), and the view each shows. */
+export const WIDGETS = [
+  { name: 'Macros', mode: 'macros' },
+  { name: 'Today', mode: 'today' },
+  { name: 'Checklist', mode: 'checklist' },
+] as const;

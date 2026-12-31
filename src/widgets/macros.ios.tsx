@@ -17,7 +17,7 @@ import { createWidget, type WidgetEnvironment } from 'expo-widgets';
 
 import { applyWidgetTicks } from '@/lib/widget-checks';
 
-import { EMPTY_MACROS, type MacroWidgetHandle, type MacroWidgetProps } from './types';
+import { EMPTY_MACROS, WIDGETS, type MacroWidgetHandle, type MacroWidgetProps } from './types';
 
 const Macros = (props: MacroWidgetProps, environment: WidgetEnvironment) => {
   'widget';
@@ -299,7 +299,8 @@ const Macros = (props: MacroWidgetProps, environment: WidgetEnvironment) => {
   );
 };
 
-const widget = createWidget<MacroWidgetProps>('Macros', Macros, EMPTY_MACROS);
+// Three widgets (Macros, Today, Checklist), one layout: each is told which view it shows.
+const widgets = WIDGETS.map((w) => ({ mode: w.mode, widget: createWidget<MacroWidgetProps>(w.name, Macros, { ...EMPTY_MACROS, mode: w.mode }) }));
 
 const MacroWidget: MacroWidgetHandle = {
   show(props) {
@@ -307,16 +308,18 @@ const MacroWidget: MacroWidgetHandle = {
     const put = (p: MacroWidgetProps) => {
       const midnight = new Date();
       midnight.setHours(24, 0, 0, 0);
-      widget.updateTimeline([
-        { date: new Date(), props: p },
-        { date: midnight, props: p },
-      ]);
+      for (const { mode, widget } of widgets) {
+        const q = { ...p, mode };
+        widget.updateTimeline([
+          { date: new Date(), props: q },
+          { date: midnight, props: q },
+        ]);
+      }
     };
-    // First collect anything ticked on the widget since the last update, so it isn't lost.
-    widget
-      .getTimeline()
-      .then((entries) => {
-        const ops = entries.flatMap((e) => (e.props as MacroWidgetProps).queued ?? []);
+    // First collect anything ticked on a widget since the last update, so it isn't lost.
+    Promise.all(widgets.map(({ widget }) => widget.getTimeline().catch(() => [])))
+      .then((timelines) => {
+        const ops = timelines.flat().flatMap((e) => (e.props as MacroWidgetProps).queued ?? []);
         if (ops.length) MacroWidget.onTicks?.(ops);
         put({ ...props, queued: [], checklist: applyWidgetTicks(props.checklist ?? [], ops) });
       })

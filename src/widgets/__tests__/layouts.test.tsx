@@ -3,10 +3,21 @@
 import { describe, expect, it, jest } from '@jest/globals';
 
 const layouts: Record<string, (props: unknown, env: unknown) => unknown> = {};
+const initial: Record<string, { mode?: string }> = {};
+const shown: Record<string, { mode?: string }[]> = {};
 jest.mock('expo-widgets', () => ({
-  createWidget: (name: string, layout: (props: unknown, env: unknown) => unknown) => {
+  createWidget: (name: string, layout: (props: unknown, env: unknown) => unknown, props: { mode?: string }) => {
     layouts[name] = layout;
-    return { updateTimeline() {}, updateSnapshot() {} };
+    initial[name] = props;
+    return {
+      updateTimeline(entries: { props: { mode?: string } }[]) {
+        (shown[name] ??= []).push(entries[0].props);
+      },
+      updateSnapshot(p: { mode?: string }) {
+        (shown[name] ??= []).push(p);
+      },
+      getTimeline: () => Promise.resolve([]),
+    };
   },
 }));
 const stub = () => new Proxy({}, { get: () => () => null });
@@ -143,3 +154,25 @@ describe('checklist widget', () => {
     expect(shown).toContain('Drink 2.5 L water');
   });
 });
+
+describe('three widgets', () => {
+  for (const platform of ['ios', 'android'] as const) {
+    it(`${platform}: Macros, Today and Checklist, each with its own view`, async () => {
+      let handle: { show: (p: unknown) => void } | undefined;
+      jest.isolateModules(() => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- each platform's file, fresh
+        handle = require(platform === 'ios' ? '../macros.ios' : '../macros.android').default;
+      });
+      expect(Object.fromEntries(['Macros', 'Today', 'Checklist'].map((n) => [n, initial[n]?.mode]))).toEqual({
+        Macros: 'macros',
+        Today: 'today',
+        Checklist: 'checklist',
+      });
+      for (const k of Object.keys(shown)) delete shown[k];
+      handle!.show(base);
+      await new Promise((r) => setTimeout(r, 0));
+      expect(Object.fromEntries(Object.entries(shown).map(([n, p]) => [n, p[0].mode]))).toEqual({ Macros: 'macros', Today: 'today', Checklist: 'checklist' });
+    });
+  }
+});
+

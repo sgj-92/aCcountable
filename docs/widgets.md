@@ -1,7 +1,7 @@
 # Home-screen widgets
 
-aCcountable has one widget, with three views. Choose which in **Profile → App → Home-screen
-widget** (it's a setting on the phone, so every copy of the widget shows the same view):
+aCcountable has three home-screen widgets. Add any of them, as many as you like, side by side
+(they share one layout, `src/widgets/macros.*.tsx`, and each is told its view):
 
 - **Macros**: today's calories, protein, fat and carbs against the day's targets, with a bar
   for each.
@@ -21,8 +21,11 @@ widget** (it's a setting on the phone, so every copy of the widget shows the sam
   - **Android:** shows the items and what's done; tick them off in the app. (The app can't read
     back taps made on an Android widget while it isn't running.)
 
-The views are part of the widget's layout, which the app hands to the widget each time it
-starts, so new views arrive with an over-the-air update; no new build is needed.
+Each widget's layout is handed over by the app when it starts, so changes to a layout arrive
+with an over-the-air update. Adding a widget (a new entry in `app.json`) needs a new build;
+the deploy workflow starts one when the native fingerprint changes. Before there were three
+widgets, the one Macros widget had a view picked in Profile; on builds with three widgets the
+Macros widget always shows macros.
 
 Water is logged on Today (the Water card: +250 ml, +500 ml, −250). Tap the total to change the
 daily goal (1.5–4 L; 2.5 L to start).
@@ -42,8 +45,9 @@ On iOS that happens on its own; on Android, when the system redraws the widget.
 ## Adding it
 
 - **iPhone:** long-press the home screen → **Edit** → **Add Widget** → search
-  **aCcountable** → Macros.
-- **Android:** long-press the home screen → **Widgets** → **aCcountable** → Macros.
+  **aCcountable** → swipe between Macros, Today and Checklist.
+- **Android:** long-press the home screen → **Widgets** → **aCcountable** → Macros, Today or
+  Checklist.
 
 ## One-time iOS setup (from a Mac)
 

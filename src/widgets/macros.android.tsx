@@ -4,7 +4,7 @@ import { Box, Column, LinearProgressIndicator, Row, Spacer, Text } from '@expo/u
 import { background, cornerRadius, fillMaxSize, fillMaxWidth, height, paddingAll } from '@expo/ui/jetpack-compose/modifiers';
 import { createWidget, type WidgetEnvironment } from 'expo-widgets';
 
-import { EMPTY_MACROS, type MacroWidgetHandle, type MacroWidgetProps } from './types';
+import { EMPTY_MACROS, WIDGETS, type MacroWidgetHandle, type MacroWidgetProps } from './types';
 
 const Macros = (props: MacroWidgetProps, environment: WidgetEnvironment) => {
   'widget';
@@ -175,11 +175,12 @@ const Macros = (props: MacroWidgetProps, environment: WidgetEnvironment) => {
   );
 };
 
-const widget = createWidget<MacroWidgetProps>('Macros', Macros, EMPTY_MACROS);
+// Three widgets (Macros, Today, Checklist), one layout: each is told which view it shows.
+const widgets = WIDGETS.map((w) => ({ mode: w.mode, widget: createWidget<MacroWidgetProps>(w.name, Macros, { ...EMPTY_MACROS, mode: w.mode }) }));
 
 const MacroWidget: MacroWidgetHandle = {
   show(props) {
-    widget.updateSnapshot(props);
+    for (const { mode, widget } of widgets) widget.updateSnapshot({ ...props, mode });
   },
 };
 export default MacroWidget;

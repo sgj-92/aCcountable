@@ -88,6 +88,48 @@
                 "resizeMode": "both",
                 "initialLayout": "src/widgets/macros.android.tsx"
               }
+            },
+            {
+              "name": "Today",
+              "displayName": "Today",
+              "description": "Calories left, today's training, water and the day of your training plan.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "accessoryRectangular"
+                ],
+                "initialLayout": "src/widgets/macros.ios.tsx"
+              },
+              "android": {
+                "targetCellWidth": 2,
+                "targetCellHeight": 2,
+                "minWidth": 110,
+                "minHeight": 110,
+                "resizeMode": "both",
+                "initialLayout": "src/widgets/macros.android.tsx"
+              }
+            },
+            {
+              "name": "Checklist",
+              "displayName": "Checklist",
+              "description": "Today's checklist from your coaches. On iPhone, tick items off right on the widget.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "accessoryRectangular"
+                ],
+                "initialLayout": "src/widgets/macros.ios.tsx"
+              },
+              "android": {
+                "targetCellWidth": 2,
+                "targetCellHeight": 2,
+                "minWidth": 110,
+                "minHeight": 110,
+                "resizeMode": "both",
+                "initialLayout": "src/widgets/macros.android.tsx"
+              }
             }
           ]
         }
