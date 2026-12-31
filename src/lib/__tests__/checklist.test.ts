@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { cadenceLabel, listKey, checklistByDay, checklistDayText, checklistRef, checklistSummary, dayChecklist, daysPerWeek, periodFor, weekDates, type CoachChecklist } from '../checklist-logic';
+import { activeOn, datesLabel, cadenceLabel, listKey, checklistByDay, checklistDayText, checklistRef, checklistSummary, dayChecklist, daysPerWeek, periodFor, weekDates, type CoachChecklist } from '../checklist-logic';
 
 const list: CoachChecklist = {
   owner_id: 'me',
@@ -116,3 +116,34 @@ describe('lists a person adds themselves', () => {
     expect(checklistByDay(lists, [{ coach_id: 'jay', item_id: 'b', period: '2026-12-30' }], '2026-12-30')['2026-12-30']).toEqual({ done: 1, total: 2, extra: 0 });
   });
 });
+
+describe('checklist dates', () => {
+  const dated = (starts_on: string | null, ends_on: string | null): CoachChecklist => ({ ...list, starts_on, ends_on });
+
+  it('applies between its From and To days, inclusive', () => {
+    expect(activeOn(dated(null, null), '2026-01-01')).toBe(true);
+    expect(activeOn(dated('2027-01-04', null), '2027-01-03')).toBe(false);
+    expect(activeOn(dated('2027-01-04', null), '2027-01-04')).toBe(true);
+    expect(activeOn(dated('2027-01-04', '2027-01-31'), '2027-01-31')).toBe(true);
+    expect(activeOn(dated('2027-01-04', '2027-01-31'), '2027-02-01')).toBe(false);
+  });
+
+  it('describes them', () => {
+    const fmt = (d: string) => d.slice(5);
+    expect(datesLabel(dated(null, null), fmt)).toBeNull();
+    expect(datesLabel(dated('2027-01-04', null), fmt)).toBe('From 01-04 · no end date');
+    expect(datesLabel(dated('2027-01-04', '2027-01-31'), fmt)).toBe('01-04 to 01-31');
+    expect(datesLabel(dated(null, '2027-01-31'), fmt)).toBe('Until 01-31');
+  });
+
+  it('leaves a list out of days it does not cover', () => {
+    expect(dayChecklist([dated('2027-01-04', '2027-01-10')], [], '2027-01-11')).toEqual([]);
+    expect(dayChecklist([dated('2027-01-04', '2027-01-10')], [], '2027-01-10').length).toBeGreaterThan(0);
+    const daily = list.items.filter((i) => i.cadence === 'daily');
+    const ticks = daily.map((i) => ({ coach_id: list.coach_id, item_id: i.id, period: '2027-01-08' }));
+    const days = checklistByDay([dated('2027-01-08', '2027-01-09')], ticks, '2027-01-11');
+    expect(Object.keys(days)).toEqual(['2027-01-08', '2027-01-09']);
+    expect(days['2027-01-08']).toMatchObject({ done: daily.length, total: daily.length });
+  });
+});
+

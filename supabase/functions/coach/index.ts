@@ -455,7 +455,7 @@ async function signedIn(user: { id: string; email: string | null }, body: Record
       if (!linked.data) return json({ error: 'You don’t have access to this diary.' }, 403);
       const before = await db
         .from('coach_checklists')
-        .select('expectations,items')
+        .select('expectations,items,starts_on,ends_on')
         .eq('owner_id', r.clientId)
         .eq('coach_id', user.id)
         .eq('added_by', 'coach')
@@ -465,15 +465,26 @@ async function signedIn(user: { id: string; email: string | null }, body: Record
       const saved = await db
         .from('coach_checklists')
         .upsert(
-          { owner_id: r.clientId, coach_id: user.id, added_by: 'coach', expectations: r.expectations, items: r.items, coach_name: who, updated_at: new Date().toISOString() },
+          {
+            owner_id: r.clientId,
+            coach_id: user.id,
+            added_by: 'coach',
+            expectations: r.expectations,
+            items: r.items,
+            coach_name: who,
+            updated_at: new Date().toISOString(),
+            ...(r.startsOn !== undefined ? { starts_on: r.startsOn, ends_on: r.endsOn ?? null } : {}),
+          },
           { onConflict: 'owner_id,coach_id,added_by' },
         )
-        .select('owner_id,coach_id,added_by,expectations,items,coach_name,updated_at')
+        .select('owner_id,coach_id,added_by,expectations,items,coach_name,updated_at,starts_on,ends_on')
         .single();
       if (saved.error) return json({ error: saved.error.message }, 500);
       // Only tell them when something they'd see changed.
       const changed =
-        (before.data?.expectations ?? null) !== r.expectations || JSON.stringify(before.data?.items ?? []) !== JSON.stringify(r.items);
+        (before.data?.expectations ?? null) !== r.expectations ||
+        JSON.stringify(before.data?.items ?? []) !== JSON.stringify(r.items) ||
+        (r.startsOn !== undefined && ((before.data?.starts_on ?? null) !== r.startsOn || (before.data?.ends_on ?? null) !== (r.endsOn ?? null)));
       const sent = changed
         ? await pushTo(db, r.clientId, {
             title: `${who} updated your checklist`,

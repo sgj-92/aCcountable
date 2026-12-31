@@ -131,7 +131,7 @@ export default function JourneyDayScreen() {
           />
         ) : null}
 
-        {!future ? <ChecklistCard lists={checklist.lists} items={checklist.items} onToggle={checklist.toggle} isToday={date === today()} canAdd /> : null}
+        {!future ? <ChecklistCard lists={checklist.active} items={checklist.items} onToggle={checklist.toggle} isToday={date === today()} canAdd /> : null}
 
         <Overline>{future ? 'Planned' : 'The day'}</Overline>
         <Card style={{ gap: Spacing.sm }}>

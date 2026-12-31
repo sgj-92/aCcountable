@@ -79,3 +79,13 @@ Code:
 - `src/components/journey-road.tsx`: the road and cards.
 - `src/components/journey-view.tsx`: the scrolling road, shared by both screens.
 - Screens: `src/app/(tabs)/journey.tsx`, `src/app/client-journey.tsx` and `src/app/journey-day.tsx`.
+
+## Checklist dates
+
+Every checklist (a coach's, or one you added for tasks given in person) has **When**: a From
+day and a To day, or **No end date** (quick picks: 1, 4 or 12 weeks). It shows on Today, the
+widget, Ledger, the coach's review and the Journey only on days within those dates; the last
+day is included. Lists saved before there were dates apply "since it began" until a start date
+is picked. Stored as `coach_checklists.starts_on` / `ends_on` (null: no limit that way).
+Older app versions don't send dates, and the coach function then leaves them as they were.
+

@@ -269,11 +269,14 @@ export async function reviewsOfMyDay(me: string, date: string): Promise<DayRevie
 
 // ───────────── expectations and checklist ─────────────
 
-const CHECKLIST_COLUMNS = 'owner_id,coach_id,added_by,expectations,items,coach_name,updated_at';
+const CHECKLIST_COLUMNS = 'owner_id,coach_id,added_by,expectations,items,coach_name,updated_at,starts_on,ends_on';
+
+/** When a checklist applies: from a day (null: from the start) to a day (null: no end date). */
+export type ChecklistDates = { startsOn: string | null; endsOn: string | null };
 
 /** Sets your expectations and checklist for someone (replacing the last) and notifies them. */
-export async function saveChecklist(clientId: string, expectations: string, items: ChecklistItem[]): Promise<CoachChecklist> {
-  const r = await call<{ checklist: CoachChecklist }>({ action: 'checklist', clientId, expectations, items });
+export async function saveChecklist(clientId: string, expectations: string, items: ChecklistItem[], dates?: ChecklistDates): Promise<CoachChecklist> {
+  const r = await call<{ checklist: CoachChecklist }>({ action: 'checklist', clientId, expectations, items, ...dates });
   return r.checklist;
 }
 
@@ -288,7 +291,14 @@ export async function checklistsFor(ownerId: string): Promise<CoachChecklist[]> 
  * Saves a checklist you added yourself, for tasks a coach gave you in person: `coachId` is a linked
  * coach (who sees it too) or your own id for someone not on aCcountable, named by `coachName`.
  */
-export async function saveOwnChecklist(me: string, coachId: string, coachName: string, expectations: string, items: ChecklistItem[]): Promise<void> {
+export async function saveOwnChecklist(
+  me: string,
+  coachId: string,
+  coachName: string,
+  expectations: string,
+  items: ChecklistItem[],
+  dates: ChecklistDates,
+): Promise<void> {
   const clean = items.filter((i) => i.title.trim()).map((i) => ({ ...i, title: i.title.trim().slice(0, 120) }));
   const r = await supabase.from('coach_checklists').upsert(
     {
@@ -298,6 +308,8 @@ export async function saveOwnChecklist(me: string, coachId: string, coachName: s
       coach_name: coachName.trim().slice(0, 80) || null,
       expectations: expectations.trim().slice(0, 2000) || null,
       items: clean.slice(0, 20),
+      starts_on: dates.startsOn,
+      ends_on: dates.endsOn,
       updated_at: new Date().toISOString(),
     },
     { onConflict: 'owner_id,coach_id,added_by' },

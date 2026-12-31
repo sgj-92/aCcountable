@@ -22,6 +22,7 @@ export function DayField({
   label = 'Day eaten',
   chips = true,
   max,
+  min,
 }: {
   value: string;
   onChange: (date: string) => void;
@@ -30,22 +31,25 @@ export function DayField({
   chips?: boolean;
   /** The latest day it can go to. */
   max?: string;
+  /** The earliest day it can go to. */
+  min?: string;
 }) {
   const c = useTheme();
   const t = today();
+  const blocked = (dir: -1 | 1) => (dir > 0 ? !!max && value >= max : !!min && value <= min);
   const step = (dir: -1 | 1) => (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={dir < 0 ? 'Day before' : 'Day after'}
       onPress={() => onChange(addDays(value, dir))}
-      disabled={dir > 0 && !!max && value >= max}
+      disabled={blocked(dir)}
       hitSlop={4}
       style={({ pressed }) => ({
         width: 44,
         height: 52,
         alignItems: 'center',
         justifyContent: 'center',
-        opacity: pressed || (dir > 0 && !!max && value >= max) ? 0.35 : 1,
+        opacity: pressed || blocked(dir) ? 0.35 : 1,
       })}>
       <Icon name={dir < 0 ? 'chevron-left' : 'chevron-right'} size={20} color={c.accentText} strokeWidth={2.4} />
     </Pressable>

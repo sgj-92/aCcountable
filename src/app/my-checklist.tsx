@@ -2,7 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { ItemsEditor, type Draft } from '@/components/coach-checklist';
+import { DatesEditor, ItemsEditor, type Draft } from '@/components/coach-checklist';
 import { FOOTER_SPACE, Overline, SheetFooter } from '@/components/sheet';
 import { Button, Chip, ErrorText, Field, Loading, Row, Screen, T } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -11,7 +11,8 @@ import { useAuth } from '@/hooks/use-auth';
 import { useTheme } from '@/hooks/use-theme';
 import type { ChecklistItem, CoachChecklist } from '@/lib/checklist-logic';
 import { newItemId } from '@/lib/checklist-logic';
-import { checklistsFor, deleteOwnChecklist, myCoaches, saveOwnChecklist, type Person } from '@/lib/coach';
+import { checklistsFor, deleteOwnChecklist, myCoaches, saveOwnChecklist, type ChecklistDates, type Person } from '@/lib/coach';
+import { today } from '@/lib/dates';
 
 /**
  * Tasks a coach gave you in person, added to track here: for a coach you're linked with (they see
@@ -39,6 +40,7 @@ function Form({ me, coaches, own, initial }: { me: string; coaches: Person[]; ow
   const [name, setName] = useState(existing?.coach_name ?? '');
   const [text, setText] = useState(existing?.expectations ?? '');
   const [rows, setRows] = useState<Draft[]>(() => draftsOf(existing));
+  const [dates, setDates] = useState<ChecklistDates>(() => datesOf(existing));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -49,6 +51,7 @@ function Form({ me, coaches, own, initial }: { me: string; coaches: Person[]; ow
     setName(l?.coach_name ?? '');
     setText(l?.expectations ?? '');
     setRows(draftsOf(l));
+    setDates(datesOf(l));
   }
 
   const someoneElse = who === me;
@@ -63,7 +66,7 @@ function Form({ me, coaches, own, initial }: { me: string; coaches: Person[]; ow
       const items: ChecklistItem[] = rows.map((r) =>
         r.cadence === 'days' ? { id: r.id, title: r.title, cadence: 'days', days: r.days ?? 3 } : { id: r.id, title: r.title, cadence: r.cadence },
       );
-      await saveOwnChecklist(me, who, someoneElse ? name : coach ? nameOf(coach) : name, text, items);
+      await saveOwnChecklist(me, who, someoneElse ? name : coach ? nameOf(coach) : name, text, items, dates);
       router.back();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -114,6 +117,7 @@ function Form({ me, coaches, own, initial }: { me: string; coaches: Person[]; ow
         <View style={{ gap: Spacing.sm }}>
           <ItemsEditor rows={rows} setRows={setRows} />
         </View>
+        <DatesEditor dates={dates} setDates={setDates} />
         <ErrorText message={error} />
         {existing ? <Button title="Remove these tasks" variant="ghost" onPress={remove} disabled={busy} style={{ alignSelf: 'center' }} /> : null}
       </Screen>
@@ -122,6 +126,11 @@ function Form({ me, coaches, own, initial }: { me: string; coaches: Person[]; ow
       </SheetFooter>
     </View>
   );
+}
+
+// A new list starts today with no end date; one saved before there were dates keeps "since it began".
+function datesOf(l: CoachChecklist | null): ChecklistDates {
+  return l ? { startsOn: l.starts_on ?? null, endsOn: l.ends_on ?? null } : { startsOn: today(), endsOn: null };
 }
 
 function draftsOf(l: CoachChecklist | null): Draft[] {

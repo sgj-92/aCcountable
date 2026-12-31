@@ -102,7 +102,16 @@ export interface ChecklistItem {
 }
 
 /** A coach's expectations and checklist as sent by the app, checked: null if it isn't valid. */
-export function checklistInput(body: Record<string, unknown>): { clientId: string; expectations: string | null; items: ChecklistItem[] } | null {
+/** A checklist's From or To date: a 'YYYY-MM-DD' day, null for no limit, or undefined if not sent (left as it was). */
+function dayOrNull(v: unknown): string | null | undefined | false {
+  if (v === undefined) return undefined;
+  if (v === null) return null;
+  return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) ? v : false;
+}
+
+export function checklistInput(
+  body: Record<string, unknown>,
+): { clientId: string; expectations: string | null; items: ChecklistItem[]; startsOn?: string | null; endsOn?: string | null } | null {
   const { clientId } = body;
   if (typeof clientId !== 'string' || !clientId) return null;
   const text = typeof body.expectations === 'string' ? body.expectations.trim() : '';
@@ -130,7 +139,13 @@ export function checklistInput(body: Record<string, unknown>): { clientId: strin
     ids.add(id);
     items.push(n ? { id, title: t, cadence: 'days', days: n } : { id, title: t, cadence: cadence as Cadence });
   }
-  return { clientId, expectations: text || null, items };
+  const startsOn = dayOrNull(body.startsOn);
+  const endsOn = dayOrNull(body.endsOn);
+  if (startsOn === false || endsOn === false) return null;
+  if (startsOn && endsOn && endsOn < startsOn) return null;
+  // Older apps don't send dates: leave them as they were.
+  const dates = startsOn === undefined && endsOn === undefined ? {} : { startsOn: startsOn ?? null, endsOn: endsOn ?? null };
+  return { clientId, expectations: text || null, items, ...dates };
 }
 
 /** A simple check-in in a line: "Eating on plan · Trained (2 sessions)" or "… · Rest day". */

@@ -98,3 +98,18 @@ Deno.test('checkinSummary: a simple check-in in a line', () => {
   assertEquals(checkinSummary(null, false, 0, 'Walked the dog'), 'Trained');
   assertEquals(checkinSummary(null, false, 0, null), 'Checked in');
 });
+
+Deno.test('checklistInput takes From and To dates, or leaves them alone', () => {
+  const base = { clientId: 'c', expectations: '', items: [{ id: 'a1', title: 'Steps', cadence: 'daily' }] };
+  assertEquals(checklistInput(base)?.startsOn, undefined);
+  assertEquals(checklistInput({ ...base, startsOn: '2027-01-04', endsOn: null }), {
+    clientId: 'c',
+    expectations: null,
+    items: [{ id: 'a1', title: 'Steps', cadence: 'daily' }],
+    startsOn: '2027-01-04',
+    endsOn: null,
+  });
+  assertEquals(checklistInput({ ...base, startsOn: '2027-01-04', endsOn: '2027-01-03' }), null);
+  assertEquals(checklistInput({ ...base, startsOn: 'soon' }), null);
+});
+

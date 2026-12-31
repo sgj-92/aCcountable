@@ -54,7 +54,7 @@ export function SimpleToday({
     <>
       {/* Keyed by day: each day's check-in starts from what was saved for it. */}
       <CheckinCard key={date} userId={userId} date={date} isToday={isToday} sessions={sessions} sharedWith={sharedWith} />
-      <ChecklistCard lists={checklist.lists} items={checklist.items} onToggle={checklist.toggle} isToday={isToday} canAdd />
+      <ChecklistCard lists={checklist.active} items={checklist.items} onToggle={checklist.toggle} isToday={isToday} canAdd />
       <DayNotesCard key={`notes-${date}`} userId={userId} date={date} />
       {isToday ? <MessagesCard show="all" /> : null}
       {isToday ? <PeopleYouSeeCard /> : null}

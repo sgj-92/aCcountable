@@ -634,7 +634,7 @@ function TodayBody({
           {[closed ? 'Day closed' : null, diary ? 'Diary only · not counted' : null].filter(Boolean).join(' · ')}
         </T>
       ) : null}
-      <ChecklistCard lists={checklist.lists} items={checklist.items} onToggle={checklist.toggle} isToday={isToday} canAdd />
+      <ChecklistCard lists={checklist.active} items={checklist.items} onToggle={checklist.toggle} isToday={isToday} canAdd />
       <WaterCard
         ml={water.ml}
         target={waterTarget}

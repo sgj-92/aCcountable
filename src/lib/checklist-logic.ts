@@ -32,6 +32,21 @@ export interface CoachChecklist {
   updated_at: string;
   /** 'client': the person added it themselves (tasks given in person). */
   added_by?: 'coach' | 'client';
+  /** The first and last day it applies ('YYYY-MM-DD'); null: no limit that way. */
+  starts_on?: string | null;
+  ends_on?: string | null;
+}
+
+/** Whether a checklist applies on a day (within its From and To dates). */
+export const activeOn = (l: Pick<CoachChecklist, 'starts_on' | 'ends_on'>, date: string) =>
+  (!l.starts_on || l.starts_on <= date) && (!l.ends_on || l.ends_on >= date);
+
+/** "From 4 Jan · no end date", "4 Jan to 31 Jan", "Until 31 Jan"; null when it always applies. */
+export function datesLabel(l: Pick<CoachChecklist, 'starts_on' | 'ends_on'>, fmt: (d: string) => string): string | null {
+  if (!l.starts_on && !l.ends_on) return null;
+  if (!l.ends_on) return `From ${fmt(l.starts_on!)} · no end date`;
+  if (!l.starts_on) return `Until ${fmt(l.ends_on)}`;
+  return `${fmt(l.starts_on)} to ${fmt(l.ends_on)}`;
 }
 
 /** One list per coach and who added it. */
@@ -72,6 +87,7 @@ export function dayChecklist(lists: CoachChecklist[], ticks: ChecklistTick[], da
   const out: DayItem[] = [];
   for (const cadence of ['daily', 'days', 'weekly'] as const) {
     for (const l of lists) {
+      if (!activeOn(l, date)) continue;
       for (const item of l.items ?? []) {
         if (item.cadence !== cadence) continue;
         const period = periodFor(cadence, date);
@@ -126,7 +142,7 @@ export interface ChecklistDay {
  * checklist probably didn't exist) up to and including `today`. Weekly items aren't counted.
  */
 export function checklistByDay(lists: CoachChecklist[], ticks: ChecklistTick[], today: string): Record<string, ChecklistDay> {
-  const items = lists.flatMap((l) => (l.items ?? []).map((item) => ({ coach: l.coach_id, item })));
+  const items = lists.flatMap((l) => (l.items ?? []).map((item) => ({ coach: l.coach_id, item, list: l })));
   const daily = items.filter((i) => i.item.cadence === 'daily');
   const days = items.filter((i) => i.item.cadence === 'days');
   if (!daily.length && !days.length) return {};
@@ -136,8 +152,13 @@ export function checklistByDay(lists: CoachChecklist[], ticks: ChecklistTick[], 
   const first = tickDates.length ? tickDates.reduce((a, b) => (a < b ? a : b)) : today;
   const out: Record<string, ChecklistDay> = {};
   for (let d = first; d <= today; d = addDays(d, 1)) {
-    const has = (i: { coach: string; item: ChecklistItem }) => ticked.has(`${i.coach}|${i.item.id}|${d}`);
-    out[d] = { done: daily.filter(has).length, total: daily.length, extra: days.filter(has).length };
+    // Only lists that applied that day (between their From and To dates).
+    const on = (i: (typeof items)[number]) => activeOn(i.list, d);
+    const has = (i: (typeof items)[number]) => ticked.has(`${i.coach}|${i.item.id}|${d}`);
+    const dayDaily = daily.filter(on);
+    const extra = days.filter(on).filter(has).length;
+    if (!dayDaily.length && !days.some(on)) continue;
+    out[d] = { done: dayDaily.filter(has).length, total: dayDaily.length, extra };
   }
   return out;
 }

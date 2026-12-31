@@ -7,8 +7,11 @@ import { Overline } from '@/components/sheet';
 import { Button, Card, Chip, ErrorText, Field, Row, T } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { DayField } from '@/components/day-field';
 import {
+  activeOn,
   checklistSummary,
+  datesLabel,
   dayChecklist,
   listKey,
   metAim,
@@ -20,7 +23,8 @@ import {
   type CoachChecklist,
   type DayItem,
 } from '@/lib/checklist-logic';
-import { checklistsFor, saveChecklist, setTick, ticksFor } from '@/lib/coach';
+import { checklistsFor, saveChecklist, setTick, ticksFor, type ChecklistDates } from '@/lib/coach';
+import { addDays, formatDay, today } from '@/lib/dates';
 
 /**
  * The checklists on someone's diary and their ticks for a day (and its week). Reloads whenever
@@ -47,7 +51,8 @@ export function useDayChecklist(ownerId: string, date: string) {
     setTicks((all) => (d.done ? all.filter((t) => !key(t)) : [...all, { coach_id: d.coachId, item_id: d.item.id, period: d.period }]));
     setTick(ownerId, d.coachId, d.item.id, d.period, !d.done).catch(load);
   };
-  return { lists, items: dayChecklist(lists, ticks, date), toggle, reload: load };
+  // `active`: the lists that apply on the day (within their From and To dates).
+  return { lists, active: lists.filter((l) => activeOn(l, date)), items: dayChecklist(lists, ticks, date), toggle, reload: load };
 }
 
 function TickRow({ d, onToggle }: { d: DayItem; onToggle?: () => void }) {
@@ -180,6 +185,11 @@ export function ChecklistCard({
                 </T>
               </Pressable>
             ) : null}
+            {l.ends_on ? (
+              <T variant="footnote" style={{ marginTop: -4 }}>
+                {datesLabel(l, formatDay)}
+              </T>
+            ) : null}
             {l.expectations ? <Expectations text={l.expectations} /> : null}
             {daily.length ? (
               <View>
@@ -221,6 +231,65 @@ export function AddOwnChecklist() {
       onPress={() => router.push('/my-checklist')}
     />
   );
+}
+
+/**
+ * When a checklist applies: From a day (or "Since it began" for one set up before there were
+ * dates) To a day, or with no end date.
+ */
+export function DatesEditor({ dates, setDates, who }: { dates: ChecklistDates; setDates: (d: ChecklistDates) => void; who?: string }) {
+  const { startsOn, endsOn } = dates;
+  const t = today();
+  const from = startsOn ?? t;
+  const weeks = (n: number) => addDays(from, n * 7 - 1);
+  const setFrom = (d: string | null) => setDates({ startsOn: d, endsOn: endsOn && d && endsOn < d ? d : endsOn });
+  return (
+    <View style={{ gap: Spacing.md }}>
+      <Overline>When</Overline>
+      {startsOn === null ? (
+        <View style={{ gap: 6 }}>
+          <T variant="footnote">From</T>
+          <Row gap={Spacing.sm} style={{ flexWrap: 'wrap' }}>
+            <Chip label="Since it began" active onPress={() => {}} />
+            <Chip label="Pick a start date" active={false} onPress={() => setFrom(t)} />
+          </Row>
+        </View>
+      ) : (
+        <View style={{ gap: Spacing.sm }}>
+          <DayField label="From" value={startsOn} onChange={setFrom} chips={false} />
+          <Row gap={Spacing.sm} style={{ flexWrap: 'wrap' }}>
+            <Chip label="Today" active={startsOn === t} onPress={() => setFrom(t)} />
+            <Chip label="Tomorrow" active={startsOn === addDays(t, 1)} onPress={() => setFrom(addDays(t, 1))} />
+            <Chip label="Next Monday" active={startsOn === nextMonday(t)} onPress={() => setFrom(nextMonday(t))} />
+          </Row>
+        </View>
+      )}
+      <View style={{ gap: 6 }}>
+        <T variant="footnote">To</T>
+        <Row gap={Spacing.sm} style={{ flexWrap: 'wrap' }}>
+          <Chip label="No end date" active={endsOn === null} onPress={() => setDates({ startsOn, endsOn: null })} />
+          {[1, 4, 12].map((n) => (
+            <Chip key={n} label={n === 1 ? '1 week' : `${n} weeks`} active={endsOn === weeks(n)} onPress={() => setDates({ startsOn, endsOn: weeks(n) })} />
+          ))}
+          <Chip
+            label="Pick an end date"
+            active={endsOn !== null && ![1, 4, 12].some((n) => endsOn === weeks(n))}
+            onPress={() => setDates({ startsOn, endsOn: endsOn ?? weeks(4) })}
+          />
+        </Row>
+      </View>
+      {endsOn !== null ? <DayField label="Last day" value={endsOn} onChange={(d) => setDates({ startsOn, endsOn: d })} chips={false} min={startsOn ?? undefined} /> : null}
+      <T variant="footnote" style={{ paddingHorizontal: 4 }}>
+        {`${who ? `${who} sees these` : 'These show on Today'} ${startsOn ? `from ${formatDay(startsOn)}` : 'from when it began'}${endsOn ? ` to ${formatDay(endsOn)} (the last day)` : ', with no end date'}.`}
+      </T>
+    </View>
+  );
+}
+
+/** The Monday after a day (a week on, if it's a Monday). */
+function nextMonday(date: string): string {
+  const day = new Date(`${date}T12:00:00`).getDay();
+  return addDays(date, ((8 - day) % 7) || 7);
 }
 
 export type Draft = { id: string; title: string; cadence: Cadence; days?: number };
@@ -325,12 +394,14 @@ export function ChecklistEditor({ clientId, clientName, date }: { clientId: stri
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
   const [rows, setRows] = useState<Draft[]>([]);
+  const [dates, setDates] = useState<ChecklistDates>({ startsOn: null, endsOn: null });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
   const start = () => {
     setText(mine?.expectations ?? '');
+    setDates(mine ? { startsOn: mine.starts_on ?? null, endsOn: mine.ends_on ?? null } : { startsOn: today(), endsOn: null });
     setRows(mine?.items.length ? mine.items.map((i) => ({ ...i })) : [{ id: newItemId(), title: '', cadence: 'daily' }]);
     setError(null);
     setSaved(false);
@@ -344,7 +415,7 @@ export function ChecklistEditor({ clientId, clientName, date }: { clientId: stri
       const items: ChecklistItem[] = rows.map((r) =>
         r.cadence === 'days' ? { id: r.id, title: r.title, cadence: 'days', days: r.days ?? 3 } : { id: r.id, title: r.title, cadence: r.cadence },
       );
-      await saveChecklist(clientId, text, items);
+      await saveChecklist(clientId, text, items, dates);
       setEditing(false);
       setSaved(true);
       reload();
@@ -372,6 +443,7 @@ export function ChecklistEditor({ clientId, clientName, date }: { clientId: stri
           <T variant="footnote">Checklist: they tick these off in aCcountable (and Ledger).</T>
           <ItemsEditor rows={rows} setRows={setRows} />
         </View>
+        <DatesEditor dates={dates} setDates={setDates} who={clientName} />
         <ErrorText message={error} />
         <Row gap={Spacing.sm}>
           <Button title="Cancel" variant="secondary" onPress={() => setEditing(false)} style={{ flex: 1 }} />
@@ -422,6 +494,12 @@ export function ChecklistEditor({ clientId, clientName, date }: { clientId: stri
           </T>
         </Pressable>
       </Row>
+      {datesLabel(mine, formatDay) ? (
+        <T variant="footnote" style={{ marginTop: -4 }}>
+          {datesLabel(mine, formatDay)}
+          {activeOn(mine, date) ? '' : ' · not on this day'}
+        </T>
+      ) : null}
       {mine.expectations ? <Expectations text={mine.expectations} /> : null}
       {daily.length ? (
         <View>
