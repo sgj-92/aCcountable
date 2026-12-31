@@ -29,7 +29,8 @@ export type IconName =
   | 'hand'
   | 'drop'
   | 'steps'
-  | 'chevron-down';
+  | 'chevron-down'
+  | 'route';
 
 export function Icon({
   name,
@@ -45,6 +46,13 @@ export function Icon({
   const p = { stroke: color, strokeWidth, fill: 'none', strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
+      {name === 'route' ? (
+        <>
+          <Circle cx={6} cy={19} r={2.2} {...p} />
+          <Circle cx={18} cy={5} r={2.2} {...p} />
+          <Path d="M8.2 19H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.8" {...p} />
+        </>
+      ) : null}
       {name === 'flame' ? (
         <Path d="M12 3.5c.6 3 4.8 5 4.8 9.7a4.8 4.8 0 0 1-9.6 0c0-2.3 1.2-3.7 2.3-4.9.2 1.5.9 2.4 1.9 2.8.4-2.8-.6-5 .6-7.6z" {...p} />
       ) : null}

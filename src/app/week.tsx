@@ -39,7 +39,7 @@ export default function WeekScreen() {
 
   if (!data) {
     return (
-      <Screen>
+      <Screen padTop={false}>
         {stepper}
         {error ? <ErrorText message={error} /> : <Loading />}
       </Screen>
@@ -96,7 +96,7 @@ export default function WeekScreen() {
           : { level: 'info' as const, text: `On course to finish ${fmt(-projectedDiff)} kcal under.` };
 
   return (
-    <Screen refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}>
+    <Screen padTop={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}>
       {stepper}
       <ErrorText message={error} />
 

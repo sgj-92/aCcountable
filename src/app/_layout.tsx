@@ -114,6 +114,8 @@ function RootNavigator() {
         <Stack.Screen name="group" options={{ ...sheet, title: 'Group' }} />
         {/* A client's diary, as their coach sees it (read-only). */}
         <Stack.Screen name="enter-code" options={{ ...sheet, title: 'Enter a code' }} />
+        <Stack.Screen name="journey-day" options={{ ...sheet, title: 'Day' }} />
+        <Stack.Screen name="week" options={{ title: '', headerBackTitle: 'Back', headerShadowVisible: false }} />
         <Stack.Screen name="client" options={{ title: 'Client', headerBackTitle: 'Back' }} />
         <Stack.Screen name="messages" options={{ title: 'Messages', headerBackTitle: 'Back' }} />
       </Stack.Protected>

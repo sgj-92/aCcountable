@@ -10,7 +10,7 @@ accountable to a client, say) without logging food and calories.
   what you ate) and Training (sessions logged with **Log training**, or imported from Apple
   Health / Health Connect, or **Rest day**, plus an optional note). **Share check-in** saves
   it. A coach's checklist, messages and the people you see still show below.
-- **Plan and Week tabs are hidden.** Community and Profile stay.
+- **The Plan tab is hidden.** Journey, Community and Profile stay (Week is a screen opened from Journey).
 - **Who sees it:** everyone you share with (Profile → Your people). If someone already shares
   with you (your client), **Invite someone** lists them first: one tap shares back, no invite
   needed, and they get a notification. They get a notification

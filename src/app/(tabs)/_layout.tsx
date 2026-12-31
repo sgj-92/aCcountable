@@ -6,7 +6,7 @@ import { useSimpleMode } from '@/lib/simple-mode';
 export default function TabsLayout() {
   const c = useTheme();
   const { scheme } = useThemeMode();
-  // The simple version has no plan or week to look at.
+  // The simple version has no plan to look at.
   const simple = useSimpleMode();
   return (
     <NativeTabs
@@ -29,9 +29,9 @@ export default function TabsLayout() {
         <NativeTabs.Trigger.Label>Plan</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="list.bullet.clipboard" md="checklist" />
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="week" hidden={simple}>
-        <NativeTabs.Trigger.Label>Week</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="calendar" md="calendar_month" />
+      <NativeTabs.Trigger name="journey">
+        <NativeTabs.Trigger.Label>Journey</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf={{ default: 'map', selected: 'map.fill' }} md="route" />
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="community">
         <NativeTabs.Trigger.Label>Community</NativeTabs.Trigger.Label>
