@@ -31,16 +31,26 @@ function VerdictPill({ verdict }: { verdict: Verdict }) {
 }
 
 /**
- * Coach's view of someone's day: review it (a verdict and an optional comment), which notifies
- * them. Reviewing again replaces the earlier review.
+ * Coach's view of someone's day: review it with a verdict, a comment, or both, which notifies
+ * them. Reviewing again replaces the earlier review. `startEditing`: open the form straight away.
  */
-export function ReviewDayCard({ clientId, clientName, date }: { clientId: string; clientName: string; date: string }) {
+export function ReviewDayCard({
+  clientId,
+  clientName,
+  date,
+  startEditing = false,
+}: {
+  clientId: string;
+  clientName: string;
+  date: string;
+  startEditing?: boolean;
+}) {
   const c = useTheme();
   const colourOf = useVerdictColour();
   const { session } = useAuth();
   const me = session?.user.id ?? '';
   const [review, setReview] = useState<DayReview | null | undefined>(undefined);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(startEditing);
   const [verdict, setVerdict] = useState<Verdict | null>(null);
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
@@ -65,8 +75,9 @@ export function ReviewDayCard({ clientId, clientName, date }: { clientId: string
     };
   }, [me, clientId, date]);
 
+  const canSend = !!verdict || !!comment.trim();
   async function send() {
-    if (!verdict) return;
+    if (!canSend) return;
     setBusy(true);
     setError(null);
     try {
@@ -95,7 +106,7 @@ export function ReviewDayCard({ clientId, clientName, date }: { clientId: string
             </T>
           </Pressable>
         </Row>
-        <VerdictPill verdict={review.verdict} />
+        {review.verdict ? <VerdictPill verdict={review.verdict} /> : null}
         {review.comment ? <T>{review.comment}</T> : null}
         <Row gap={6}>
           <Icon name="check" size={14} color={c.good} strokeWidth={2.6} />
@@ -109,7 +120,7 @@ export function ReviewDayCard({ clientId, clientName, date }: { clientId: string
     <Card style={{ gap: Spacing.md }}>
       <Overline>{review ? 'Change your review' : 'Review this day'}</Overline>
       <T variant="footnote">
-        {clientName} gets a notification with your verdict{comment.trim() ? ' and comment' : ''}, and sees it on {formatDay(date)} in their diary.
+        Pick a verdict, write a comment, or both. {clientName} gets a notification and sees it on {formatDay(date)} in their diary and on their Journey.
       </T>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm }}>
         {ORDER.map((v) => {
@@ -120,7 +131,7 @@ export function ReviewDayCard({ clientId, clientName, date }: { clientId: string
               key={v}
               accessibilityRole="radio"
               accessibilityState={{ checked: on }}
-              onPress={() => setVerdict(v)}
+              onPress={() => setVerdict(on ? null : v)}
               style={({ pressed }) => ({
                 flexGrow: 1,
                 flexBasis: '45%',
@@ -140,7 +151,7 @@ export function ReviewDayCard({ clientId, clientName, date }: { clientId: string
         })}
       </View>
       <Field
-        label="Comment (optional)"
+        label={verdict ? 'Comment (optional)' : 'Comment'}
         value={comment}
         onChangeText={setComment}
         multiline
@@ -150,12 +161,23 @@ export function ReviewDayCard({ clientId, clientName, date }: { clientId: string
       />
       <ErrorText message={error} />
       <Row gap={Spacing.sm}>
-        {review ? <Button title="Cancel" variant="secondary" onPress={() => setEditing(false)} style={{ flex: 1 }} /> : null}
+        {review ? (
+          <Button
+            title="Cancel"
+            variant="secondary"
+            onPress={() => {
+              setEditing(false);
+              setVerdict(review.verdict);
+              setComment(review.comment ?? '');
+            }}
+            style={{ flex: 1 }}
+          />
+        ) : null}
         <Button
-          title={review ? 'Update review' : 'Send review'}
+          title={review ? 'Update' : verdict ? 'Send review' : 'Send comment'}
           onPress={send}
           loading={busy}
-          disabled={!verdict}
+          disabled={!canSend}
           style={{ flex: review ? 1 : undefined }}
         />
       </Row>
@@ -192,10 +214,10 @@ export function CoachReviews({ date }: { date: string }) {
             <Row gap={Spacing.sm}>
               <Icon name="person" size={18} color={c.training} />
               <T style={{ fontWeight: '600', flexShrink: 1 }} numberOfLines={1}>
-                {who} reviewed this day
+                {r.verdict ? `${who} reviewed this day` : `${who} commented`}
               </T>
             </Row>
-            <VerdictPill verdict={r.verdict} />
+            {r.verdict ? <VerdictPill verdict={r.verdict} /> : null}
             {r.comment ? <T>{r.comment}</T> : null}
             <Button
               title="Reply"

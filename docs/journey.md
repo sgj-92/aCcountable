@@ -8,7 +8,7 @@ The Journey tab (where the Week tab was) shows your progress as a winding road.
 - **Ahead** (dashed road): days your training plan has sessions on, up to the plan's end, plus days your program or day types plan, up to 4 weeks ahead. Each shows its phase and plan week.
 - **The road's shape** (`src/lib/journey-layout.ts`) is built from sections: straights, long sweeps, gentle meanders, tight zig-zags and hairpins. Stops sit at different positions across the width, rows are as tall as their card needs, and the road is a smooth spline between stops. Each card sits on whichever side has room. On narrow phones, stops keep far enough from the centre for a readable card. The shape is seeded from the journey's start date, so it's the same each time you open it.
 - **Signposts:** the start (with starting weight), each new month, each plan phase (name, focus, length), every 2 kg from your starting weight, and the plan's finish line.
-- **Stop colours:** green, amber or red from the coach's latest verdict; without one, from your own ratings.
+- **Stop colours:** from the coach's latest verdict if there is one (a comment without a verdict doesn't change the colour). Otherwise from your own ratings: green when everything was on plan, red only when everything was off, and amber for anything in between (e.g. Mostly + Low effort). Training that didn't happen doesn't change the colour.
 - **Rate & details** lets you rate your food and effort (On plan / Mostly / Off plan, Full / Some / Low effort). Ratings are stored in `day_checkins` (`eating`, and `effort`, added in migration 20270101000000). Nobody is notified. The day sheet also shows the coach's comments and planned sessions (tap one to open it), and opens that day's diary.
 - **Week** is now a screen: the This week button at the top of Journey, or the week strip on Today.
 
@@ -29,7 +29,21 @@ On a client's screen, **Journey** (top right) opens their road. It's read-only, 
 - Nothing before the date the client shares from is shown (a note under the stats says when that is).
 - Of the coach verdicts, it includes only your own.
 
-Tapping **Open day** on a day goes to that day on the client's screen, where you can review it. Group members' screens have no Journey.
+Each opened day has two buttons:
+
+- **Comment** opens a sheet to leave a comment, a verdict, or both. The client is notified and sees it straight away: on that day in their diary, and on their Journey (💬 for a comment, 📣 for a verdict).
+- **Open day** goes to that day on the client's screen.
+
+A comment doesn't need a verdict (`day_reviews.verdict` is nullable since migration 20270103000000; a review needs one or both). Group members' screens have no Journey.
+
+## Check-in reminders for coaches
+
+On a client's screen, **Remind me to check in** sets a notification on your phone: pick a time (13:00, 18:00, 20:30, 21:30 or your own) and the days (every day, weekdays, or any days you tick). Tapping the notification opens the client's day, ready to comment or give a verdict.
+
+- Reminders are saved in `coach_reminders`, one per coach and client. Only the coach can read or change them, and only while still linked to the client.
+- Each of the coach's phones schedules them as repeating local notifications (daily, or weekly per day), whenever the app opens and on every change. A reminder for someone who's no longer a client drops off at the next reschedule.
+- The time is the phone's local time. The web app saves the reminder, but only the phone app notifies.
+- Code: `src/lib/coach-reminder-logic.ts` (tested in `src/lib/__tests__/coach-reminder.test.ts`), `src/lib/coach-reminders.ts`, `src/lib/coach-reminder-schedule.ts`, `src/app/checkin-reminder.tsx`, `src/components/checkin-reminder-row.tsx`.
 
 Code:
 

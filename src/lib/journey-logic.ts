@@ -27,7 +27,8 @@ export interface JourneyPlanned extends JourneyTraining {
 }
 
 export interface JourneyReview {
-  verdict: Verdict;
+  /** Null for a comment without a verdict. */
+  verdict: Verdict | null;
   coach: string | null;
   comment: string | null;
 }
@@ -129,13 +130,17 @@ export const hasContent = (d: JourneyDay) =>
   d.closed;
 
 /** How the day went, for the colour of its stop: the coach's view first, then your own. */
+/**
+ * A day's colour: the coach's latest verdict if there is one; otherwise your own ratings, green
+ * when everything was on plan, red only when everything was off, and amber for anything between.
+ */
 export function dayTone(d: Pick<JourneyDay, 'reviews' | 'food' | 'effort'>): 'good' | 'mixed' | 'off' | null {
-  const v = d.reviews[d.reviews.length - 1]?.verdict;
+  const v = [...d.reviews].reverse().find((r) => r.verdict)?.verdict;
   if (v) return v === 'great' || v === 'good' ? 'good' : v === 'mixed' ? 'mixed' : 'off';
   const own = [d.food, d.effort].filter((x): x is Mood => x != null);
   if (!own.length) return null;
   if (own.every((x) => x === 'on')) return 'good';
-  if (own.some((x) => x === 'off') && !own.some((x) => x === 'on')) return 'off';
+  if (own.every((x) => x === 'off')) return 'off';
   return 'mixed';
 }
 

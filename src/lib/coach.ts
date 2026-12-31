@@ -231,7 +231,8 @@ export interface DayReview {
   owner_id: string;
   coach_id: string;
   date: string;
-  verdict: Verdict;
+  /** Null for a comment without a verdict. */
+  verdict: Verdict | null;
   comment: string | null;
   coach_name: string | null;
   created_at: string;
@@ -241,7 +242,8 @@ export interface DayReview {
 const REVIEW_COLUMNS = 'id,owner_id,coach_id,date,verdict,comment,coach_name,created_at,updated_at';
 
 /** Reviews your day (replacing your earlier review of it) and notifies them. */
-export async function sendDayReview(clientId: string, date: string, verdict: Verdict, comment: string): Promise<DayReview> {
+/** Review a client's day: a verdict, a comment, or both (they're notified). */
+export async function sendDayReview(clientId: string, date: string, verdict: Verdict | null, comment: string): Promise<DayReview> {
   const r = await call<{ review: DayReview }>({ action: 'review', clientId, date, verdict, comment });
   return r.review;
 }

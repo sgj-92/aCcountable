@@ -15,6 +15,7 @@ import { ProfileProvider } from '@/hooks/use-profile';
 import { AppThemeProvider, useTheme, useThemeMode } from '@/hooks/use-theme';
 import { getAccess, takePendingInviteCode } from '@/lib/coach';
 import { takePendingGroupCode } from '@/lib/groups';
+import { syncCoachReminders } from '@/lib/coach-reminders';
 import { registerForPush, useNotificationTaps } from '@/lib/push';
 
 SplashScreen.preventAutoHideAsync();
@@ -69,7 +70,11 @@ function RootNavigator() {
   useEffect(() => {
     if (!userId) return;
     getAccess()
-      .then((a) => registerForPush(a.coaches.length + a.clients.length > 0))
+      .then((a) => {
+        registerForPush(a.coaches.length + a.clients.length > 0);
+        // Check-in reminders for the people you coach, scheduled on this phone.
+        syncCoachReminders(a.clients);
+      })
       .catch(() => registerForPush(false));
   }, [userId]);
 
@@ -115,6 +120,8 @@ function RootNavigator() {
         {/* A client's diary, as their coach sees it (read-only). */}
         <Stack.Screen name="enter-code" options={{ ...sheet, title: 'Enter a code' }} />
         <Stack.Screen name="journey-day" options={{ ...sheet, title: 'Day' }} />
+        <Stack.Screen name="review-day" options={{ ...sheet, title: 'Comment' }} />
+        <Stack.Screen name="checkin-reminder" options={{ ...sheet, title: 'Check-in reminder' }} />
         <Stack.Screen name="week" options={{ title: '', headerBackTitle: 'Back', headerShadowVisible: false }} />
         <Stack.Screen name="client" options={{ title: 'Client', headerBackTitle: 'Back' }} />
         <Stack.Screen name="client-journey" options={{ title: 'Journey', headerBackTitle: 'Back' }} />

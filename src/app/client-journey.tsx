@@ -31,8 +31,10 @@ export default function ClientJourneyScreen() {
             </T>
           ) : null
         }
-        dayAction="Open day"
-        onDayAction={(date) => router.push({ pathname: '/client', params: { id: params.id, name, date } })}
+        dayActions={[
+          { label: 'Comment', run: (date) => router.push({ pathname: '/review-day', params: { id: params.id, name, date } }) },
+          { label: 'Open day', run: (date) => router.push({ pathname: '/client', params: { id: params.id, name, date } }) },
+        ]}
         footer={(plan) => (plan ? `The end of ${name}’s plan.` : `${name} has no training plan ahead yet.`)}
       />
     </View>

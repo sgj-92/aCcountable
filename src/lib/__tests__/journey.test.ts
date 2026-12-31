@@ -85,7 +85,7 @@ describe('journey', () => {
   it('colours a day by the coach first, then your own rating', () => {
     expect(dayTone({ reviews: [{ verdict: 'mixed', coach: 'Sam', comment: null }], food: 'on', effort: 'on' })).toBe('mixed');
     expect(dayTone({ reviews: [], food: 'on', effort: 'on' })).toBe('good');
-    expect(dayTone({ reviews: [], food: 'off', effort: 'mostly' })).toBe('off');
+    expect(dayTone({ reviews: [], food: 'off', effort: 'mostly' })).toBe('mixed');
     expect(dayTone({ reviews: [], food: 'on', effort: 'off' })).toBe('mixed');
     expect(dayTone({ reviews: [], food: null, effort: null })).toBeNull();
   });
@@ -145,5 +145,16 @@ describe('journey', () => {
     expect(input.dayTypes).toEqual({ '2026-12-02': ['Long run'] });
     expect(input.targets).toEqual({ '2026-12-02': 2200 });
     expect(input.closed).toEqual(['2026-12-02']);
+  });
+
+  it('is amber for a mixed day, red only when everything was off, and skips verdict-less comments', () => {
+    const r = (food: 'on' | 'mostly' | 'off' | null, effort: 'on' | 'mostly' | 'off' | null) => dayTone({ reviews: [], food, effort });
+    expect(r('mostly', 'off')).toBe('mixed');
+    expect(r('on', 'off')).toBe('mixed');
+    expect(r('off', 'off')).toBe('off');
+    expect(r('off', null)).toBe('off');
+    expect(r('on', 'on')).toBe('good');
+    expect(dayTone({ reviews: [{ verdict: 'great', coach: 'Sam', comment: null }, { verdict: null, coach: 'Sam', comment: 'Nice' }], food: 'off', effort: 'off' })).toBe('good');
+    expect(dayTone({ reviews: [{ verdict: null, coach: 'Sam', comment: 'Nice' }], food: 'mostly', effort: 'off' })).toBe('mixed');
   });
 });

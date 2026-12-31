@@ -389,8 +389,8 @@ async function signedIn(user: { id: string; email: string | null }, body: Record
         .single();
       if (saved.error) return json({ error: saved.error.message }, 500);
       const sent = await pushTo(db, r.clientId, {
-        title: `${who} reviewed your day`,
-        body: `${VERDICTS[r.verdict]} · ${shortDay(r.date)}${r.comment ? `: ${r.comment}` : ''}`,
+        title: r.verdict ? `${who} reviewed your day` : `${who} commented on your day`,
+        body: r.verdict ? `${VERDICTS[r.verdict]} · ${shortDay(r.date)}${r.comment ? `: ${r.comment}` : ''}` : `${shortDay(r.date)}: ${r.comment}`,
         data: { type: 'review', date: r.date, other: user.id, name: who },
       });
       return json({ review: saved.data, sent });

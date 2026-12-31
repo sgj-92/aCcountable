@@ -89,9 +89,13 @@ export default function JourneyDayScreen() {
               <Card key={i} style={{ gap: 4 }}>
                 <Row style={{ justifyContent: 'space-between' }}>
                   <T style={{ fontWeight: '700' }}>{r.coach ?? 'Your coach'}</T>
-                  <Text style={{ color: r.verdict === 'great' || r.verdict === 'good' ? c.good : r.verdict === 'mixed' ? c.warn : c.alert, fontWeight: '800' }}>
-                    {VERDICT_LABEL[r.verdict]}
-                  </Text>
+                  {r.verdict ? (
+                    <Text style={{ color: r.verdict === 'great' || r.verdict === 'good' ? c.good : r.verdict === 'mixed' ? c.warn : c.alert, fontWeight: '800' }}>
+                      {VERDICT_LABEL[r.verdict]}
+                    </Text>
+                  ) : (
+                    <Text style={{ color: c.accentText, fontWeight: '800' }}>Comment</Text>
+                  )}
                 </Row>
                 {r.comment ? <T>{r.comment}</T> : null}
               </Card>

@@ -91,6 +91,12 @@ export function useNotificationTaps(enabled: boolean) {
         Notifications.clearLastNotificationResponse();
         return;
       }
+      // Your reminder to check in with someone you coach: open their day (today).
+      if (d?.type === 'coach-checkin' && typeof d.other === 'string') {
+        router.push({ pathname: '/client', params: { id: d.other, name: typeof d.name === 'string' ? d.name : '' } });
+        Notifications.clearLastNotificationResponse();
+        return;
+      }
       // Someone you see checked in for the day (simple version): open their day.
       if (d?.type === 'checkin' && typeof d.other === 'string' && typeof d.date === 'string') {
         router.push({ pathname: '/client', params: { id: d.other, name: typeof d.name === 'string' ? d.name : '', date: d.date } });

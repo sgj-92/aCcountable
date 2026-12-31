@@ -186,10 +186,10 @@ function DayHead({ day, open }: { day: JourneyDay; open: boolean }) {
 }
 
 /** A round badge: food, effort, the coach's verdict or a missed session, coloured by how it went. */
-function Badge({ glyph, tone }: { glyph: string; tone: 'good' | 'mixed' | 'off' }) {
+function Badge({ glyph, tone }: { glyph: string; tone: 'good' | 'mixed' | 'off' | 'note' }) {
   const c = useTheme();
-  const bg = { good: c.goodBg, mixed: c.warnBg, off: c.alertBg }[tone];
-  const fg = { good: c.good, mixed: c.warn, off: c.alert }[tone];
+  const bg = { good: c.goodBg, mixed: c.warnBg, off: c.alertBg, note: c.accentBg }[tone];
+  const fg = { good: c.good, mixed: c.warn, off: c.alert, note: c.accentText }[tone];
   return (
     <View style={{ width: 26, height: 22, borderRadius: 11, backgroundColor: bg, borderWidth: 1.5, borderColor: fg, alignItems: 'center', justifyContent: 'center' }}>
       <Text style={{ fontSize: 11 }}>{glyph}</Text>
@@ -215,7 +215,7 @@ function CompactDay({ day }: { day: JourneyDay }) {
         <View style={{ flexDirection: 'row', gap: 4, marginTop: 1 }}>
           {day.food ? <Badge glyph="🍽" tone={moodTone(day.food)} /> : null}
           {day.effort ? <Badge glyph="💪" tone={moodTone(day.effort)} /> : null}
-          {review ? <Badge glyph="📣" tone={verdictTone(review.verdict)} /> : null}
+          {review ? <Badge glyph={review.verdict ? '📣' : '💬'} tone={review.verdict ? verdictTone(review.verdict) : 'note'} /> : null}
           {missed ? <Badge glyph="⏭️" tone="off" /> : null}
         </View>
       ) : null}
@@ -223,14 +223,20 @@ function CompactDay({ day }: { day: JourneyDay }) {
   );
 }
 
-function DayCard({ day, action, onAction }: { day: JourneyDay; action?: string; onAction?: () => void }) {
+/** A button on an opened day; the first is the main one. */
+export interface DayAction {
+  label: string;
+  onPress: () => void;
+}
+
+function DayCard({ day, actions = [], own }: { day: JourneyDay; actions?: DayAction[]; own?: boolean }) {
   const c = useTheme();
   const future = day.when === 'future';
   const missed = missedOn(day);
   const training = future ? day.planned : doneTraining(day);
   // Today: what's still to do from the plan, beside what's done.
   const toDo = day.when === 'today' ? day.planned.filter((p) => p.status === 'planned') : [];
-  const recentUnrated = day.when !== 'future' && day.food == null && day.effort == null && action === 'Rate & details';
+  const recentUnrated = !!own && day.when !== 'future' && day.food == null && day.effort == null;
   return (
     <View style={{ gap: 5 }}>
       <DayHead day={day} open />
@@ -260,13 +266,21 @@ function DayCard({ day, action, onAction }: { day: JourneyDay; action?: string; 
       ) : null}
       {day.reviews.slice(-1).map((r) => (
         <Line
-          key={r.verdict}
-          glyph="📣"
+          key="review"
+          glyph={r.verdict ? '📣' : '💬'}
           bold
-          color={verdictColour(c, r.verdict)}
-          text={`${r.coach ? r.coach.split(' ')[0] : 'Coach'}: ${VERDICT_LABEL[r.verdict]}`}
+          color={r.verdict ? verdictColour(c, r.verdict) : c.accentText}
+          text={`${r.coach ? r.coach.split(' ')[0] : 'Coach'}: ${r.verdict ? VERDICT_LABEL[r.verdict] : 'commented'}`}
         />
       ))}
+      {day.reviews
+        .filter((r) => r.comment)
+        .slice(-1)
+        .map((r) => (
+          <Text key="comment" style={{ color: c.text2, fontSize: 13, fontStyle: 'italic' }} numberOfLines={3}>
+            “{r.comment}”
+          </Text>
+        ))}
       {day.food || day.effort ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 1 }}>
           {day.food ? <Pill text={`🍽 ${FOOD_LABEL[day.food]}`} tone={moodTone(day.food)} /> : null}
@@ -276,29 +290,24 @@ function DayCard({ day, action, onAction }: { day: JourneyDay; action?: string; 
         <Text style={{ color: c.accentText, fontSize: 12.5, fontWeight: '700' }}>How did it go? Rate it below</Text>
       ) : null}
       {future && !training.length && !day.dayTypes.length ? <Text style={{ color: c.text3, fontSize: 12.5 }}>Nothing planned</Text> : null}
-      {day.reviews
-        .filter((r) => r.comment)
-        .slice(-1)
-        .map((r) => (
-          <Text key="comment" style={{ color: c.text2, fontSize: 13, fontStyle: 'italic' }} numberOfLines={3}>
-            “{r.comment}”
-          </Text>
-        ))}
-      {action && onAction ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={onAction}
-          style={({ pressed }) => ({
-            alignSelf: 'flex-start',
-            marginTop: 4,
-            height: 34,
-            paddingHorizontal: 14,
-            borderRadius: Radius.pill,
-            justifyContent: 'center',
-            backgroundColor: pressed ? c.accentPressed : c.accent,
-          })}>
-          <Text style={{ color: c.onAccent, fontSize: 13.5, fontWeight: '700' }}>{action} ›</Text>
-        </Pressable>
+      {actions.length ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+          {actions.map((a, i) => (
+            <Pressable
+              key={a.label}
+              accessibilityRole="button"
+              onPress={a.onPress}
+              style={({ pressed }) => ({
+                height: 34,
+                paddingHorizontal: 14,
+                borderRadius: Radius.pill,
+                justifyContent: 'center',
+                backgroundColor: i === 0 ? (pressed ? c.accentPressed : c.accent) : pressed ? c.pressed : c.raised,
+              })}>
+              <Text style={{ color: i === 0 ? c.onAccent : c.text, fontSize: 13.5, fontWeight: '700' }}>{a.label} ›</Text>
+            </Pressable>
+          ))}
+        </View>
       ) : null}
     </View>
   );
@@ -368,8 +377,8 @@ export function JourneyStop({
   stop,
   onPress,
   expanded = false,
-  action,
-  onAction,
+  actions,
+  own,
 }: {
   item: JourneyItem;
   index: number;
@@ -378,10 +387,11 @@ export function JourneyStop({
   stop: StopLayout;
   /** Tapping the card: opens or closes a day, or follows a signpost. */
   onPress?: () => void;
-  /** A day opened up: everything on it, and a button (e.g. "Rate & details"). */
+  /** A day opened up: everything on it, and its buttons (e.g. "Rate & details"). */
   expanded?: boolean;
-  action?: string;
-  onAction?: () => void;
+  actions?: DayAction[];
+  /** Your own road (not a coach's view): an unrated day asks how it went. */
+  own?: boolean;
 }) {
   const c = useTheme();
   const part = index < todayAt ? 'past' : index > todayAt ? 'future' : 'today';
@@ -425,7 +435,7 @@ export function JourneyStop({
           {item.kind !== 'day' ? (
             <SignCard item={item} />
           ) : expanded ? (
-            <DayCard day={item.day} action={action} onAction={onAction} />
+            <DayCard day={item.day} actions={actions} own={own} />
           ) : (
             <CompactDay day={item.day} />
           )}

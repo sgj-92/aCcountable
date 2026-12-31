@@ -67,14 +67,17 @@ export const VERDICTS = { great: 'Great day', good: 'On track', mixed: 'Mixed da
 export type Verdict = keyof typeof VERDICTS;
 
 /** A day review as sent by the app, checked: null if it isn't valid. */
-export function reviewInput(body: Record<string, unknown>): { clientId: string; date: string; verdict: Verdict; comment: string | null } | null {
-  const { clientId, date, verdict } = body;
+/** A review of a day: a verdict, a comment, or both. */
+export function reviewInput(body: Record<string, unknown>): { clientId: string; date: string; verdict: Verdict | null; comment: string | null } | null {
+  const { clientId, date } = body;
+  const verdict = body.verdict ?? null;
   if (typeof clientId !== 'string' || !clientId) return null;
   if (typeof date !== 'string' || !ISO.test(date) || Number.isNaN(Date.parse(date))) return null;
-  if (typeof verdict !== 'string' || !(verdict in VERDICTS)) return null;
+  if (verdict !== null && (typeof verdict !== 'string' || !(verdict in VERDICTS))) return null;
   const raw = typeof body.comment === 'string' ? body.comment.trim() : '';
   if (raw.length > 1000) return null;
-  return { clientId, date, verdict: verdict as Verdict, comment: raw || null };
+  if (!verdict && !raw) return null;
+  return { clientId, date, verdict: (verdict as Verdict | null) ?? null, comment: raw || null };
 }
 
 /** "Thu 24 Dec", for the notification. */

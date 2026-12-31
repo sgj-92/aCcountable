@@ -25,7 +25,7 @@ export interface JourneyRows {
   }[];
   workouts: { session_id: string | null; title: string }[];
   checkins: { date: string; eating: string | null; effort?: string | null }[];
-  reviews: { date: string; verdict: Verdict; coach_name: string | null; comment: string | null }[];
+  reviews: { date: string; verdict: Verdict | null; coach_name: string | null; comment: string | null }[];
   /** Calories eaten per day. */
   eaten: Record<string, number>;
   targets: { date: string; kcal: number }[];

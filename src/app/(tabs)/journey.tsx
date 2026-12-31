@@ -43,8 +43,8 @@ export default function JourneyScreen() {
           <Text style={{ color: c.text, fontSize: 14, fontWeight: '700' }}>This week</Text>
         </Pressable>
       }
-      dayAction="Rate & details"
-      onDayAction={(date) => router.push({ pathname: '/journey-day', params: { date } })}
+      own
+      dayActions={[{ label: 'Rate & details', run: (date) => router.push({ pathname: '/journey-day', params: { date } }) }]}
       onSign={() => router.push('/training-plan')}
       footer={(plan) => (plan ? 'The road beyond your plan is yours to write.' : 'Plan training with the coach to see the road ahead.')}
     />

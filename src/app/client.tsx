@@ -7,6 +7,7 @@ import {
 import { useCallback, useState } from "react";
 import { Pressable, RefreshControl, Text, View } from "react-native";
 
+import { CheckinReminderRow } from "@/components/checkin-reminder-row";
 import { CheckinView } from "@/components/checkin-view";
 import { Icon } from "@/components/icon";
 import { CRing } from "@/components/c-ring";
@@ -169,6 +170,7 @@ export default function ClientScreen() {
             />
             {hidden ? null : <ReviewDayCard key={`${params.id}:${date}`} clientId={params.id} clientName={name} date={date} />}
             <ChecklistEditor key={`checklist:${params.id}:${date}`} clientId={params.id} clientName={name} date={date} />
+            <CheckinReminderRow clientId={params.id} name={name} />
           </>
         )}
         {profile.simple_mode ? null : (
@@ -294,6 +296,7 @@ export default function ClientScreen() {
             <ReviewDayCard key={`${params.id}:${date}`} clientId={params.id} clientName={name} date={date} />
           )}
           <ChecklistEditor key={`checklist:${params.id}:${date}`} clientId={params.id} clientName={name} date={date} />
+          <CheckinReminderRow clientId={params.id} name={name} />
         </>
       )}
 
