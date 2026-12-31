@@ -31,6 +31,19 @@ export interface JourneyReview {
   verdict: Verdict | null;
   coach: string | null;
   comment: string | null;
+  /** Who wrote it, so you can reply. */
+  coachId?: string;
+}
+
+/** A message between you and your coach about a day (replies to their comment, and theirs back). */
+export interface JourneyMessage {
+  /** Sent by whoever is looking at the road. */
+  mine: boolean;
+  /** The other person's name, for messages that aren't mine. */
+  who: string;
+  text: string;
+  /** The coach in the conversation. */
+  coachId: string;
 }
 
 export interface JourneyPhase {
@@ -51,6 +64,10 @@ export interface JourneyDay {
   food: Mood | null;
   effort: Mood | null;
   reviews: JourneyReview[];
+  /** Messages about this day, oldest first. */
+  messages: JourneyMessage[];
+  /** The coach's checklist that day (past days and today), if there is one. */
+  checklist: { done: number; total: number; extra: number } | null;
   eaten: number | null;
   target: number | null;
   closed: boolean;
@@ -72,6 +89,9 @@ export interface JourneyInput {
   training: (JourneyTraining & { date: string })[];
   checkins: { date: string; food: Mood | null; effort: Mood | null }[];
   reviews: (JourneyReview & { date: string })[];
+  messages?: (JourneyMessage & { date: string })[];
+  /** Checklist progress by date (see checklistByDay). */
+  checklist?: Record<string, { done: number; total: number; extra: number }>;
   eaten: Record<string, number>;
   targets: Record<string, number>;
   closed: string[];
@@ -126,6 +146,8 @@ export const hasContent = (d: JourneyDay) =>
   d.food != null ||
   d.effort != null ||
   d.reviews.length > 0 ||
+  d.messages.length > 0 ||
+  !!(d.checklist && (d.checklist.done || d.checklist.extra)) ||
   (d.eaten ?? 0) > 0 ||
   d.closed;
 
@@ -150,6 +172,7 @@ export function buildJourney(input: JourneyInput): JourneyItem[] {
   const training = group(input.training);
   const planned = group(input.plan?.sessions ?? []);
   const reviews = group(input.reviews);
+  const messages = group(input.messages ?? []);
   const checkins = new Map(input.checkins.map((c) => [c.date, c]));
   const closed = new Set(input.closed);
   const weightOn = new Map<string, { weight: number; change: number | null }>();
@@ -164,6 +187,7 @@ export function buildJourney(input: JourneyInput): JourneyItem[] {
     ...input.training.map((t) => t.date),
     ...input.checkins.map((c) => c.date),
     ...input.reviews.map((r) => r.date),
+    ...(input.messages ?? []).map((m) => m.date),
     ...Object.keys(input.eaten).filter((d) => input.eaten[d] > 0),
     ...input.closed,
   ].filter((d) => d <= today);
@@ -214,7 +238,9 @@ export function buildJourney(input: JourneyInput): JourneyItem[] {
       dayTypes: input.dayTypes[date] ?? [],
       food: c?.food ?? null,
       effort: c?.effort ?? null,
-      reviews: (reviews.get(date) ?? []).map(({ verdict, coach, comment }) => ({ verdict, coach, comment })),
+      reviews: (reviews.get(date) ?? []).map(({ verdict, coach, comment, coachId }) => ({ verdict, coach, comment, ...(coachId ? { coachId } : {}) })),
+      messages: (messages.get(date) ?? []).map(({ mine, who, text, coachId }) => ({ mine, who, text, coachId })),
+      checklist: date <= today ? (input.checklist?.[date] ?? null) : null,
       eaten: input.eaten[date] ?? null,
       target: input.targets[date] ?? null,
       closed: closed.has(date),
@@ -266,4 +292,12 @@ export function missedOn(d: Pick<JourneyDay, 'training' | 'planned' | 'when'>): 
     ...d.training.filter((t) => t.missed).map((t) => t.label),
     ...d.planned.filter((p) => p.status === 'skipped' || (p.status === 'planned' && d.when === 'past')).map((p) => p.label),
   ];
+}
+
+/** The coach to reply to about a day: whoever last wrote to you about it, or last commented on it. */
+export function replyTarget(day: JourneyDay): { id: string; name: string } | null {
+  const msg = [...day.messages].reverse().find((m) => !m.mine);
+  if (msg) return { id: msg.coachId, name: msg.who };
+  const review = [...day.reviews].reverse().find((r) => r.coachId);
+  return review?.coachId ? { id: review.coachId, name: review.coach ?? 'Your coach' } : null;
 }

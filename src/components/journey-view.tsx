@@ -8,7 +8,7 @@ import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { Journey } from '@/lib/journey';
 import { layoutJourney } from '@/lib/journey-layout';
-import { journeySummary, todayIndex, type JourneyItem } from '@/lib/journey-logic';
+import { journeySummary, todayIndex, type JourneyDay, type JourneyItem } from '@/lib/journey-logic';
 
 /**
  * A journey as a road: the days behind (weight, training, how they went), today, and what's
@@ -37,8 +37,8 @@ export function JourneyView({
   right?: ReactNode;
   /** Under the stats, e.g. "shares from" for a coach. */
   underHeader?: ReactNode;
-  /** The buttons on an opened day (the first is the main one), and what each does with its date. */
-  dayActions: { label: string; run: (date: string) => void }[];
+  /** The buttons on an opened day (the first is the main one), and what each does. */
+  dayActions: (day: JourneyDay) => { label: string; run: () => void }[];
   /** Your own road: an unrated day asks how it went. */
   own?: boolean;
   onSign?: (item: JourneyItem) => void;
@@ -128,7 +128,7 @@ export function JourneyView({
               todayAt={at}
               stop={layout[index]}
               expanded={item.kind === 'day' && isOpen(item.key)}
-              actions={item.kind === 'day' ? dayActions.map((a) => ({ label: a.label, onPress: () => a.run(item.day.date) })) : undefined}
+              actions={item.kind === 'day' ? dayActions(item.day).map((a) => ({ label: a.label, onPress: a.run })) : undefined}
               own={own}
               onPress={item.kind === 'day' || ((item.kind === 'phase' || item.kind === 'finish') && onSign) ? () => tap(item) : undefined}
             />

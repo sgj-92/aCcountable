@@ -136,7 +136,7 @@ async function journeyRows(db: ReturnType<typeof admin>, ownerId: string, viewer
     every((a, b) => db.from('workouts').select('session_id,title').eq('user_id', ownerId).gte('date', from).not('session_id', 'is', null).range(a, b)),
     every((a, b) => db.from('day_checkins').select('date,eating,effort').eq('user_id', ownerId).gte('date', from).range(a, b)),
     every((a, b) =>
-      db.from('day_reviews').select('date,verdict,coach_name,comment').eq('owner_id', ownerId).eq('coach_id', viewerId).gte('date', from).order('updated_at').range(a, b),
+      db.from('day_reviews').select('date,verdict,coach_name,comment,coach_id').eq('owner_id', ownerId).eq('coach_id', viewerId).gte('date', from).order('updated_at').range(a, b),
     ),
     every<{ date: string; kcal: number }>((a, b) => db.from('food_entries').select('date,kcal').eq('user_id', ownerId).gte('date', from).lte('date', today).range(a, b)),
     every((a, b) => db.from('day_targets').select('date,kcal').eq('user_id', ownerId).gte('date', from).lte('date', today).range(a, b)),
@@ -148,6 +148,18 @@ async function journeyRows(db: ReturnType<typeof admin>, ownerId: string, viewer
       db.from('day_assignments').select('date,day_type_id,position').eq('user_id', ownerId).gte('date', from).lte('date', ahead).range(a, b),
     ),
   ]);
+  // Messages between this coach and the client about a day.
+  const messages = await every((a, b) =>
+    db
+      .from('coach_messages')
+      .select('coach_id,sender,body,context,created_at')
+      .eq('owner_id', ownerId)
+      .eq('coach_id', viewerId)
+      .eq('context->>type', 'day')
+      .gte('context->>date', from)
+      .order('created_at')
+      .range(a, b),
+  );
   const planSessions = plan.data
     ? await every<{ date: string }>((a, b) =>
         db.from('plan_sessions').select('id,date,title,duration_min,intensity,status').eq('plan_id', plan.data!.id).gte('date', from).order('date').order('position').range(a, b),
@@ -173,6 +185,7 @@ async function journeyRows(db: ReturnType<typeof admin>, ownerId: string, viewer
     program: program_,
     dayTypes: dayTypes.data ?? [],
     assignments: byDate,
+    messages,
   };
 }
 

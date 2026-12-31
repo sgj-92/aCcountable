@@ -121,7 +121,7 @@ export function summaryParts(d: Extract<JourneyItem, { kind: 'day' }>['day']): s
 
 /** Whether a compact day card has a row of rating badges. */
 export const hasBadges = (d: Extract<JourneyItem, { kind: 'day' }>['day']) =>
-  !!(d.food || d.effort || d.reviews.length || missedOn(d).length);
+  !!(d.food || d.effort || d.reviews.length || missedOn(d).length || d.checklist);
 
 /** Roughly how tall a stop's card is, from the lines it shows (compact, or opened up). */
 export function cardHeight(item: JourneyItem, expanded = false): number {
@@ -141,12 +141,14 @@ export function cardHeight(item: JourneyItem, expanded = false): number {
   if (d.dayTypes.length && (future || !training.length)) lines++;
   if (!future && (d.eaten ?? 0) > 0) lines++;
   if (d.reviews.length) lines++;
+  if (d.checklist) lines++;
   let h = PAD + lines * LINE;
   if (d.food || d.effort) h += 26;
   else if (!future) h += 20;
   else if (!training.length && !d.dayTypes.length) h += 18;
-  // The coach's comment (up to three lines) and the button to open the day.
+  // The coach's comment (up to three lines), the conversation about it, and the buttons.
   if (d.reviews.some((r) => r.comment)) h += 58;
+  if (d.messages.length) h += 6 + Math.min(2, d.messages.length) * 38 + (d.messages.length > 2 ? 18 : 0);
   return h + 46;
 }
 

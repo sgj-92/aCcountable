@@ -25,7 +25,9 @@ export interface JourneyRows {
   }[];
   workouts: { session_id: string | null; title: string }[];
   checkins: { date: string; eating: string | null; effort?: string | null }[];
-  reviews: { date: string; verdict: Verdict | null; coach_name: string | null; comment: string | null }[];
+  reviews: { date: string; verdict: Verdict | null; coach_name: string | null; comment: string | null; coach_id?: string }[];
+  /** Messages between the person and a coach about a day (context type "day"). */
+  messages?: { coach_id: string; sender: 'coach' | 'client'; body: string; context: { type?: string; date?: string } | null; created_at: string }[];
   /** Calories eaten per day. */
   eaten: Record<string, number>;
   targets: { date: string; kcal: number }[];
@@ -47,7 +49,25 @@ function programDays(p: Program): Program {
   return { ...p, days: days.slice(0, p.weeks * 7) };
 }
 
-export function rowsToInput(rows: JourneyRows, today: string, visibleFrom: string | null = null): JourneyInput {
+/**
+ * `viewer`: whose road it is from the reader's side: the person's own ("client"), or a coach's view
+ * of it (with `clientName` for the person's messages).
+ */
+export function rowsToInput(
+  rows: JourneyRows,
+  today: string,
+  visibleFrom: string | null = null,
+  viewer: { as: 'client' } | { as: 'coach'; clientName: string } = { as: 'client' },
+): JourneyInput {
+  const coachNames = new Map(rows.reviews.filter((r) => r.coach_id && r.coach_name).map((r) => [r.coach_id!, r.coach_name!]));
+  const messages = (rows.messages ?? [])
+    .filter((m) => m.context?.type === 'day' && typeof m.context.date === 'string' && (!visibleFrom || m.context.date >= visibleFrom))
+    .sort((a, b) => a.created_at.localeCompare(b.created_at))
+    .map((m) => {
+      const mine = viewer.as === 'client' ? m.sender === 'client' : m.sender === 'coach';
+      const who = viewer.as === 'coach' ? viewer.clientName : (coachNames.get(m.coach_id) ?? 'Your coach');
+      return { date: m.context!.date!, mine, who, text: m.body, coachId: m.coach_id };
+    });
   const ahead = addDaysISO(today, AHEAD_DAYS);
   const names = new Map(rows.dayTypes.map((d) => [d.id, d.name]));
   const named = (ids: string[]) => ids.map((id) => names.get(id)).filter((n): n is string => !!n);
@@ -75,7 +95,8 @@ export function rowsToInput(rows: JourneyRows, today: string, visibleFrom: strin
         ...(s.missed ? { missed: true } : {}),
       })),
     checkins: rows.checkins.map((c) => ({ date: c.date, food: mood(c.eating), effort: mood(c.effort) })),
-    reviews: rows.reviews.map((r) => ({ date: r.date, verdict: r.verdict, coach: r.coach_name, comment: r.comment })),
+    reviews: rows.reviews.map((r) => ({ date: r.date, verdict: r.verdict, coach: r.coach_name, comment: r.comment, ...(r.coach_id ? { coachId: r.coach_id } : {}) })),
+    messages,
     eaten: rows.eaten,
     targets: Object.fromEntries(rows.targets.map((t) => [t.date, t.kcal])),
     closed: rows.closed.map((c) => c.date),

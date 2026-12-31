@@ -5,13 +5,16 @@ import { Icon } from '@/components/icon';
 import { JourneyView } from '@/components/journey-view';
 import { Radius } from '@/constants/theme';
 import { useAsync } from '@/hooks/use-async';
+import { useAuth } from '@/hooks/use-auth';
 import { useTheme } from '@/hooks/use-theme';
 import { today } from '@/lib/dates';
-import { loadJourney, rememberJourney } from '@/lib/journey';
+import { loadJourney, rememberJourney, replyParams } from '@/lib/journey';
+import { replyTarget } from '@/lib/journey-logic';
 
 /** Your Journey tab: your road so far, today, and the plan ahead. */
 export default function JourneyScreen() {
   const c = useTheme();
+  const me = useAuth().session?.user.id;
   const day = today();
   const { data, error, refreshing, refresh } = useAsync(async () => {
     const j = await loadJourney(day);
@@ -44,7 +47,17 @@ export default function JourneyScreen() {
         </Pressable>
       }
       own
-      dayActions={[{ label: 'Rate & details', run: (date) => router.push({ pathname: '/journey-day', params: { date } }) }]}
+      dayActions={(day) => {
+        const actions = [{ label: 'Rate & details', run: () => router.push({ pathname: '/journey-day', params: { date: day.date } }) }];
+        const coach = replyTarget(day);
+        if (coach && me) {
+          actions.push({
+            label: 'Reply',
+            run: () => router.push({ pathname: '/messages', params: replyParams(coach, day.date, me) }),
+          });
+        }
+        return actions;
+      }}
       onSign={() => router.push('/training-plan')}
       footer={(plan) => (plan ? 'The road beyond your plan is yours to write.' : 'Plan training with the coach to see the road ahead.')}
     />

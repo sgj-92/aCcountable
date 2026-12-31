@@ -4,11 +4,13 @@
  * a client comes through the coach function (only what the client shares, from their share-from
  * date). Both arrive as the same rows, turned into the road by journey-logic.
  */
-import { call } from './coach';
+import { checklistByDay, type ChecklistTick } from './checklist-logic';
+import { call, checklistsFor } from './coach';
 import { listAssignments, listDayTypes } from './day-types';
 import { addDaysISO, buildJourney, type JourneyInput, type JourneyItem, type Mood } from './journey-logic';
 import { AHEAD_DAYS, BACK_DAYS, rowsToInput, type JourneyRows } from './journey-rows';
 import { getProgram } from './program';
+import { formatDay } from './dates';
 import { supabase } from './supabase';
 import { getActivePlan, listPlanSessions } from './training-plan';
 
@@ -34,11 +36,26 @@ async function all<T>(query: (from: number, to: number) => PromiseLike<{ data: u
   return out;
 }
 
+/** Someone's checklist progress by day since `from` (empty if they have no checklist, or on error). */
+async function checklistDays(ownerId: string, from: string, today: string) {
+  if (!ownerId) return {};
+  try {
+    const [lists, ticks] = await Promise.all([
+      checklistsFor(ownerId),
+      all<ChecklistTick>((a, b) => supabase.from('checklist_ticks').select('coach_id,item_id,period').eq('owner_id', ownerId).gte('period', from).range(a, b)),
+    ]);
+    return checklistByDay(lists, ticks, today);
+  } catch {
+    return {};
+  }
+}
+
 /** Your own journey. */
 export async function loadJourney(today: string): Promise<Journey> {
   const from = addDaysISO(today, -BACK_DAYS);
   const ahead = addDaysISO(today, AHEAD_DAYS);
-  const [weighIns, sessions, workouts, checkins, reviews, food, targets, closed, plan, program, dayTypes, assignments] = await Promise.all([
+  const me = (await supabase.auth.getSession()).data.session?.user.id ?? '';
+  const [weighIns, sessions, workouts, checkins, reviews, food, targets, closed, plan, program, dayTypes, assignments, messages] = await Promise.all([
     all<JourneyRows['weighIns'][number]>((a, b) => supabase.from('weigh_ins').select('date,weight_kg').gte('date', from).order('date').range(a, b)),
     all<JourneyRows['sessions'][number]>((a, b) =>
       supabase
@@ -55,7 +72,7 @@ export async function loadJourney(today: string): Promise<Journey> {
       all<JourneyRows['checkins'][number]>((a, b) => supabase.from('day_checkins').select('date,eating').gte('date', from).range(a, b)).catch(() => []),
     ),
     all<JourneyRows['reviews'][number]>((a, b) =>
-      supabase.from('day_reviews').select('date,verdict,coach_name,comment').gte('date', from).order('updated_at').range(a, b),
+      supabase.from('day_reviews').select('date,verdict,coach_name,comment,coach_id').gte('date', from).order('updated_at').range(a, b),
     ).catch(() => []),
     all<{ date: string; kcal: number }>((a, b) => supabase.from('food_entries').select('date,kcal').gte('date', from).lte('date', today).range(a, b)),
     all<JourneyRows['targets'][number]>((a, b) => supabase.from('day_targets').select('date,kcal').gte('date', from).lte('date', today).range(a, b)).catch(() => []),
@@ -64,21 +81,36 @@ export async function loadJourney(today: string): Promise<Journey> {
     getProgram(),
     listDayTypes().catch(() => []),
     listAssignments(from, ahead),
+    // Messages with your coaches about a day (replies to their comments, and theirs back).
+    all<NonNullable<JourneyRows['messages']>[number]>((a, b) =>
+      supabase
+        .from('coach_messages')
+        .select('coach_id,sender,body,context,created_at')
+        .eq('owner_id', me)
+        .eq('context->>type', 'day')
+        .gte('context->>date', from)
+        .order('created_at')
+        .range(a, b),
+    ).catch(() => []),
   ]);
   const planSessions = plan ? await listPlanSessions(plan.id).catch(() => []) : [];
   const eaten: Record<string, number> = {};
   for (const f of food) eaten[f.date] = (eaten[f.date] ?? 0) + f.kcal;
   const input = rowsToInput(
-    { weighIns, sessions, workouts, checkins, reviews, eaten, targets, closed, plan, planSessions, program, dayTypes, assignments },
+    { weighIns, sessions, workouts, checkins, reviews, eaten, targets, closed, plan, planSessions, program, dayTypes, assignments, messages },
     today,
   );
+  input.checklist = await checklistDays(me, from, today);
   return { input, items: buildJourney(input) };
 }
 
 /** A client's journey, for their coach: what they share, from the date they share from. */
-export async function loadClientJourney(clientId: string, today: string): Promise<Journey> {
+export async function loadClientJourney(clientId: string, today: string, clientName = 'Client'): Promise<Journey> {
   const r = await call<JourneyRows & { visibleFrom: string | null }>({ action: 'journey', clientId, today });
-  const input = rowsToInput(r, today, r.visibleFrom);
+  const input = rowsToInput(r, today, r.visibleFrom, { as: 'coach', clientName });
+  // Your checklist for them and their ticks (you can read both directly).
+  const from = r.visibleFrom && r.visibleFrom > addDaysISO(today, -BACK_DAYS) ? r.visibleFrom : addDaysISO(today, -BACK_DAYS);
+  input.checklist = await checklistDays(clientId, from, today);
   return { input, items: buildJourney(input), visibleFrom: r.visibleFrom };
 }
 
@@ -97,3 +129,11 @@ export const rememberJourney = (j: Journey | null) => {
   last = j;
 };
 export const lastJourney = () => last;
+
+/** Opens the conversation with your coach about a day (from your Journey). */
+export const replyParams = (coach: { id: string; name: string }, date: string, me: string) => ({
+  other: coach.id,
+  name: coach.name,
+  ctx: JSON.stringify({ type: 'day', date, label: formatDay(date) }),
+  about: me,
+});

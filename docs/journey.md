@@ -36,6 +36,18 @@ Each opened day has two buttons:
 
 A comment doesn't need a verdict (`day_reviews.verdict` is nullable since migration 20270103000000; a review needs one or both). Group members' screens have no Journey.
 
+## Replies and the conversation about a day
+
+When your coach comments on a day, the opened card on your Journey has a **Reply** button (and **Rate & details** shows **Reply to …**). Replies are ordinary coach messages tagged with that day (`coach_messages.context = { type: 'day', date }`), so they also appear in Messages and notify the coach as usual.
+
+Messages about a day show under the coach's comment on both roads: the latest two on the card, all of them on Rate & details. On the coach's view of your road the main button becomes **Reply** once you're talking about that day (otherwise **Comment**).
+
+## The coach's checklist on the Journey
+
+A coach's expectations and checklist (daily items, items for some days a week, and weekly items) are set on the client's screen or from **📋 Checklist** at the top of their Journey. The client ticks items off on Today, or on Rate & details for any past day.
+
+Each day on the road shows a 📋 badge and a line like "Checklist: 2 of 3 done + 1 more": daily items ticked out of all daily items, plus "some days" items ticked that day. Green when every daily item was done, amber for some, red for none (today stays neutral until it's all done). Days are counted from the first tick onwards; weekly items aren't counted per day. Code: `checklistByDay` in `src/lib/checklist-logic.ts`.
+
 ## Check-in reminders for coaches
 
 On a client's screen, **Remind me to check in** sets a notification on your phone: pick a time (13:00, 18:00, 20:30, 21:30 or your own) and the days (every day, weekdays, or any days you tick). Tapping the notification opens the client's day, ready to comment or give a verdict.

@@ -104,3 +104,38 @@ export function checklistSummary(items: DayItem[]): string {
 export function newItemId(): string {
   return Math.random().toString(36).slice(2, 10);
 }
+
+/** How a day went on the coach's checklist: daily items ticked of all daily items, and other items ticked that day. */
+export interface ChecklistDay {
+  done: number;
+  total: number;
+  /** "Some days" items ticked on the day. */
+  extra: number;
+}
+
+/**
+ * Each day's checklist progress, from the first day anything was ticked (before that the
+ * checklist probably didn't exist) up to and including `today`. Weekly items aren't counted.
+ */
+export function checklistByDay(lists: CoachChecklist[], ticks: ChecklistTick[], today: string): Record<string, ChecklistDay> {
+  const items = lists.flatMap((l) => (l.items ?? []).map((item) => ({ coach: l.coach_id, item })));
+  const daily = items.filter((i) => i.item.cadence === 'daily');
+  const days = items.filter((i) => i.item.cadence === 'days');
+  if (!daily.length && !days.length) return {};
+  const ticked = new Set(ticks.map((t) => `${t.coach_id}|${t.item_id}|${t.period}`));
+  const countable = new Set([...daily, ...days].map((i) => `${i.coach}|${i.item.id}`));
+  const tickDates = ticks.filter((t) => countable.has(`${t.coach_id}|${t.item_id}`)).map((t) => t.period);
+  const first = tickDates.length ? tickDates.reduce((a, b) => (a < b ? a : b)) : today;
+  const out: Record<string, ChecklistDay> = {};
+  for (let d = first; d <= today; d = addDays(d, 1)) {
+    const has = (i: { coach: string; item: ChecklistItem }) => ticked.has(`${i.coach}|${i.item.id}|${d}`);
+    out[d] = { done: daily.filter(has).length, total: daily.length, extra: days.filter(has).length };
+  }
+  return out;
+}
+
+/** "2 of 3 done", "2 of 3 done + 1 more", "1 ticked". */
+export function checklistDayText(c: ChecklistDay): string {
+  if (!c.total) return `${c.extra} ticked`;
+  return `${c.done} of ${c.total} done${c.extra ? ` + ${c.extra} more` : ''}`;
+}

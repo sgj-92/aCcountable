@@ -18,6 +18,7 @@ import {
   type JourneyItem,
   type Mood,
 } from '@/lib/journey-logic';
+import { checklistDayText } from '@/lib/checklist-logic';
 import { hasBadges, ROAD_WIDTH, summaryParts, type StopLayout } from '@/lib/journey-layout';
 
 const ROAD = ROAD_WIDTH;
@@ -197,6 +198,14 @@ function Badge({ glyph, tone }: { glyph: string; tone: 'good' | 'mixed' | 'off' 
   );
 }
 
+/** All the daily items done: green; some: amber; none: red (today stays neutral until it's done). */
+function checklistTone(day: JourneyDay): 'good' | 'mixed' | 'off' | 'note' {
+  const k = day.checklist!;
+  if (k.total ? k.done >= k.total : k.extra > 0) return 'good';
+  if (day.when === 'today') return 'note';
+  return k.done || k.extra ? 'mixed' : 'off';
+}
+
 /** A day folded up: the date, one line of what happened, and badges for how it went. */
 function CompactDay({ day }: { day: JourneyDay }) {
   const c = useTheme();
@@ -217,6 +226,7 @@ function CompactDay({ day }: { day: JourneyDay }) {
           {day.effort ? <Badge glyph="💪" tone={moodTone(day.effort)} /> : null}
           {review ? <Badge glyph={review.verdict ? '📣' : '💬'} tone={review.verdict ? verdictTone(review.verdict) : 'note'} /> : null}
           {missed ? <Badge glyph="⏭️" tone="off" /> : null}
+          {day.checklist ? <Badge glyph="📋" tone={checklistTone(day)} /> : null}
         </View>
       ) : null}
     </View>
@@ -261,6 +271,9 @@ function DayCard({ day, actions = [], own }: { day: JourneyDay; actions?: DayAct
       {toDo.length ? <Line glyph="📅" color={c.training} text={`${toDo.map((t) => `${t.label} ${t.minutes}′`).join(' · ')}`} /> : null}
       {missed.length ? <Line glyph="⏭️" color={c.warn} text={`Didn’t happen: ${missed.join(', ')}`} /> : null}
       {day.dayTypes.length && (future || !training.length) ? <Line glyph="🗂️" color={c.text2} text={day.dayTypes.join(' + ')} /> : null}
+      {day.checklist ? (
+        <Line glyph="📋" color={{ good: c.good, mixed: c.warn, off: c.alert, note: c.text2 }[checklistTone(day)]} text={`Checklist: ${checklistDayText(day.checklist)}`} />
+      ) : null}
       {!future && (day.eaten ?? 0) > 0 ? (
         <Line glyph="🍽️" color={c.text2} text={`${fmtInt(day.eaten!)}${day.target ? ` / ${fmtInt(day.target)}` : ''} kcal${day.closed ? ' · closed' : ''}`} />
       ) : null}
@@ -281,6 +294,19 @@ function DayCard({ day, actions = [], own }: { day: JourneyDay; actions?: DayAct
             “{r.comment}”
           </Text>
         ))}
+      {day.messages.length ? (
+        <View style={{ gap: 3, paddingLeft: 10, borderLeftWidth: 2, borderLeftColor: c.line }}>
+          {day.messages.length > 2 ? (
+            <Text style={{ color: c.text3, fontSize: 12 }}>{day.messages.length - 2} earlier</Text>
+          ) : null}
+          {day.messages.slice(-2).map((m, i) => (
+            <Text key={i} style={{ color: c.text2, fontSize: 13 }} numberOfLines={2}>
+              <Text style={{ color: m.mine ? c.accentText : c.text, fontWeight: '700' }}>{m.mine ? 'You' : m.who.split(' ')[0]}: </Text>
+              {m.text}
+            </Text>
+          ))}
+        </View>
+      ) : null}
       {day.food || day.effort ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 1 }}>
           {day.food ? <Pill text={`🍽 ${FOOD_LABEL[day.food]}`} tone={moodTone(day.food)} /> : null}

@@ -1,6 +1,6 @@
 import { describe, expect, it, jest } from '@jest/globals';
 
-import { buildJourney, dayTone, doneTraining, journeySummary, missedOn, todayIndex, type JourneyInput, type JourneyItem } from '../journey-logic';
+import { buildJourney, dayTone, doneTraining, journeySummary, missedOn, replyTarget, todayIndex, type JourneyInput, type JourneyItem } from '../journey-logic';
 import { rowsToInput } from '../journey-rows';
 
 // Program days come through program-logic, which reaches the database module.
@@ -156,5 +156,46 @@ describe('journey', () => {
     expect(r('on', 'on')).toBe('good');
     expect(dayTone({ reviews: [{ verdict: 'great', coach: 'Sam', comment: null }, { verdict: null, coach: 'Sam', comment: 'Nice' }], food: 'off', effort: 'off' })).toBe('good');
     expect(dayTone({ reviews: [{ verdict: null, coach: 'Sam', comment: 'Nice' }], food: 'mostly', effort: 'off' })).toBe('mixed');
+  });
+
+  it('puts messages about a day under it, from whichever side is reading, and knows whom to reply to', () => {
+    const rows = {
+      weighIns: [],
+      sessions: [],
+      workouts: [],
+      checkins: [],
+      reviews: [{ date: '2026-12-29', verdict: null, coach_name: 'Jay Coach', comment: 'Drink more water', coach_id: 'jay' }],
+      messages: [
+        { coach_id: 'jay', sender: 'coach' as const, body: 'How was it?', context: { type: 'day', date: '2026-12-29' }, created_at: '2026-12-29T21:00:00Z' },
+        { coach_id: 'jay', sender: 'client' as const, body: 'Will do!', context: { type: 'day', date: '2026-12-29' }, created_at: '2026-12-29T20:00:00Z' },
+        { coach_id: 'jay', sender: 'client' as const, body: 'About a meal', context: { type: 'meal', date: '2026-12-29' }, created_at: '2026-12-29T20:30:00Z' },
+        { coach_id: 'jay', sender: 'client' as const, body: 'Too early', context: { type: 'day', date: '2026-12-01' }, created_at: '2026-12-01T20:30:00Z' },
+      ],
+      eaten: {},
+      targets: [],
+      closed: [],
+      plan: null,
+      planSessions: [],
+      program: null,
+      dayTypes: [],
+      assignments: {},
+    };
+    const dayOf = (input: JourneyInput) =>
+      (buildJourney(input).find((i) => i.kind === 'day' && i.day.date === '2026-12-29') as Extract<JourneyItem, { kind: 'day' }>).day;
+
+    const mine = dayOf(rowsToInput(rows, '2026-12-30', '2026-12-10'));
+    expect(mine.messages).toEqual([
+      { mine: true, who: 'Jay Coach', text: 'Will do!', coachId: 'jay' },
+      { mine: false, who: 'Jay Coach', text: 'How was it?', coachId: 'jay' },
+    ]);
+    expect(replyTarget(mine)).toEqual({ id: 'jay', name: 'Jay Coach' });
+
+    const coach = dayOf(rowsToInput(rows, '2026-12-30', '2026-12-10', { as: 'coach', clientName: 'Sam' }));
+    expect(coach.messages.map((m) => [m.mine, m.who])).toEqual([
+      [false, 'Sam'],
+      [true, 'Sam'],
+    ]);
+    expect(dayOf(rowsToInput({ ...rows, messages: [] }, '2026-12-30')).messages).toEqual([]);
+    expect(replyTarget(dayOf(rowsToInput({ ...rows, messages: [] }, '2026-12-30')))).toEqual({ id: 'jay', name: 'Jay Coach' });
   });
 });

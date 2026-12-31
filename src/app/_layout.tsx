@@ -122,6 +122,7 @@ function RootNavigator() {
         <Stack.Screen name="journey-day" options={{ ...sheet, title: 'Day' }} />
         <Stack.Screen name="review-day" options={{ ...sheet, title: 'Comment' }} />
         <Stack.Screen name="checkin-reminder" options={{ ...sheet, title: 'Check-in reminder' }} />
+        <Stack.Screen name="client-checklist" options={{ ...sheet, title: 'Expectations and checklist' }} />
         <Stack.Screen name="week" options={{ title: '', headerBackTitle: 'Back', headerShadowVisible: false }} />
         <Stack.Screen name="client" options={{ title: 'Client', headerBackTitle: 'Back' }} />
         <Stack.Screen name="client-journey" options={{ title: 'Journey', headerBackTitle: 'Back' }} />

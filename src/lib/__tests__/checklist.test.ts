@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { cadenceLabel, checklistRef, checklistSummary, dayChecklist, daysPerWeek, periodFor, weekDates, type CoachChecklist } from '../checklist-logic';
+import { cadenceLabel, checklistByDay, checklistDayText, checklistRef, checklistSummary, dayChecklist, daysPerWeek, periodFor, weekDates, type CoachChecklist } from '../checklist-logic';
 
 const list: CoachChecklist = {
   owner_id: 'me',
@@ -57,5 +57,43 @@ describe('coach checklist', () => {
     const met = dayChecklist([gym], [...ticks, { coach_id: 'jay', item_id: 'g', period: '2026-12-25' }], '2026-12-25')[0];
     expect([met.done, met.weekDone]).toEqual([true, 3]);
     expect(checklistSummary([met])).toBe('1 of 1 this week');
+  });
+});
+
+describe('checklist on the Journey', () => {
+  const lists: CoachChecklist[] = [
+    {
+      owner_id: 'me',
+      coach_id: 'jay',
+      expectations: null,
+      coach_name: 'Jay',
+      updated_at: '2026-12-25T08:00:00Z',
+      items: [
+        { id: 'a', title: 'Water', cadence: 'daily' },
+        { id: 'b', title: 'Steps', cadence: 'daily' },
+        { id: 's', title: 'Stretch', cadence: 'days', days: 3 },
+        { id: 'w', title: 'Weigh in', cadence: 'weekly' },
+      ],
+    },
+  ];
+  const tick = (item_id: string, period: string) => ({ coach_id: 'jay', item_id, period });
+
+  it('counts each day from the first tick to today, leaving weekly items out', () => {
+    const days = checklistByDay(lists, [tick('a', '2026-12-28'), tick('s', '2026-12-29'), tick('b', '2026-12-29'), tick('a', '2026-12-29'), tick('w', '2026-12-21')], '2026-12-30');
+    expect(Object.keys(days)).toEqual(['2026-12-28', '2026-12-29', '2026-12-30']);
+    expect(days['2026-12-28']).toEqual({ done: 1, total: 2, extra: 0 });
+    expect(days['2026-12-29']).toEqual({ done: 2, total: 2, extra: 1 });
+    expect(days['2026-12-30']).toEqual({ done: 0, total: 2, extra: 0 });
+  });
+
+  it('shows only today when nothing has been ticked, and nothing without a checklist', () => {
+    expect(Object.keys(checklistByDay(lists, [], '2026-12-30'))).toEqual(['2026-12-30']);
+    expect(checklistByDay([{ ...lists[0], items: [] }], [], '2026-12-30')).toEqual({});
+  });
+
+  it('describes a day', () => {
+    expect(checklistDayText({ done: 2, total: 3, extra: 0 })).toBe('2 of 3 done');
+    expect(checklistDayText({ done: 2, total: 3, extra: 1 })).toBe('2 of 3 done + 1 more');
+    expect(checklistDayText({ done: 0, total: 0, extra: 1 })).toBe('1 ticked');
   });
 });

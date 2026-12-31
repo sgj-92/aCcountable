@@ -3,6 +3,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 
+import { ChecklistCard, useDayChecklist } from '@/components/coach-checklist';
 import { Overline } from '@/components/sheet';
 import { Button, Card, ErrorText, Loading, Row, Screen, T } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
@@ -10,8 +11,8 @@ import { useAsync } from '@/hooks/use-async';
 import { useAuth } from '@/hooks/use-auth';
 import { useTheme } from '@/hooks/use-theme';
 import { formatLongDay, isValidISODate, today } from '@/lib/dates';
-import { lastJourney, loadJourney, rateDay, rememberJourney } from '@/lib/journey';
-import { EFFORT_LABEL, FOOD_LABEL, VERDICT_LABEL, type JourneyDay, type Mood } from '@/lib/journey-logic';
+import { lastJourney, loadJourney, rateDay, rememberJourney, replyParams } from '@/lib/journey';
+import { EFFORT_LABEL, FOOD_LABEL, replyTarget, VERDICT_LABEL, type JourneyDay, type Mood } from '@/lib/journey-logic';
 
 const MOODS: Mood[] = ['on', 'mostly', 'off'];
 const fmtInt = (n: number) => Math.round(n).toLocaleString('en-GB');
@@ -29,6 +30,7 @@ export default function JourneyDayScreen() {
     const item = j.items.find((i) => i.kind === 'day' && i.day.date === date);
     return item?.kind === 'day' ? item.day : null;
   }, date);
+  const checklist = useDayChecklist(session?.user.id ?? '', date);
   // Ratings as you change them here (the road reloads when you go back).
   const [rating, setRating] = useState<{ food?: Mood | null; effort?: Mood | null }>({});
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -37,6 +39,7 @@ export default function JourneyDayScreen() {
     return <Screen padTop={false}>{error ? <ErrorText message={error} /> : <Loading />}</Screen>;
   }
   const day: JourneyDay | null = data;
+  const coach = day ? replyTarget(day) : null;
   const future = date > today();
   const food = rating.food !== undefined ? rating.food : (day?.food ?? null);
   const effort = rating.effort !== undefined ? rating.effort : (day?.effort ?? null);
@@ -102,6 +105,27 @@ export default function JourneyDayScreen() {
             ))}
           </>
         ) : null}
+        {day?.messages.length ? (
+          <Card style={{ gap: 6 }}>
+            {day.messages.map((m, i) => (
+              <T key={i}>
+                <Text style={{ color: m.mine ? c.accentText : c.text, fontWeight: '700' }}>{m.mine ? 'You' : m.who}: </Text>
+                {m.text}
+              </T>
+            ))}
+          </Card>
+        ) : null}
+        {day && coach && session ? (
+          <Button
+            title={day.messages.some((m) => m.mine) ? 'Carry on the conversation' : `Reply to ${coach.name.split(' ')[0]}`}
+            variant="secondary"
+            icon="💬"
+            style={{ alignSelf: 'flex-start' }}
+            onPress={() => router.push({ pathname: '/messages', params: replyParams(coach, date, session.user.id) })}
+          />
+        ) : null}
+
+        {!future ? <ChecklistCard lists={checklist.lists} items={checklist.items} onToggle={checklist.toggle} isToday={date === today()} /> : null}
 
         <Overline>{future ? 'Planned' : 'The day'}</Overline>
         <Card style={{ gap: Spacing.sm }}>
