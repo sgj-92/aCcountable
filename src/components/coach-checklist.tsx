@@ -126,7 +126,24 @@ export function ChecklistCard({
 }) {
   const c = useTheme();
   const shown = lists.filter((l) => l.expectations || l.items.length);
-  if (shown.length === 0) return null;
+  // No checklists yet: still offer to add one given in person (or nothing, on someone else's day).
+  if (shown.length === 0) {
+    if (!canAdd || !isToday) return null;
+    return (
+      <Card style={{ gap: Spacing.sm }}>
+        <Overline>Checklist</Overline>
+        <T variant="footnote">Got tasks from a coach in person? Add them to tick off each day, on the widget too.</T>
+        <Button
+          title="Add tasks a coach gave you"
+          icon="📋"
+          variant="secondary"
+          size="S"
+          style={{ alignSelf: 'flex-start' }}
+          onPress={() => router.push('/my-checklist')}
+        />
+      </Card>
+    );
+  }
   return (
     <>
       {shown.map((l) => {
