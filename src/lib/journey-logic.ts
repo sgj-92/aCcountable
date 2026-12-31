@@ -245,17 +245,3 @@ export function journeySummary(input: Pick<JourneyInput, 'weighIns' | 'today'>, 
   const now = sorted[sorted.length - 1]?.weight ?? null;
   return { days, first, now, change: first != null && now != null ? +(now - first).toFixed(1) : null };
 }
-
-/** The road's path for one stop: from the centre, out to the stop's side and back, as a half sine wave. */
-export function roadPoints(width: number, height: number, side: 1 | -1, amplitude: number, from = 0, to = 1, steps = 18): [number, number][] {
-  const cx = width / 2;
-  const pts: [number, number][] = [];
-  const n = Math.max(2, Math.round(steps * (to - from)));
-  for (let i = 0; i <= n; i++) {
-    const t = from + ((to - from) * i) / n;
-    pts.push([+(cx + side * amplitude * Math.sin(Math.PI * t)).toFixed(2), +(t * height).toFixed(2)]);
-  }
-  return pts;
-}
-
-export const pathOf = (pts: [number, number][]) => pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x} ${y}`).join(' ');

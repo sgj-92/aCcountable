@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { buildJourney, dayTone, journeySummary, roadPoints, todayIndex, type JourneyInput } from '../journey-logic';
+import { buildJourney, dayTone, journeySummary, todayIndex, type JourneyInput } from '../journey-logic';
 
 const base: JourneyInput = {
   today: '2026-12-30',
@@ -89,12 +89,5 @@ describe('journey', () => {
   it('sums up the journey so far', () => {
     const input = { ...base, weighIns: [{ date: '2026-12-01', weight: 95 }, { date: '2026-12-30', weight: 91.5 }] };
     expect(journeySummary(input, buildJourney(input))).toEqual({ days: 30, first: 95, now: 91.5, change: -3.5 });
-  });
-
-  it('draws the road out to the side and back to the centre', () => {
-    const pts = roadPoints(400, 100, 1, 100, 0, 1, 4);
-    expect(pts[0]).toEqual([200, 0]);
-    expect(pts[2]).toEqual([300, 50]);
-    expect(pts[4][0]).toBeCloseTo(200);
   });
 });

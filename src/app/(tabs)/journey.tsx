@@ -4,13 +4,14 @@ import { FlatList, Platform, Pressable, RefreshControl, Text, View } from 'react
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
-import { JourneyStop, STOP_HEIGHT } from '@/components/journey-road';
+import { JourneyStop } from '@/components/journey-road';
 import { ErrorText, Loading, T } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useAsync } from '@/hooks/use-async';
 import { useTheme } from '@/hooks/use-theme';
 import { today } from '@/lib/dates';
 import { loadJourney, rememberJourney } from '@/lib/journey';
+import { layoutJourney } from '@/lib/journey-layout';
 import { journeySummary, todayIndex, type JourneyItem } from '@/lib/journey-logic';
 
 /**
@@ -34,6 +35,7 @@ export default function JourneyScreen() {
   const items = data?.items ?? [];
   const at = todayIndex(items);
   const summary = data ? journeySummary(data.input, items) : null;
+  const layout = layoutJourney(items, width);
 
   const todayRef = useRef(at);
   useEffect(() => {
@@ -107,8 +109,8 @@ export default function JourneyScreen() {
           data={items}
           keyExtractor={(i) => i.key}
           style={{ alignSelf: 'center', width }}
-          renderItem={({ item, index }) => <JourneyStop item={item} index={index} width={width} todayAt={at} onPress={item.kind === 'month' || item.kind === 'start' || item.kind === 'milestone' ? undefined : () => open(item)} />}
-          getItemLayout={(_, index) => ({ length: STOP_HEIGHT, offset: STOP_HEIGHT * index, index })}
+          renderItem={({ item, index }) => <JourneyStop item={item} index={index} width={width} todayAt={at} stop={layout[index]} onPress={item.kind === 'month' || item.kind === 'start' || item.kind === 'milestone' ? undefined : () => open(item)} />}
+          getItemLayout={(_, index) => ({ length: layout[index]?.height ?? 0, offset: layout[index]?.offset ?? 0, index })}
           initialScrollIndex={Math.max(0, at - 1)}
           initialNumToRender={8}
           windowSize={9}

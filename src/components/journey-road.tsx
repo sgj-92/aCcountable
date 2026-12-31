@@ -11,17 +11,14 @@ import {
   dayTone,
   EFFORT_LABEL,
   FOOD_LABEL,
-  pathOf,
-  roadPoints,
   VERDICT_LABEL,
   type JourneyDay,
   type JourneyItem,
   type Mood,
 } from '@/lib/journey-logic';
+import { ROAD_WIDTH, type StopLayout } from '@/lib/journey-layout';
 
-/** Every stop on the road is this tall, so the road flows as one smooth wave. */
-export const STOP_HEIGHT = 204;
-const ROAD = 28;
+const ROAD = ROAD_WIDTH;
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const shortDate = (iso: string) => `${dayName(iso)} ${+iso.slice(8)} ${MONTHS[+iso.slice(5, 7) - 1]}`;
@@ -40,52 +37,34 @@ export function useRoadColours() {
   };
 }
 
-/** The amplitude of the road's wave: how far towards the edge it swings. */
-export const swing = (width: number) => Math.max(60, Math.min(width / 2 - 46, 180));
-
-/** Where along the stop the card can reach without touching the road. */
-function cardBox(width: number, side: 1 | -1) {
-  const cx = width / 2;
-  const a = swing(width);
-  const inset = 26;
-  const reach = a * Math.sin((Math.PI * inset) / STOP_HEIGHT) - ROAD / 2 - 12;
-  const cardW = Math.max(150, cx + reach - 14);
-  return side === 1 ? { left: 14, width: cardW, top: inset, bottom: inset } : { right: 14, width: cardW, top: inset, bottom: inset };
-}
-
-function RoadSegment({ width, side, part }: { width: number; side: 1 | -1; part: 'past' | 'future' | 'today' }) {
+function RoadSegment({ width, stop, part }: { width: number; stop: StopLayout; part: 'past' | 'future' | 'today' }) {
   const r = useRoadColours();
-  const a = swing(width);
-  // Drawn a little past the top and bottom and cut off there, so each stop's road meets the
-  // next along a straight line, without a seam.
-  const over = 0.12;
-  const pieces: { from: number; to: number; future: boolean }[] =
+  // Each row draws the road from the stop before to the stop after, cut off at its own top and
+  // bottom; neighbouring rows draw the same curve, so the road runs on without a seam.
+  const pieces =
     part === 'today'
       ? [
-          { from: -over, to: 0.5, future: false },
-          { from: 0.5, to: 1 + over, future: true },
+          { d: stop.before, dash: stop.dashOffset, future: false },
+          { d: stop.after, dash: stop.dashOffsetAfter, future: true },
         ]
-      : [{ from: -over, to: 1 + over, future: part === 'future' }];
+      : [{ d: stop.path, dash: stop.dashOffset, future: part === 'future' }];
   return (
-    <Svg width={width} height={STOP_HEIGHT} style={{ position: 'absolute', left: 0, top: 0 }} pointerEvents="none">
-      {pieces.map((p) => {
-        const d = pathOf(roadPoints(width, STOP_HEIGHT, side, a, p.from, p.to, 24));
-        return (
-          <G key={p.from} opacity={p.future ? 0.5 : 1}>
-            <Path d={d} stroke={r.verge} strokeWidth={ROAD + 28} fill="none" strokeLinecap="butt" strokeLinejoin="round" />
-            <Path d={d} stroke={r.edge} strokeWidth={ROAD + 6} fill="none" strokeLinecap="butt" strokeLinejoin="round" />
-            <Path d={d} stroke={r.asphalt} strokeWidth={ROAD} fill="none" strokeLinecap="butt" strokeLinejoin="round" />
-            {p.future ? (
-              <Path d={d} stroke={r.lines} strokeWidth={2} fill="none" strokeDasharray="7 10" strokeLinecap="round" />
-            ) : (
-              <>
-                <Path d={d} stroke={r.trailGlow} strokeWidth={10} fill="none" strokeLinecap="round" strokeLinejoin="round" />
-                <Path d={d} stroke={r.trail} strokeWidth={3.5} fill="none" strokeLinecap="round" strokeLinejoin="round" />
-              </>
-            )}
-          </G>
-        );
-      })}
+    <Svg width={width} height={stop.height} style={{ position: 'absolute', left: 0, top: 0 }} pointerEvents="none">
+      {pieces.map((p, k) => (
+        <G key={k} opacity={p.future ? 0.5 : 1}>
+          <Path d={p.d} stroke={r.verge} strokeWidth={ROAD + 28} fill="none" strokeLinecap="butt" strokeLinejoin="round" />
+          <Path d={p.d} stroke={r.edge} strokeWidth={ROAD + 6} fill="none" strokeLinecap="butt" strokeLinejoin="round" />
+          <Path d={p.d} stroke={r.asphalt} strokeWidth={ROAD} fill="none" strokeLinecap="butt" strokeLinejoin="round" />
+          {p.future ? (
+            <Path d={p.d} stroke={r.lines} strokeWidth={2} fill="none" strokeDasharray="7 10" strokeDashoffset={p.dash} strokeLinecap="round" />
+          ) : (
+            <>
+              <Path d={p.d} stroke={r.trailGlow} strokeWidth={10} fill="none" strokeLinecap="round" strokeLinejoin="round" />
+              <Path d={p.d} stroke={r.trail} strokeWidth={3.5} fill="none" strokeLinecap="round" strokeLinejoin="round" />
+            </>
+          )}
+        </G>
+      ))}
     </Svg>
   );
 }
@@ -195,10 +174,12 @@ function DayCard({ day }: { day: JourneyDay }) {
   return (
     <View style={{ gap: 5 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-        <Text style={{ color: c.text, fontSize: 14, fontWeight: '800' }} numberOfLines={1}>
+        <Text style={{ color: c.text, fontSize: 14, fontWeight: '800', flexShrink: 0 }} numberOfLines={1}>
           {day.when === 'today' ? 'Today' : shortDate(day.date)}
         </Text>
-        {day.when === 'today' ? <Pill text="You are here" tone="coach" /> : day.phase ? <Pill text={`${day.phase.name} · W${day.phase.week}`} tone="training" /> : null}
+        <View style={{ flexShrink: 1 }}>
+          {day.when === 'today' ? <Pill text="You are here" tone="coach" /> : day.phase ? <Pill text={`${day.phase.name} · W${day.phase.week}`} tone="training" /> : null}
+        </View>
       </View>
       {day.weight != null ? (
         <Line
@@ -300,47 +281,44 @@ function SignCard({ item }: { item: Exclude<JourneyItem, { kind: 'day' }> }) {
   }
 }
 
-/** One stop on the road: its stretch of road, its marker, and its card on the other side. */
+/** One stop on the road: its stretch of road, its marker, and its card beside the road. */
 export function JourneyStop({
   item,
   index,
   width,
   todayAt,
+  stop,
   onPress,
 }: {
   item: JourneyItem;
   index: number;
   width: number;
   todayAt: number;
+  stop: StopLayout;
   onPress?: () => void;
 }) {
   const c = useTheme();
-  const side: 1 | -1 = index % 2 === 0 ? 1 : -1;
   const part = index < todayAt ? 'past' : index > todayAt ? 'future' : 'today';
-  const nodeX = width / 2 + side * swing(width);
-  // The card sits on the other side of the road from its stop.
-  const box = cardBox(width, side);
   const isToday = item.kind === 'day' && item.day.when === 'today';
   const plain = item.kind === 'month';
-  const tint =
-    item.kind === 'phase' ? c.trainingBg : item.kind === 'milestone' ? c.goodBg : plain ? 'transparent' : c.surface;
+  const tint = item.kind === 'phase' ? c.trainingBg : item.kind === 'milestone' ? c.goodBg : plain ? 'transparent' : c.surface;
   const future = item.kind === 'day' && item.day.when === 'future';
   const markerSize = isToday ? 52 : item.kind === 'day' ? 36 : 40;
   return (
-    <View style={{ height: STOP_HEIGHT, width }}>
-      <RoadSegment width={width} side={side} part={part} />
-      <View style={{ position: 'absolute', left: nodeX - markerSize / 2, top: STOP_HEIGHT / 2 - markerSize / 2 }} pointerEvents="none">
+    <View style={{ height: stop.height, width }}>
+      <RoadSegment width={width} stop={stop} part={part} />
+      <View style={{ position: 'absolute', left: stop.x - markerSize / 2, top: stop.y - markerSize / 2 }} pointerEvents="none">
         <Stop item={item} />
       </View>
-      <View style={{ position: 'absolute', ...box, justifyContent: 'center', alignItems: side === 1 ? 'flex-end' : 'flex-start' }} pointerEvents="box-none">
+      <View
+        style={{ position: 'absolute', left: stop.card.left, width: stop.card.width, top: stop.card.top - 8, height: stop.card.height + 16, justifyContent: 'center' }}
+        pointerEvents="box-none">
         <Pressable
           accessibilityRole={onPress ? 'button' : undefined}
           onPress={onPress}
           disabled={!onPress}
           style={({ pressed }) => ({
             width: '100%',
-            maxHeight: STOP_HEIGHT - 52,
-            overflow: 'hidden',
             backgroundColor: tint,
             borderRadius: 18,
             paddingHorizontal: plain ? 4 : 13,
