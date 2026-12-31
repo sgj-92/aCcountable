@@ -67,6 +67,8 @@ export interface TrainingSession {
   start_time?: string | null;
   /** Set when the session came from Ledger: its reference there. */
   external_ref?: string | null;
+  /** Planned, then marked as didn't happen: it stays on the day but adds nothing. */
+  missed?: boolean;
 }
 
 export interface FoodEntry {
@@ -176,7 +178,7 @@ export async function updateProfile(id: string, patch: Partial<Omit<Profile, 'id
 // ───────────── training ─────────────
 
 const SESSION_COLUMNS =
-  'id,date,activity,duration_min,intensity,kcal_override,actual_kcal,actual_duration_min,whoop_activity,notes,start_time,external_ref';
+  'id,date,activity,duration_min,intensity,kcal_override,actual_kcal,actual_duration_min,whoop_activity,notes,start_time,external_ref,missed';
 
 // Postgres time comes back as "HH:MM:SS".
 export const normaliseSession = (s: TrainingSession): TrainingSession => ({ ...s, start_time: s.start_time ? s.start_time.slice(0, 5) : null });
@@ -206,6 +208,12 @@ export async function saveSession(session: NewTrainingSession, id?: string): Pro
     ? await supabase.from('training_sessions').update(session).eq('id', id)
     : await supabase.from('training_sessions').insert(session);
   if (res.error) throw new Error(res.error.message);
+}
+
+/** Mark a session as didn't happen (or, with false, as happened after all). */
+export async function setSessionMissed(id: string, missed: boolean): Promise<void> {
+  const res = await supabase.from('training_sessions').update({ missed }).eq('id', id);
+  if (res.error) throw new Error(/missed/.test(res.error.message) ? 'This needs the latest update. Try again in a few minutes.' : res.error.message);
 }
 
 export async function deleteSession(id: string): Promise<void> {
@@ -460,7 +468,8 @@ export async function listUnconfirmedSessions(from: string, to: string): Promise
     .select(SESSION_COLUMNS)
     .gte('date', from)
     .lte('date', to)
-    .is('actual_kcal', null);
+    .is('actual_kcal', null)
+    .eq('missed', false);
   if (res.error) throw new Error(res.error.message);
   return res.data as unknown as TrainingSession[];
 }

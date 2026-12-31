@@ -67,7 +67,7 @@ export function TrainingPlanCard({
           </T>
           <Row gap={Spacing.sm} style={{ flexWrap: 'wrap' }}>
             <Button title="Did it" size="S" loading={busy === s.id} onPress={() => run(s.id, () => completePlanSession(s))} />
-            <Button title="Skipped" size="S" variant="secondary" disabled={!!busy} onPress={() => run(s.id, () => updatePlanSession(s.id, { status: 'skipped' }))} />
+            <Button title="Didn’t happen" size="S" variant="secondary" disabled={!!busy} onPress={() => run(s.id, () => updatePlanSession(s.id, { status: 'skipped' }))} />
             <Button
               title="Rework my week"
               size="S"

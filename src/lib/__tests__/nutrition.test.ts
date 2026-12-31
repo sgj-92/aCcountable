@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 
 import {
+  sessionBurnDetail,
   bmr,
   dayTarget,
   DEFAULT_SETTINGS,
@@ -101,5 +102,12 @@ describe('helpers', () => {
     ]);
     expect(t).toEqual({ kcal: 350, proteinG: 30, carbsG: 35, fatG: 7 });
     expect(kcalFromMacros(30, 35, 7)).toBe(323);
+  });
+});
+
+describe('a session that didn’t happen', () => {
+  it('burns nothing, whatever was planned or recorded', () => {
+    const d = sessionBurnDetail({ missed: true, activity: 'run', durationMin: 60, intensity: 'hard', actualKcal: 900 }, { weightKg: 80, bmr: 1800 });
+    expect(d).toEqual({ net: 0, source: 'missed' });
   });
 });

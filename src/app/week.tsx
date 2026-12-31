@@ -206,11 +206,15 @@ export default function WeekScreen() {
                   <Row style={{ flexWrap: 'wrap' }} gap={6}>
                     {r.sessions.map((s) => {
                       const done = s.actual_kcal != null;
-                      const canConfirm = s.date <= todayStr;
+                      const canConfirm = s.date <= todayStr && !s.missed;
                       return (
                         <SmallChip
                           key={s.id}
-                          label={`${done ? '✓ ' : ''}${sessionLabel(s)} ${s.actual_duration_min ?? s.duration_min}′${!done && canConfirm ? ' · confirm' : ''}`}
+                          label={
+                            s.missed
+                              ? `⏭️ ${sessionLabel(s)} · didn’t happen`
+                              : `${done ? '✓ ' : ''}${sessionLabel(s)} ${s.actual_duration_min ?? s.duration_min}′${!done && canConfirm ? ' · confirm' : ''}`
+                          }
                           tone={done ? 'done' : canConfirm ? 'estimate' : 'planned'}
                           onPress={() => router.push({ pathname: '/training', params: { id: s.id, date: r.date } })}
                         />

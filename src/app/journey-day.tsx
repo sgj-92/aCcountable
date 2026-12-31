@@ -105,7 +105,12 @@ export default function JourneyDayScreen() {
             <Fact glyph="⚖️" text={`${day.weight.toFixed(1)} kg`} sub={day.weightChange ? `${day.weightChange < 0 ? '↓' : '↑'} ${Math.abs(day.weightChange).toFixed(1)} kg since the last weigh-in` : undefined} />
           ) : null}
           {(future ? [] : (day?.training ?? [])).map((t, i) => (
-            <Fact key={`t${i}`} glyph="🏋️" text={`${t.label} · ${t.minutes} min`} sub={t.intensity[0].toUpperCase() + t.intensity.slice(1)} />
+            <Fact
+              key={`t${i}`}
+              glyph={t.missed ? '⏭️' : '🏋️'}
+              text={t.missed ? `${t.label} · didn’t happen` : `${t.label} · ${t.minutes} min`}
+              sub={t.missed ? 'Planned, then marked as didn’t happen' : t.intensity[0].toUpperCase() + t.intensity.slice(1)}
+            />
           ))}
           {(day?.planned ?? []).map((p) => (
             <Pressable key={p.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/plan-session', params: { id: p.id } })}>

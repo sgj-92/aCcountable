@@ -84,7 +84,7 @@ export default function PlanSessionScreen() {
           {
             text: 'Tell coach',
             onPress: () =>
-              router.push({ pathname: '/ai-coach', params: { send: `I skipped ${s.title} on ${formatDay(s.date)}. Can you rework the next few days around it?` } }),
+              router.push({ pathname: '/ai-coach', params: { send: `${s.title} on ${formatDay(s.date)} didn’t happen. Can you rework the next few days around it?` } }),
           },
         ]),
     );
@@ -204,7 +204,7 @@ export default function PlanSessionScreen() {
             disabled={busy}
           />
           <Row gap={Spacing.sm}>
-            <Button title="Skipped" variant="secondary" onPress={skip} disabled={busy} style={{ flex: 1 }} />
+            <Button title="Didn’t happen" variant="secondary" onPress={skip} disabled={busy} style={{ flex: 1 }} />
             <Button
               title="Did something else"
               variant="secondary"

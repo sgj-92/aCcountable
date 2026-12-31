@@ -875,7 +875,10 @@ function TrainingTile({
 
   const details = sessions.map((s) => ({ s, burn: sessionKcalDetail(profile, s, view.rates) }));
   const net = details.reduce((sum, d) => sum + (d.burn?.net ?? 0), 0);
-  const allConfirmed = details.every((d) => d.burn?.source === 'actual');
+  // Sessions marked as didn't happen stay on the day, adding nothing.
+  const missed = sessions.filter((s) => s.missed);
+  const allMissed = missed.length === sessions.length;
+  const allConfirmed = details.every((d) => d.burn?.source === 'actual' || d.burn?.source === 'missed');
   const first = sessions[0];
   const title =
     sessions.length === 1
@@ -883,18 +886,22 @@ function TrainingTile({
       : `${sessions.length} sessions`;
   const canConfirm = date <= today();
   const fromHistory = details.some((d) => d.burn?.source === 'history');
-  const note = allConfirmed
-    ? { label: whoop ? '✓ WHOOP confirmed' : '✓ Confirmed', color: c.good }
-    : canConfirm
-      ? { label: 'Estimate · tap to confirm', color: c.info }
-      : { label: fromHistory ? `Estimate from your ${whoop ? 'WHOOP' : 'workout'} history` : 'Estimate', color: c.text3 };
+  const note = allMissed
+    ? { label: sessions.length === 1 ? 'Didn’t happen' : 'None of them happened', color: c.warn }
+    : missed.length
+      ? { label: `${missed.length} didn’t happen`, color: c.warn }
+      : allConfirmed
+        ? { label: whoop ? '✓ WHOOP confirmed' : '✓ Confirmed', color: c.good }
+        : canConfirm
+          ? { label: 'Estimate · tap to confirm', color: c.info }
+          : { label: fromHistory ? `Estimate from your ${whoop ? 'WHOOP' : 'workout'} history` : 'Estimate', color: c.text3 };
 
   const onPress =
     sessions.length === 1
       ? () => open(first)
       : () =>
           showMenu(
-            [...sessions.map((s) => ({ label: sessionLabel(s), onPress: () => open(s) })), { label: 'Add a session', onPress: add }],
+            [...sessions.map((s) => ({ label: `${sessionLabel(s)}${s.missed ? ' (didn’t happen)' : ''}`, onPress: () => open(s) })), { label: 'Add a session', onPress: add }],
             'Training',
           );
 
@@ -904,10 +911,13 @@ function TrainingTile({
       overlineColor={c.training}
       onPress={onPress}
       accessibilityLabel={`${title}, ${allConfirmed ? '' : 'about '}${fmt(net)} kcal. ${note.label}`}>
-      <T style={{ fontSize: 16, lineHeight: 21, fontWeight: '600' }} numberOfLines={1}>
+      <T
+        style={{ fontSize: 16, lineHeight: 21, fontWeight: '600', textDecorationLine: allMissed ? 'line-through' : 'none' }}
+        color={allMissed ? c.text2 : undefined}
+        numberOfLines={1}>
         {title}
       </T>
-      <Num size="m" color={c.training} style={{ fontSize: 24, lineHeight: 28 }}>
+      <Num size="m" color={allMissed ? c.text3 : c.training} style={{ fontSize: 24, lineHeight: 28 }}>
         {allConfirmed ? '' : '≈ '}+{fmt(net)}
       </Num>
       <DotNote label={note.label} color={note.color} />

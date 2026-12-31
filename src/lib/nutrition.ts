@@ -66,6 +66,8 @@ export interface TargetSettings {
 }
 
 export interface SessionInput {
+  /** Planned, then marked as didn't happen: burns nothing. */
+  missed?: boolean;
   activity: Activity;
   durationMin: number;
   intensity: Intensity;
@@ -102,7 +104,7 @@ export interface RateTables {
   byName?: Record<string, Rate>;
 }
 
-export type BurnSource = 'actual' | 'manual' | 'history' | 'formula';
+export type BurnSource = 'actual' | 'manual' | 'history' | 'formula' | 'missed';
 
 export interface BurnDetail {
   /** Net kcal the session adds on top of resting burn. */
@@ -205,6 +207,7 @@ export function goalAdjustment(goal: Goal, rateKgPerWeek: number): number {
  */
 export function sessionBurnDetail(session: SessionInput, ctx: BurnContext | number): BurnDetail {
   const c: BurnContext = typeof ctx === 'number' ? { weightKg: ctx } : ctx;
+  if (session.missed) return { net: 0, source: 'missed' };
   const minutes = Math.max(0, session.actualDurationMin ?? session.durationMin);
   // Resting burn during the session is already in BMR, so take it out of totals.
   const resting = c.bmr ? (c.bmr / 1440) * minutes : 0;

@@ -13,7 +13,7 @@ import { useCountUp } from '@/hooks/use-count-up';
 import { useTheme } from '@/hooks/use-theme';
 import { healthName, setOtherAs } from '@/lib/health-sync';
 import { useWhoopEnabled } from '@/lib/whoop-pref';
-import { deleteSession, getProfile, getSession, listWhoopWorkouts, saveSession, type Profile } from '@/lib/api';
+import { deleteSession, getProfile, getSession, listWhoopWorkouts, saveSession, setSessionMissed, type Profile } from '@/lib/api';
 import { addDays, formatDay, isValidISODate, today } from '@/lib/dates';
 import { formatClock, formatClockInput, parseClock } from '@/lib/fasting';
 import { ACTIVITY_LABELS, type Activity, type Intensity } from '@/lib/nutrition';
@@ -45,6 +45,8 @@ export default function TrainingEditor() {
   const [actualDuration, setActualDuration] = useState('');
   const [notes, setNotes] = useState('');
   const [startTime, setStartTime] = useState('');
+  /** Marked as didn't happen: kept on the day, adding nothing. */
+  const [missed, setMissed] = useState(false);
   /** The Health workout the form was filled from, if any. */
   const [healthId, setHealthId] = useState<string | null>(null);
   const [showOverride, setShowOverride] = useState(false);
@@ -76,6 +78,7 @@ export default function TrainingEditor() {
           setWhoopActivity(s.whoop_activity);
           setNotes(s.notes ?? '');
           setStartTime(s.start_time ?? '');
+          setMissed(!!s.missed);
           setLoaded(true);
         },
         (e) => setError(e instanceof Error ? e.message : String(e)),
@@ -183,9 +186,26 @@ export default function TrainingEditor() {
     }
   }
 
+  async function markMissed(value: boolean) {
+    if (!id) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await setSessionMissed(id, value);
+      if (value) router.back();
+      else {
+        setMissed(false);
+        setBusy(false);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  }
+
   function remove() {
     if (!id) return;
-    Alert.alert('Delete session?', 'Use this if the session didn’t happen; the day’s target drops back.', [
+    Alert.alert('Delete session?', 'This removes it completely. If it was planned but didn’t happen, choose “Didn’t happen” instead so it stays on your record.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -348,7 +368,19 @@ export default function TrainingEditor() {
           Add a start time and your meals are timed around it: one about 2 h before, one about 1 h after.
         </T>
 
-        {detail ? (
+        {missed ? (
+          <View style={{ backgroundColor: c.warnBg, borderRadius: 20, paddingVertical: 14, paddingHorizontal: Spacing.lg, gap: 8 }}>
+            <T style={{ fontWeight: '700' }} color={c.warn}>
+              ⏭️ Didn’t happen
+            </T>
+            <T variant="footnote" color={c.text}>
+              It stays on the day and on your Journey (your coach sees it too), and adds nothing to the target.
+            </T>
+            <Button title="It happened after all" variant="secondary" size="S" onPress={() => markMissed(false)} disabled={busy} style={{ alignSelf: 'flex-start' }} />
+          </View>
+        ) : null}
+
+        {detail && !missed ? (
           <View
             accessible
             accessibilityLabel={`Adds ${confirmed ? '' : 'about '}${fmt(detail.net)} kcal to ${dayLabel} target, ${fmt(detail.added)} counted. ${sourceText}`}
@@ -380,7 +412,7 @@ export default function TrainingEditor() {
           </View>
         ) : null}
 
-        {canConfirm ? (
+        {canConfirm && !missed ? (
           <Card hero style={{ gap: Spacing.md, borderRadius: 22 }}>
             <T variant="headline">How did it go?</T>
             <T variant="footnote">
@@ -399,10 +431,13 @@ export default function TrainingEditor() {
                   : `${fmt(Math.abs(detail.added - estimateOnly.added))} ${detail.added > estimateOnly.added ? 'more' : 'less'} than the estimate of +${fmt(estimateOnly.added)}.`}
               </T>
             ) : null}
+            {id && !confirmed ? (
+              <Button title="Didn’t happen" variant="secondary" onPress={() => markMissed(true)} disabled={busy} accessibilityLabel="Didn’t happen: keep it on the day as missed" />
+            ) : null}
           </Card>
         ) : null}
 
-        {!confirmed ? (
+        {!confirmed && !missed ? (
           <Card style={{ gap: Spacing.sm }}>
             <Row style={{ minHeight: 44, justifyContent: 'space-between' }}>
               <T style={{ fontWeight: '600', flex: 1 }}>Use my own burn figure</T>
@@ -444,7 +479,7 @@ export default function TrainingEditor() {
       </Screen>
       <SheetFooter>
         <Button
-          title={`${id ? 'Save changes' : 'Add session'}${detail ? ` · +${fmt(detail.added)} kcal` : ''}`}
+          title={`${id ? 'Save changes' : 'Add session'}${detail && !missed ? ` · +${fmt(detail.added)} kcal` : ''}`}
           accessibilityLabel={id ? 'Save changes' : 'Add session'}
           size="L"
           onPress={save}

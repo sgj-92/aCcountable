@@ -40,7 +40,9 @@ export function settingsFor(profile: Profile): TargetSettings {
   };
 }
 
+/** A session as the calorie maths sees it: one that didn't happen burned nothing. */
 export const toInput = (s: TrainingSession) => ({
+  ...(s.missed ? { missed: true } : {}),
   activity: s.activity,
   durationMin: s.duration_min,
   intensity: s.intensity,

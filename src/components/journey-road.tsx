@@ -9,14 +9,16 @@ import { useTheme, useThemeMode } from '@/hooks/use-theme';
 import { dayName } from '@/lib/dates';
 import {
   dayTone,
+  doneTraining,
   EFFORT_LABEL,
   FOOD_LABEL,
+  missedOn,
   VERDICT_LABEL,
   type JourneyDay,
   type JourneyItem,
   type Mood,
 } from '@/lib/journey-logic';
-import { ROAD_WIDTH, type StopLayout } from '@/lib/journey-layout';
+import { hasBadges, ROAD_WIDTH, summaryParts, type StopLayout } from '@/lib/journey-layout';
 
 const ROAD = ROAD_WIDTH;
 
@@ -148,6 +150,7 @@ function Pill({ text, tone }: { text: string; tone: 'good' | 'mixed' | 'off' | '
 }
 
 const moodTone = (m: Mood) => (m === 'on' ? 'good' : m === 'mostly' ? 'mixed' : 'off');
+const verdictTone = (v: string) => (v === 'great' || v === 'good' ? 'good' : v === 'mixed' ? 'mixed' : 'off');
 const verdictColour = (c: ReturnType<typeof useTheme>, v: string) => (v === 'great' || v === 'good' ? c.good : v === 'mixed' ? c.warn : c.alert);
 const fmtInt = (n: number) => Math.round(n).toLocaleString('en-GB');
 
@@ -163,24 +166,74 @@ function Line({ glyph, text, color, bold }: { glyph: string; text: string; color
   );
 }
 
-function DayCard({ day }: { day: JourneyDay }) {
+/** The date, and today's "You are here" or the plan phase, with an arrow to open or close the card. */
+function DayHead({ day, open }: { day: JourneyDay; open: boolean }) {
+  // Folded up, a day shows just its date: the phase and "You are here" wait until it's opened.
   const c = useTheme();
-  const future = day.when === 'future';
-  const missed = day.when !== 'future' ? day.planned.filter((p) => p.status === 'skipped' || (p.status === 'planned' && day.when === 'past')) : [];
-  const training = future ? day.planned : day.training;
-  // Today: what's still to do from the plan, beside what's done.
-  const toDo = day.when === 'today' ? day.planned.filter((p) => p.status === 'planned') : [];
-  const recentUnrated = day.when !== 'future' && day.food == null && day.effort == null;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+      <Text style={{ color: c.text, fontSize: 14, fontWeight: '800', flexShrink: 0 }} numberOfLines={1}>
+        {day.when === 'today' ? 'Today' : shortDate(day.date)}
+      </Text>
+      <View style={{ flexShrink: 1, flexGrow: 1, alignItems: 'flex-end' }}>
+        {!open ? null : day.when === 'today' ? <Pill text="You are here" tone="coach" /> : day.phase ? <Pill text={`${day.phase.name} · W${day.phase.week}`} tone="training" /> : null}
+      </View>
+      <View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}>
+        <Icon name="chevron-down" size={14} color={c.text3} strokeWidth={2.4} />
+      </View>
+    </View>
+  );
+}
+
+/** A round badge: food, effort, the coach's verdict or a missed session, coloured by how it went. */
+function Badge({ glyph, tone }: { glyph: string; tone: 'good' | 'mixed' | 'off' }) {
+  const c = useTheme();
+  const bg = { good: c.goodBg, mixed: c.warnBg, off: c.alertBg }[tone];
+  const fg = { good: c.good, mixed: c.warn, off: c.alert }[tone];
+  return (
+    <View style={{ width: 26, height: 22, borderRadius: 11, backgroundColor: bg, borderWidth: 1.5, borderColor: fg, alignItems: 'center', justifyContent: 'center' }}>
+      <Text style={{ fontSize: 11 }}>{glyph}</Text>
+    </View>
+  );
+}
+
+/** A day folded up: the date, one line of what happened, and badges for how it went. */
+function CompactDay({ day }: { day: JourneyDay }) {
+  const c = useTheme();
+  const parts = summaryParts(day);
+  const missed = missedOn(day).length > 0;
+  const review = day.reviews[day.reviews.length - 1];
   return (
     <View style={{ gap: 5 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-        <Text style={{ color: c.text, fontSize: 14, fontWeight: '800', flexShrink: 0 }} numberOfLines={1}>
-          {day.when === 'today' ? 'Today' : shortDate(day.date)}
+      <DayHead day={day} open={false} />
+      {parts.length ? (
+        <Text style={{ color: day.when === 'future' ? c.training : c.text2, fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'] }} numberOfLines={1}>
+          {parts.join(' · ')}
         </Text>
-        <View style={{ flexShrink: 1 }}>
-          {day.when === 'today' ? <Pill text="You are here" tone="coach" /> : day.phase ? <Pill text={`${day.phase.name} · W${day.phase.week}`} tone="training" /> : null}
+      ) : null}
+      {hasBadges(day) ? (
+        <View style={{ flexDirection: 'row', gap: 4, marginTop: 1 }}>
+          {day.food ? <Badge glyph="🍽" tone={moodTone(day.food)} /> : null}
+          {day.effort ? <Badge glyph="💪" tone={moodTone(day.effort)} /> : null}
+          {review ? <Badge glyph="📣" tone={verdictTone(review.verdict)} /> : null}
+          {missed ? <Badge glyph="⏭️" tone="off" /> : null}
         </View>
-      </View>
+      ) : null}
+    </View>
+  );
+}
+
+function DayCard({ day, action, onAction }: { day: JourneyDay; action?: string; onAction?: () => void }) {
+  const c = useTheme();
+  const future = day.when === 'future';
+  const missed = missedOn(day);
+  const training = future ? day.planned : doneTraining(day);
+  // Today: what's still to do from the plan, beside what's done.
+  const toDo = day.when === 'today' ? day.planned.filter((p) => p.status === 'planned') : [];
+  const recentUnrated = day.when !== 'future' && day.food == null && day.effort == null && action === 'Rate & details';
+  return (
+    <View style={{ gap: 5 }}>
+      <DayHead day={day} open />
       {day.weight != null ? (
         <Line
           glyph="⚖️"
@@ -200,7 +253,7 @@ function DayCard({ day }: { day: JourneyDay }) {
         />
       ) : null}
       {toDo.length ? <Line glyph="📅" color={c.training} text={`${toDo.map((t) => `${t.label} ${t.minutes}′`).join(' · ')}`} /> : null}
-      {missed.length ? <Line glyph="⏭️" color={c.warn} text={`Missed ${missed.map((m) => m.label).join(', ')}`} /> : null}
+      {missed.length ? <Line glyph="⏭️" color={c.warn} text={`Didn’t happen: ${missed.join(', ')}`} /> : null}
       {day.dayTypes.length && (future || !training.length) ? <Line glyph="🗂️" color={c.text2} text={day.dayTypes.join(' + ')} /> : null}
       {!future && (day.eaten ?? 0) > 0 ? (
         <Line glyph="🍽️" color={c.text2} text={`${fmtInt(day.eaten!)}${day.target ? ` / ${fmtInt(day.target)}` : ''} kcal${day.closed ? ' · closed' : ''}`} />
@@ -220,12 +273,37 @@ function DayCard({ day }: { day: JourneyDay }) {
           {day.effort ? <Pill text={`💪 ${EFFORT_LABEL[day.effort]}`} tone={moodTone(day.effort)} /> : null}
         </View>
       ) : recentUnrated ? (
-        <Text style={{ color: c.accentText, fontSize: 12.5, fontWeight: '700' }}>How did it go? Rate your day ›</Text>
+        <Text style={{ color: c.accentText, fontSize: 12.5, fontWeight: '700' }}>How did it go? Rate it below</Text>
       ) : null}
       {future && !training.length && !day.dayTypes.length ? <Text style={{ color: c.text3, fontSize: 12.5 }}>Nothing planned</Text> : null}
+      {day.reviews
+        .filter((r) => r.comment)
+        .slice(-1)
+        .map((r) => (
+          <Text key="comment" style={{ color: c.text2, fontSize: 13, fontStyle: 'italic' }} numberOfLines={3}>
+            “{r.comment}”
+          </Text>
+        ))}
+      {action && onAction ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={onAction}
+          style={({ pressed }) => ({
+            alignSelf: 'flex-start',
+            marginTop: 4,
+            height: 34,
+            paddingHorizontal: 14,
+            borderRadius: Radius.pill,
+            justifyContent: 'center',
+            backgroundColor: pressed ? c.accentPressed : c.accent,
+          })}>
+          <Text style={{ color: c.onAccent, fontSize: 13.5, fontWeight: '700' }}>{action} ›</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
+
 
 function SignCard({ item }: { item: Exclude<JourneyItem, { kind: 'day' }> }) {
   const c = useTheme();
@@ -289,13 +367,21 @@ export function JourneyStop({
   todayAt,
   stop,
   onPress,
+  expanded = false,
+  action,
+  onAction,
 }: {
   item: JourneyItem;
   index: number;
   width: number;
   todayAt: number;
   stop: StopLayout;
+  /** Tapping the card: opens or closes a day, or follows a signpost. */
   onPress?: () => void;
+  /** A day opened up: everything on it, and a button (e.g. "Rate & details"). */
+  expanded?: boolean;
+  action?: string;
+  onAction?: () => void;
 }) {
   const c = useTheme();
   const part = index < todayAt ? 'past' : index > todayAt ? 'future' : 'today';
@@ -311,10 +397,11 @@ export function JourneyStop({
         <Stop item={item} />
       </View>
       <View
-        style={{ position: 'absolute', left: stop.card.left, width: stop.card.width, top: stop.card.top - 8, height: stop.card.height + 16, justifyContent: 'center' }}
+        style={{ position: 'absolute', left: stop.card.left, width: stop.card.width, top: stop.card.top - 8, height: stop.card.height + 16, justifyContent: expanded ? 'flex-start' : 'center' }}
         pointerEvents="box-none">
         <Pressable
           accessibilityRole={onPress ? 'button' : undefined}
+          accessibilityState={item.kind === 'day' ? { expanded } : undefined}
           onPress={onPress}
           disabled={!onPress}
           style={({ pressed }) => ({
@@ -335,7 +422,13 @@ export function JourneyStop({
                   default: { shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
                 })),
           })}>
-          {item.kind === 'day' ? <DayCard day={item.day} /> : <SignCard item={item} />}
+          {item.kind !== 'day' ? (
+            <SignCard item={item} />
+          ) : expanded ? (
+            <DayCard day={item.day} action={action} onAction={onAction} />
+          ) : (
+            <CompactDay day={item.day} />
+          )}
         </Pressable>
       </View>
     </View>

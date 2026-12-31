@@ -10,7 +10,7 @@ import { sessionLabel } from './targets';
  */
 export function trainingLines(sessions: TrainingSession[], planSessions: PlanSession[], date: string): string[] {
   const done = sessions
-    .filter((s) => s.date === date)
+    .filter((s) => s.date === date && !s.missed)
     .map((s) => [sessionLabel(s), s.start_time ? s.start_time.slice(0, 5) : null, 'done'].filter(Boolean).join(' · '));
   const todo = planSessions
     .filter((p) => p.date === date && p.status === 'planned')

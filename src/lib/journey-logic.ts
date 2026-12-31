@@ -17,6 +17,8 @@ export interface JourneyTraining {
   label: string;
   minutes: number;
   intensity: Intensity;
+  /** Planned, then marked as didn't happen. */
+  missed?: boolean;
 }
 
 export interface JourneyPlanned extends JourneyTraining {
@@ -202,7 +204,7 @@ export function buildJourney(input: JourneyInput): JourneyItem[] {
       date,
       weight: w?.weight ?? null,
       weightChange: w?.change ?? null,
-      training: (training.get(date) ?? []).map(({ label, minutes, intensity }) => ({ label, minutes, intensity })),
+      training: (training.get(date) ?? []).map(({ label, minutes, intensity, missed }) => ({ label, minutes, intensity, ...(missed ? { missed: true } : {}) })),
       planned: (planned.get(date) ?? []).map(({ id, label, minutes, intensity, status }) => ({ id, label, minutes, intensity, status })),
       dayTypes: input.dayTypes[date] ?? [],
       food: c?.food ?? null,
@@ -244,4 +246,19 @@ export function journeySummary(input: Pick<JourneyInput, 'weighIns' | 'today'>, 
   const first = sorted[0]?.weight ?? null;
   const now = sorted[sorted.length - 1]?.weight ?? null;
   return { days, first, now, change: first != null && now != null ? +(now - first).toFixed(1) : null };
+}
+
+/** Training that happened on a day (not the sessions marked as didn't happen). */
+export const doneTraining = (d: Pick<JourneyDay, 'training'>) => d.training.filter((t) => !t.missed);
+
+/**
+ * What was planned for a day but didn't happen: sessions marked so, the plan's skipped sessions,
+ * and the plan's sessions left undone on a day that's past.
+ */
+export function missedOn(d: Pick<JourneyDay, 'training' | 'planned' | 'when'>): string[] {
+  if (d.when === 'future') return [];
+  return [
+    ...d.training.filter((t) => t.missed).map((t) => t.label),
+    ...d.planned.filter((p) => p.status === 'skipped' || (p.status === 'planned' && d.when === 'past')).map((p) => p.label),
+  ];
 }

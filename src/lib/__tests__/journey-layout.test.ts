@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { layoutJourney, roadPositions } from '../journey-layout';
+import { cardHeight, layoutJourney, roadPositions } from '../journey-layout';
 import { buildJourney, type JourneyItem } from '../journey-logic';
 
 const items: JourneyItem[] = buildJourney({
@@ -40,5 +40,21 @@ describe('journey road layout', () => {
         expect(overMarker).toBe(false);
       });
     }
+  });
+
+  it('opens a day across the width under its stop, and keeps the rest in step', () => {
+    const at = items.findIndex((i) => i.kind === 'day' && i.day.date === '2026-12-20');
+    const key = items[at].key;
+    const closed = layoutJourney(items, 393);
+    const open = layoutJourney(items, 393, (k) => k === key);
+    expect(cardHeight(items[at], true)).toBeGreaterThan(cardHeight(items[at]));
+    expect(open[at].height).toBeGreaterThan(closed[at].height);
+    // Its card sits below the stop, across the screen.
+    expect(open[at].card.top).toBeGreaterThan(open[at].y);
+    expect(open[at].card.width).toBeGreaterThan(300);
+    // Rows after it move down by exactly the extra height.
+    const extra = open[at].height - closed[at].height;
+    expect(open[at + 1].offset).toBe(closed[at + 1].offset + extra);
+    open.forEach((l, i) => i && expect(l.offset).toBe(open[i - 1].offset + open[i - 1].height));
   });
 });

@@ -63,7 +63,7 @@ export function CheckinView({
             {full
               ? sessions.map((s) => (
                   <T key={s.id} style={{ fontWeight: '600' }}>
-                    {sessionLabel(s)} · {s.actual_duration_min ?? s.duration_min}′
+                    {sessionLabel(s)} · {s.missed ? 'didn’t happen' : `${s.actual_duration_min ?? s.duration_min}′`}
                   </T>
                 ))
               : null}

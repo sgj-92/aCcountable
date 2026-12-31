@@ -185,8 +185,9 @@ export interface SnapshotInput {
 const r = Math.round;
 
 export function buildLedgerSnapshot(i: SnapshotInput): LedgerSnapshot {
+  // Sessions marked as didn't happen aren't training Ledger should count.
   const training: LedgerTraining[] = i.sessions
-    .filter((s) => s.date === i.date)
+    .filter((s) => s.date === i.date && !s.missed)
     .map((s) => ({
       ref: s.external_ref ?? sessionRef(s.id),
       type: toLedgerType(s.activity),

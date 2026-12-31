@@ -158,7 +158,7 @@ async function loadContext(db: SupabaseClient, today: string) {
     db.from('training_plans').select('id,name,goal,summary,start_date,weeks,phases').eq('status', 'draft').maybeSingle(),
     db
       .from('training_sessions')
-      .select('date,activity,duration_min,intensity,whoop_activity,notes,actual_duration_min')
+      .select('date,activity,duration_min,intensity,whoop_activity,notes,actual_duration_min,missed')
       .gte('date', from)
       .lte('date', today)
       .order('date'),
@@ -209,11 +209,12 @@ function contextText(ctx: Awaited<ReturnType<typeof loadContext>>, today: string
     const last = w[w.length - 1];
     lines.push(`Weigh-ins (last 90 days): ${first.weight_kg} kg on ${first.date} → ${last.weight_kg} kg on ${last.date} (${w.length} check-ins).`);
   }
-  const logged = ctx.logged as { date: string; activity: string; duration_min: number; actual_duration_min: number | null; intensity: string; whoop_activity: string | null; notes: string | null }[];
+  const logged = ctx.logged as { date: string; activity: string; duration_min: number; actual_duration_min: number | null; intensity: string; whoop_activity: string | null; notes: string | null; missed?: boolean }[];
   lines.push('', 'Training logged in the last 4 weeks:');
   if (logged.length) {
     for (const s of logged) {
-      lines.push(`- ${dayLabel(s.date)}: ${s.whoop_activity ?? s.activity}, ${s.actual_duration_min ?? s.duration_min} min, ${s.intensity}${s.notes ? ` (${s.notes.slice(0, 80)})` : ''}`);
+      if (s.missed) lines.push(`- ${dayLabel(s.date)}: ${s.whoop_activity ?? s.activity} was planned but DIDN'T HAPPEN`);
+      else lines.push(`- ${dayLabel(s.date)}: ${s.whoop_activity ?? s.activity}, ${s.actual_duration_min ?? s.duration_min} min, ${s.intensity}${s.notes ? ` (${s.notes.slice(0, 80)})` : ''}`);
     }
   } else lines.push('- nothing logged');
   lines.push(...logText(ctx.workouts));

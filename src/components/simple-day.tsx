@@ -176,7 +176,7 @@ function CheckinCard({
               onPress={() => router.push({ pathname: '/training', params: { date, id: s.id } })}
               style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
               <T style={{ fontWeight: '600' }}>
-                {sessionLabel(s)} · {s.actual_duration_min ?? s.duration_min}′
+                {sessionLabel(s)} · {s.missed ? 'didn’t happen' : `${s.actual_duration_min ?? s.duration_min}′`}
               </T>
             </Pressable>
           ))}

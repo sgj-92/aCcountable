@@ -79,9 +79,9 @@ export function shareDaySummary(opts: {
     eaten: { kcal: Math.round(t.kcal), protein: t.proteinG, carbs: t.carbsG, fat: t.fatG },
     target: opts.target,
     training: opts.sessions.map((s) => ({
-      label: opts.sessionName(s),
+      label: s.missed ? `${opts.sessionName(s)} (didn’t happen)` : opts.sessionName(s),
       minutes: s.actual_duration_min ?? s.duration_min,
-      kcal: opts.sessionKcal(s),
+      kcal: s.missed ? null : opts.sessionKcal(s),
     })),
     meals: shareMeals(opts.food, opts.slots, opts.byTime),
     foodCount: opts.food.length,

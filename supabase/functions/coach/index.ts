@@ -99,6 +99,83 @@ async function nameOf(db: SupabaseClient, id: string): Promise<{ name: string | 
   return { name: (p.data?.display_name as string | null) ?? null, email: u.data.user?.email ?? null };
 }
 
+// ───────────── a client's Journey, for their coach ─────────────
+
+const addDays = (iso: string, n: number) => new Date(Date.parse(iso) + n * 86_400_000).toISOString().slice(0, 10);
+
+/** Every row of a query, a thousand at a time. */
+async function every<T>(query: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T[]> {
+  const out: T[] = [];
+  for (let page = 0; page < 10; page++) {
+    const r = await query(page * 1000, page * 1000 + 999);
+    if (r.error) return out;
+    const rows = (r.data ?? []) as T[];
+    out.push(...rows);
+    if (rows.length < 1000) break;
+  }
+  return out;
+}
+
+/**
+ * The rows the app's Journey draws (see src/lib/journey.ts), for one client: nothing dated before
+ * the day they share from, and only the viewer's own verdicts on their days.
+ */
+async function journeyRows(db: ReturnType<typeof admin>, ownerId: string, viewerId: string, today: string, visibleFrom: string | null) {
+  const yearBack = addDays(today, -365);
+  const from = visibleFrom && visibleFrom > yearBack ? visibleFrom : yearBack;
+  const ahead = addDays(today, 28);
+  const [weighIns, sessions, workouts, checkins, reviews, food, targets, closed, plan, program, dayTypes, assignments] = await Promise.all([
+    every((a, b) => db.from('weigh_ins').select('date,weight_kg').eq('user_id', ownerId).gte('date', from).order('date').range(a, b)),
+    every((a, b) =>
+      db.from('training_sessions').select('id,date,activity,whoop_activity,duration_min,actual_duration_min,intensity,missed').eq('user_id', ownerId)
+        .gte('date', from)
+        .lte('date', today)
+        .order('date')
+        .range(a, b),
+    ),
+    every((a, b) => db.from('workouts').select('session_id,title').eq('user_id', ownerId).gte('date', from).not('session_id', 'is', null).range(a, b)),
+    every((a, b) => db.from('day_checkins').select('date,eating,effort').eq('user_id', ownerId).gte('date', from).range(a, b)),
+    every((a, b) =>
+      db.from('day_reviews').select('date,verdict,coach_name,comment').eq('owner_id', ownerId).eq('coach_id', viewerId).gte('date', from).order('updated_at').range(a, b),
+    ),
+    every<{ date: string; kcal: number }>((a, b) => db.from('food_entries').select('date,kcal').eq('user_id', ownerId).gte('date', from).lte('date', today).range(a, b)),
+    every((a, b) => db.from('day_targets').select('date,kcal').eq('user_id', ownerId).gte('date', from).lte('date', today).range(a, b)),
+    every((a, b) => db.from('closed_days').select('date').eq('user_id', ownerId).gte('date', from).range(a, b)),
+    db.from('training_plans').select('id,name,start_date,weeks,phases').eq('user_id', ownerId).eq('status', 'active').maybeSingle(),
+    db.from('programs').select('name,start_date,weeks,repeats,days,notes,applied_through').eq('user_id', ownerId).maybeSingle(),
+    db.from('day_types').select('id,name').eq('user_id', ownerId).order('position'),
+    every<{ date: string; day_type_id: string; position?: number }>((a, b) =>
+      db.from('day_assignments').select('date,day_type_id,position').eq('user_id', ownerId).gte('date', from).lte('date', ahead).range(a, b),
+    ),
+  ]);
+  const planSessions = plan.data
+    ? await every<{ date: string }>((a, b) =>
+        db.from('plan_sessions').select('id,date,title,duration_min,intensity,status').eq('plan_id', plan.data!.id).gte('date', from).order('date').order('position').range(a, b),
+      )
+    : [];
+  const eaten: Record<string, number> = {};
+  for (const f of food) eaten[f.date] = (eaten[f.date] ?? 0) + f.kcal;
+  const byDate: Record<string, string[]> = {};
+  for (const a of [...assignments].sort((x, y) => (x.position ?? 0) - (y.position ?? 0))) (byDate[a.date] ??= []).push(a.day_type_id);
+  // The program's days ahead count only from the date they share from.
+  const program_ = program.data && (!visibleFrom || ahead >= visibleFrom) ? program.data : null;
+  return {
+    weighIns,
+    sessions,
+    workouts,
+    checkins,
+    reviews,
+    eaten,
+    targets,
+    closed,
+    plan: plan.data ? { name: plan.data.name, start_date: plan.data.start_date, weeks: plan.data.weeks, phases: plan.data.phases } : null,
+    planSessions,
+    program: program_,
+    dayTypes: dayTypes.data ?? [],
+    assignments: byDate,
+  };
+}
+
 // ───────────── not signed in: join with an invite ─────────────
 
 async function peek(body: Record<string, unknown>) {
@@ -387,6 +464,16 @@ async function signedIn(user: { id: string; email: string | null }, body: Record
           })
         : 0;
       return json({ checklist: saved.data, sent });
+    }
+    case 'journey': {
+      // A client's Journey: a year of their days and what's planned ahead, from the date they share from.
+      const clientId = typeof body.clientId === 'string' ? body.clientId : '';
+      const today = typeof body.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.today) ? body.today : new Date().toISOString().slice(0, 10);
+      if (!clientId) return json({ error: 'Invalid request' }, 400);
+      const linked = await db.from('coach_links').select('visible_from').eq('owner_id', clientId).eq('coach_id', user.id).maybeSingle();
+      if (!linked.data) return json({ error: 'You don’t have access to this diary.' }, 403);
+      const visibleFrom = (linked.data.visible_from as string | null) ?? null;
+      return json({ visibleFrom, ...(await journeyRows(db, clientId, user.id, today, visibleFrom)) });
     }
     case 'view': {
       const clientId = typeof body.clientId === 'string' ? body.clientId : '';

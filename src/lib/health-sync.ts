@@ -258,7 +258,8 @@ async function run(profile: Profile, force: boolean): Promise<HealthSyncResult |
   if (fresh.length) {
     // Recent workouts with nothing planned become sessions (unless the day has that activity already).
     const matched = new Set(matches.map((m) => m.workout.startedAt));
-    const existing = await listSessions(addDays(day, -2), day);
+    // A session marked as didn't happen doesn't stand in for a workout that did.
+    const existing = (await listSessions(addDays(day, -2), day)).filter((s) => !s.missed);
     const add = sessionsToAdd(
       fresh.filter((r) => !matched.has(r.startedAt)),
       existing,

@@ -1,6 +1,10 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
 
-import { buildJourney, dayTone, journeySummary, todayIndex, type JourneyInput } from '../journey-logic';
+import { buildJourney, dayTone, doneTraining, journeySummary, missedOn, todayIndex, type JourneyInput, type JourneyItem } from '../journey-logic';
+import { rowsToInput } from '../journey-rows';
+
+// Program days come through program-logic, which reaches the database module.
+jest.mock('../supabase', () => ({ supabase: {} }));
 
 const base: JourneyInput = {
   today: '2026-12-30',
@@ -89,5 +93,57 @@ describe('journey', () => {
   it('sums up the journey so far', () => {
     const input = { ...base, weighIns: [{ date: '2026-12-01', weight: 95 }, { date: '2026-12-30', weight: 91.5 }] };
     expect(journeySummary(input, buildJourney(input))).toEqual({ days: 30, first: 95, now: 91.5, change: -3.5 });
+  });
+
+  it('keeps training that didn’t happen on the day, as missed', () => {
+    const [day] = buildJourney({
+      today: '2026-12-30',
+      weighIns: [],
+      training: [
+        { date: '2026-12-28', label: 'Run', minutes: 40, intensity: 'moderate', missed: true },
+        { date: '2026-12-28', label: 'Padel', minutes: 60, intensity: 'hard' },
+      ],
+      checkins: [],
+      reviews: [],
+      eaten: {},
+      targets: {},
+      closed: [],
+      dayTypes: {},
+      plan: null,
+    }).filter((i) => i.kind === 'day' && i.day.date === '2026-12-28') as Extract<JourneyItem, { kind: 'day' }>[];
+    expect(doneTraining(day.day).map((t) => t.label)).toEqual(['Padel']);
+    expect(missedOn(day.day)).toEqual(['Run']);
+  });
+
+  it('turns rows from the tables (or the coach function) into the road', () => {
+    const input = rowsToInput(
+      {
+        weighIns: [{ date: '2026-12-01', weight_kg: 90 }],
+        sessions: [
+          { id: 's1', date: '2026-12-02', activity: 'run', whoop_activity: null, duration_min: 30, actual_duration_min: 35, intensity: 'easy' },
+          { id: 's2', date: '2026-12-03', activity: 'strength', whoop_activity: null, duration_min: 45, actual_duration_min: null, intensity: 'moderate', missed: true },
+        ],
+        workouts: [{ session_id: 's1', title: 'Tempo run' }],
+        checkins: [{ date: '2026-12-02', eating: 'on', effort: 'bogus' }],
+        reviews: [],
+        eaten: { '2026-12-02': 2100 },
+        targets: [{ date: '2026-12-02', kcal: 2200 }],
+        closed: [{ date: '2026-12-02' }],
+        plan: null,
+        planSessions: [],
+        program: null,
+        dayTypes: [{ id: 'a', name: 'Long run' }],
+        assignments: { '2026-12-02': ['a', 'gone'] },
+      },
+      '2026-12-30',
+    );
+    expect(input.training).toEqual([
+      { date: '2026-12-02', label: 'Tempo run', minutes: 35, intensity: 'easy' },
+      { date: '2026-12-03', label: expect.any(String), minutes: 45, intensity: 'moderate', missed: true },
+    ]);
+    expect(input.checkins).toEqual([{ date: '2026-12-02', food: 'on', effort: null }]);
+    expect(input.dayTypes).toEqual({ '2026-12-02': ['Long run'] });
+    expect(input.targets).toEqual({ '2026-12-02': 2200 });
+    expect(input.closed).toEqual(['2026-12-02']);
   });
 });

@@ -5,9 +5,10 @@ import {
   useLocalSearchParams,
 } from "expo-router";
 import { useCallback, useState } from "react";
-import { Pressable, RefreshControl, View } from "react-native";
+import { Pressable, RefreshControl, Text, View } from "react-native";
 
 import { CheckinView } from "@/components/checkin-view";
+import { Icon } from "@/components/icon";
 import { CRing } from "@/components/c-ring";
 import { ChecklistEditor } from "@/components/coach-checklist";
 import { ReviewDayCard } from "@/components/day-review";
@@ -71,6 +72,24 @@ export default function ClientScreen() {
     `client:${group ?? ""}:${params.id}:${date}`,
   );
   const name = params.name || (group ? "Member" : "Client");
+  // A coach can open the client's Journey (a group member's day has no Journey).
+  const screenOptions = {
+    title: name,
+    headerRight: group
+      ? undefined
+      : () => (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${name}'s Journey`}
+            hitSlop={8}
+            onPress={() => router.push({ pathname: "/client-journey", params: { id: params.id, name } })}
+            style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 6 }}
+          >
+            <Icon name="route" size={18} color={c.accentText} />
+            <Text style={{ color: c.accentText, fontSize: 16, fontWeight: "600" }}>Journey</Text>
+          </Pressable>
+        ),
+  };
   const isToday = date === today();
   const { session } = useAuth();
   const me = session?.user.id ?? "";
@@ -113,7 +132,7 @@ export default function ClientScreen() {
   if (!data) {
     return (
       <Screen padTop={false}>
-        <Stack.Screen options={{ title: name }} />
+        <Stack.Screen options={screenOptions} />
         {header}
         {error ? <ErrorText message={error} /> : <Loading />}
       </Screen>
@@ -129,7 +148,7 @@ export default function ClientScreen() {
     const hidden = !!data.visibleFrom && date < data.visibleFrom;
     return (
       <Screen padTop={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}>
-        <Stack.Screen options={{ title: name }} />
+        <Stack.Screen options={screenOptions} />
         {header}
         {hidden ? (
           <Card>
@@ -193,7 +212,7 @@ export default function ClientScreen() {
         <RefreshControl refreshing={refreshing} onRefresh={refresh} />
       }
     >
-      <Stack.Screen options={{ title: name }} />
+      <Stack.Screen options={screenOptions} />
       {header}
       {data.visibleFrom && date < data.visibleFrom ? (
         <Card>
@@ -306,7 +325,13 @@ export default function ClientScreen() {
                     opacity: pressed ? 0.6 : 1,
                   })}
                 >
-                  <T style={{ fontWeight: "600" }} numberOfLines={1}>
+                  <T
+                    style={{
+                      fontWeight: "600",
+                      textDecorationLine: s.missed ? "line-through" : "none",
+                    }}
+                    numberOfLines={1}
+                  >
                     {sessionLabel(s)} ·{" "}
                     {s.actual_duration_min ?? s.duration_min}′
                   </T>
@@ -317,10 +342,12 @@ export default function ClientScreen() {
                     {s.start_time
                       ? `${formatClock(Number(s.start_time.slice(0, 2)) * 60 + Number(s.start_time.slice(3, 5)))} · `
                       : ""}
-                    {burn
-                      ? `${s.actual_kcal != null ? "" : "≈ "}${fmt(burn.net)} kcal`
-                      : ""}
-                    {s.actual_kcal != null ? " · confirmed" : ""}
+                    {s.missed
+                      ? "Didn’t happen"
+                      : burn
+                        ? `${s.actual_kcal != null ? "" : "≈ "}${fmt(burn.net)} kcal`
+                        : ""}
+                    {!s.missed && s.actual_kcal != null ? " · confirmed" : ""}
                   </T>
                 </Pressable>
               );

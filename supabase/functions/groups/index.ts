@@ -212,6 +212,7 @@ async function handle(me: string, body: Record<string, unknown>) {
           .from('training_sessions')
           .select('user_id,date,activity,whoop_activity,duration_min,actual_duration_min,actual_kcal,start_time')
           .in('user_id', ids)
+          .eq('missed', false)
           .gte('date', weekFrom)
           .lte('date', date)
           .order('date'),

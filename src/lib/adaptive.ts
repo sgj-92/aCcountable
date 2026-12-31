@@ -243,7 +243,7 @@ export function computeWeek(data: WeekData, today: string): WeekView | null {
   };
 
   const unconfirmed = sessions
-    .filter((s) => s.date >= weekStart && s.date < today && s.actual_kcal == null)
+    .filter((s) => s.date >= weekStart && s.date < today && s.actual_kcal == null && !s.missed)
     .map((s) => ({ id: s.id, date: s.date, label: sessionLabel(s) }));
   const insights = todayDay
     ? buildInsights({

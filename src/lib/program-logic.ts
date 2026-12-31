@@ -193,11 +193,13 @@ export function programAdjustments(args: {
       out.push({ kind: 'training', text: `${listNames(missing)} dropped` });
     }
     // Sessions the day type planned that haven't been confirmed as done.
-    const open = sessions.filter((s) => s.notes === DAY_TYPE_NOTE && s.actual_kcal == null).map((s) => activityLabel(s.activity));
+    const open = sessions
+      .filter((s) => s.notes === DAY_TYPE_NOTE && s.actual_kcal == null && !(s as { missed?: boolean }).missed)
+      .map((s) => activityLabel(s.activity));
     if (open.length && !args.finished) {
       out.push({ kind: 'todo', text: `${listNames(open)} still to do${args.isToday ? ' today' : ''}` });
     } else if (open.length) {
-      out.push({ kind: 'todo', text: `${listNames(open)} not confirmed: mark it done or remove it so the target’s right` });
+      out.push({ kind: 'todo', text: `${listNames(open)} not confirmed: mark it done, or as didn’t happen, so the target’s right` });
     }
   }
 
