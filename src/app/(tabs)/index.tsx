@@ -1,7 +1,7 @@
-import { router, useLocalSearchParams } from 'expo-router';
-import { useContext, useEffect, useState, type ReactNode } from 'react';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import * as Haptics from 'expo-haptics';
-import { Alert, Platform, RefreshControl, View } from 'react-native';
+import { Alert, AppState, Platform, RefreshControl, View } from 'react-native';
 
 import { ChecklistCard, useDayChecklist } from '@/components/coach-checklist';
 import { CoachReviews } from '@/components/day-review';
@@ -39,7 +39,8 @@ import { useAutoCorrect } from '@/hooks/use-auto-correct';
 import { useHealthSync } from '@/hooks/use-health-sync';
 import { setWaterTarget } from '@/lib/water';
 import { noteSimpleMode, setSimpleMode } from '@/lib/simple-mode';
-import { trainingLines } from '@/lib/widget-logic';
+import { setTick } from '@/lib/coach';
+import { checklistForWidget, trainingLines, widgetTicks } from '@/lib/widget-logic';
 import { useWidgetMode } from '@/lib/widget-pref';
 import { publishTarget } from '@/lib/groups';
 import { writeFoodToHealth } from '@/lib/health-sync';
@@ -509,9 +510,24 @@ function TodayBody({
     return () => clearTimeout(t);
   }, [ledgerKey]);
 
+  // Home-screen widget: ticks made on it (iPhone) are saved when it's next updated, which also
+  // happens each time the app comes back to the front.
+  const [widgetRefresh, setWidgetRefresh] = useState(0);
+  const reloadChecklist = checklist.reload;
+  useEffect(() => {
+    MacroWidget.onTicks = (ops) => {
+      Promise.all(widgetTicks(ops).map((t) => setTick(profile.id, t.coachId, t.itemId, t.period, t.done).catch(() => {}))).then(reloadChecklist);
+    };
+    const sub = AppState.addEventListener('change', (s) => s === 'active' && setWidgetRefresh((n) => n + 1));
+    return () => sub.remove();
+  }, [profile.id, reloadChecklist]);
+  useFocusEffect(useCallback(() => setWidgetRefresh((n) => n + 1), []));
+
   // Home-screen widget: today's eaten against the targets, whenever either changes.
   const widgetKey = isToday
     ? JSON.stringify({
+        refresh: widgetRefresh,
+        checklist: checklistForWidget(checklist.items),
         mode: widgetMode,
         training: trainingLines(sessions, data.planSessions, date).join('\n'),
         waterMl: water.ml ?? 0,
@@ -533,7 +549,8 @@ function TodayBody({
   useEffect(() => {
     if (!widgetKey) return;
     try {
-      MacroWidget.show(JSON.parse(widgetKey));
+      const { refresh: _r, ...props } = JSON.parse(widgetKey);
+      MacroWidget.show(props);
     } catch {
       // A build without the widget (or Expo Go): nothing to update.
     }

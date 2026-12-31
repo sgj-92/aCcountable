@@ -1,9 +1,17 @@
+/** One checklist item on the widget: its tick id (see checklistRef), title and whether it's done. */
+export interface WidgetCheck {
+  k: string;
+  t: string;
+  d: boolean;
+}
+
 /**
  * What the widget shows. "macros": today's eaten amounts against the day's targets. "today":
- * calories left, the day's training, water and the day of your training plan.
+ * calories left, the day's training, water and the day of your training plan. "checklist":
+ * today's checklist items from coaches, ticked off on the widget (iPhone) or shown (Android).
  */
 export interface MacroWidgetProps {
-  mode?: 'macros' | 'today';
+  mode?: 'macros' | 'today' | 'checklist';
   /** The day these numbers are for (YYYY-MM-DD). On a later day the widget shows a fresh day. */
   date: string;
   kcal: number;
@@ -22,6 +30,10 @@ export interface MacroWidgetProps {
   planName?: string;
   planStart?: string;
   planWeeks?: number;
+  /** Today's checklist items (daily and some-days first, then weekly). */
+  checklist?: WidgetCheck[];
+  /** Ticks made on the widget since the app last read them: "<k>|1" (done) or "<k>|0" (undone). */
+  queued?: string[];
 }
 
 export const EMPTY_MACROS: MacroWidgetProps = {
@@ -37,6 +49,12 @@ export const EMPTY_MACROS: MacroWidgetProps = {
 };
 
 export interface MacroWidgetHandle {
-  /** Show these numbers now, and a fresh day from midnight (iOS; Android refreshes when the app next updates it). */
+  /**
+   * Show these numbers now, and a fresh day from midnight (iOS; Android refreshes when the app next
+   * updates it). Ticks made on the widget since the last update are kept on it and passed to
+   * `onTicks` to be saved.
+   */
   show(props: MacroWidgetProps): void;
+  /** Receives ticks made on the widget (iPhone), oldest first. */
+  onTicks?: (ops: string[]) => void;
 }

@@ -646,12 +646,17 @@ export default function ProfileScreen() {
                 options={[
                   { label: 'Macros', value: 'macros' },
                   { label: 'Today', value: 'today' },
+                  { label: 'Checklist', value: 'checklist' },
                 ]}
               />
               <T variant="footnote">
                 {widgetMode === 'today'
                   ? 'Calories left, today’s training, water, and the day of your training plan.'
-                  : 'Calories, protein, fat and carbs against your targets.'}{' '}
+                  : widgetMode === 'checklist'
+                    ? Platform.OS === 'ios'
+                      ? 'Today’s checklist from your coaches. Tick items off right on the widget (iOS 17 or later); they’re saved when you next open aCcountable.'
+                      : 'Today’s checklist from your coaches, with what’s done. Tick items off in the app.'
+                    : 'Calories, protein, fat and carbs against your targets.'}{' '}
                 Add it from the home screen: long-press, Edit, Add Widget, aCcountable.
               </T>
             </View>

@@ -5,7 +5,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
 
-export type WidgetMode = 'macros' | 'today';
+export type WidgetMode = 'macros' | 'today' | 'checklist';
 const KEY = 'widget-mode';
 
 let current: WidgetMode = 'macros';
@@ -14,7 +14,7 @@ const listeners = new Set<(m: WidgetMode) => void>();
 
 function load() {
   loaded ??= AsyncStorage.getItem(KEY)
-    .then((v) => (current = v === 'today' ? 'today' : 'macros'))
+    .then((v) => (current = v === 'today' || v === 'checklist' ? v : 'macros'))
     .catch(() => current);
   return loaded;
 }

@@ -57,6 +57,31 @@ function texts(node: unknown, out: string[] = []): string[] {
   return out;
 }
 
+const checks = {
+  ...base,
+  mode: 'checklist' as const,
+  checklist: [
+    { k: 'acc:check:jay:a:2026-12-25', t: 'Drink 2.5 L water', d: true },
+    { k: 'acc:check:jay:b:2026-12-25', t: '10k steps', d: false },
+    { k: 'acc:check:me:c:2026-12-25', t: 'Mobility', d: false },
+    { k: 'acc:check:jay:d:2026-12-21', t: 'Weigh in', d: false },
+    { k: 'acc:check:jay:e:2026-12-21', t: 'Long run', d: false },
+  ],
+  queued: ['acc:check:jay:a:2026-12-25|1'],
+};
+
+// Every node with a button target in the rendered tree.
+function buttons(node: unknown, out: { target: string; onPress: () => unknown }[] = []) {
+  if (node == null || typeof node !== 'object') return out;
+  if (Array.isArray(node)) node.forEach((n) => buttons(n, out));
+  else if ('props' in (node as object)) {
+    const p = (node as { props: { target?: string; onPress?: () => unknown; children?: unknown } }).props;
+    if (p.target && p.onPress) out.push({ target: p.target, onPress: p.onPress });
+    buttons(p.children, out);
+  }
+  return out;
+}
+
 describe('widget layouts', () => {
   for (const platform of ['ios', 'android'] as const) {
     it(`${platform}: both views in every size`, () => {
@@ -67,7 +92,7 @@ describe('widget layouts', () => {
       const layout = run(layouts.Macros);
       for (const family of ['systemSmall', 'systemMedium', 'accessoryRectangular']) {
         const env = { colorScheme: 'dark', widgetFamily: family, date: now };
-        for (const props of [base, today, { ...today, date: '2026-12-24' }, { ...today, training: '', planStart: '' }, { ...today, kcal: 2500 }]) {
+        for (const props of [base, today, { ...today, date: '2026-12-24' }, { ...today, training: '', planStart: '' }, { ...today, kcal: 2500 }, checks, { ...checks, checklist: [] }, { ...checks, date: '2026-12-24' }]) {
           expect(() => layout(props, env)).not.toThrow();
         }
       }
@@ -83,4 +108,38 @@ describe('widget layouts', () => {
       }
     });
   }
+});
+
+describe('checklist widget', () => {
+  it('ios: ticks an item on the widget and queues it for the app', () => {
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- the iOS file, fresh
+      require('../macros.ios');
+    });
+    const layout = run(layouts.Macros);
+    const tree = layout(checks, { colorScheme: 'light', widgetFamily: 'systemSmall', date: now });
+    const shown = texts(tree).join(' | ');
+    expect(shown).toContain('1 of 5');
+    expect(shown).toContain('10k steps');
+    expect(shown).toContain('+1 more in the app');
+    const b = buttons(tree);
+    expect(b.map((x) => x.target)).toHaveLength(4);
+    const next = b[1].onPress() as { checklist: { d: boolean }[]; queued: string[] };
+    expect(next.checklist.map((i) => i.d)).toEqual([true, true, false, false, false]);
+    expect(next.queued).toEqual(['acc:check:jay:a:2026-12-25|1', 'acc:check:jay:b:2026-12-25|1']);
+    expect(texts(layout({ ...checks, date: '2026-12-24' }, { colorScheme: 'dark', widgetFamily: 'systemSmall', date: now })).join(' ')).toContain('Open aCcountable');
+  });
+
+  it('android: shows the items and what is done', () => {
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- the Android file, fresh
+      require('../macros.android');
+    });
+    const layout = run(layouts.Macros);
+    const d = new Date();
+    const pad = (n: number) => (n < 10 ? '0' : '') + n;
+    const shown = texts(layout({ ...checks, date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` }, { colorScheme: 'light' })).join(' | ');
+    expect(shown).toContain('1 of 5');
+    expect(shown).toContain('Drink 2.5 L water');
+  });
 });

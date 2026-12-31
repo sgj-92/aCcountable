@@ -105,6 +105,41 @@ const Macros = (props: MacroWidgetProps, environment: WidgetEnvironment) => {
     );
   }
 
+  // ── "Checklist": today's items from coaches (ticked off in the app) ──
+  if (props.mode === 'checklist') {
+    const items = fresh ? [] : (props.checklist ?? []);
+    const done = items.filter((i) => i.d).length;
+    const shown = items.slice(0, 5);
+    const more = items.length - shown.length;
+    return (
+      <Column modifiers={[fillMaxSize(), background(c.bg), cornerRadius(22), paddingAll(14)]}>
+        {line('CHECKLIST', items.length ? `${done} of ${items.length}` : '', 13)}
+        <Spacer modifiers={[height(6)]} />
+        {shown.length ? (
+          shown.map((i) => (
+            <Row key={i.k} modifiers={[fillMaxWidth(), height(22)]}>
+              <Text color={i.d ? '#2EA043' : c.text2} maxLines={1} style={{ fontSize: 14, fontWeight: 'bold' }}>
+                {i.d ? '✓  ' : '○  '}
+              </Text>
+              <Text color={i.d ? c.text2 : c.text} maxLines={1} style={{ fontSize: 13 }}>
+                {i.t}
+              </Text>
+            </Row>
+          ))
+        ) : (
+          <Text color={c.text2} maxLines={2} style={{ fontSize: 13 }}>
+            {fresh ? 'Open aCcountable to update' : 'No checklist yet'}
+          </Text>
+        )}
+        {more > 0 ? (
+          <Text color={c.text2} maxLines={1} style={{ fontSize: 11 }}>
+            {`+${more} more in the app`}
+          </Text>
+        ) : null}
+      </Column>
+    );
+  }
+
   return (
     <Column
       verticalArrangement="spaceEvenly"

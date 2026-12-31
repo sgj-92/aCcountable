@@ -1,7 +1,8 @@
 // The "Macros" home-screen and Lock Screen widget on iOS (SwiftUI through Expo UI).
 // The layout runs in the widget's own runtime: everything it uses is declared inside it.
-import { HStack, ProgressView, Rectangle, Spacer, Text, VStack } from '@expo/ui/swift-ui';
+import { Button, HStack, Image, ProgressView, Rectangle, Spacer, Text, VStack } from '@expo/ui/swift-ui';
 import {
+  buttonStyle,
   clipShape,
   containerBackground,
   font,
@@ -13,6 +14,8 @@ import {
   progressViewStyle,
 } from '@expo/ui/swift-ui/modifiers';
 import { createWidget, type WidgetEnvironment } from 'expo-widgets';
+
+import { applyWidgetTicks } from '@/lib/widget-checks';
 
 import { EMPTY_MACROS, type MacroWidgetHandle, type MacroWidgetProps } from './types';
 
@@ -168,6 +171,77 @@ const Macros = (props: MacroWidgetProps, environment: WidgetEnvironment) => {
     );
   }
 
+  // ── "Checklist": today's items from coaches, ticked off right here (iOS 17+) ──
+  if (props.mode === 'checklist') {
+    const items = fresh ? [] : (props.checklist ?? []);
+    const done = items.filter((i) => i.d).length;
+    const count = items.length ? `${done} of ${items.length}` : '';
+    // A tap flips the item and remembers it for the app to save when it next opens.
+    const toggle = (k: string) => {
+      const next = [];
+      let to = false;
+      for (let n = 0; n < items.length; n++) {
+        const i = items[n];
+        if (i.k === k) {
+          to = !i.d;
+          next.push({ k: i.k, t: i.t, d: to });
+        } else next.push(i);
+      }
+      return { checklist: next, queued: (props.queued ?? []).concat([k + '|' + (to ? '1' : '0')]) };
+    };
+    const note = fresh ? 'Open aCcountable to update' : 'No checklist yet';
+
+    if (environment.widgetFamily === 'accessoryRectangular') {
+      const nextUp = items.filter((i) => !i.d)[0];
+      return (
+        <VStack alignment="leading" spacing={1} modifiers={[containerBackground('clear', 'widget')]}>
+          <Text modifiers={[font({ size: 15, weight: 'bold' }), monospacedDigit(), lineLimit(1)]}>{count ? `Checklist ${count}` : 'Checklist'}</Text>
+          <Text modifiers={[font({ size: 12, weight: 'medium' }), lineLimit(2)]}>
+            {items.length ? (nextUp ? nextUp.t : 'All done today') : note}
+          </Text>
+        </VStack>
+      );
+    }
+
+    const medium = environment.widgetFamily === 'systemMedium';
+    const shown = items.slice(0, 4);
+    const more = items.length - shown.length;
+    return (
+      <VStack alignment="leading" spacing={medium ? 5 : 4} modifiers={[containerBackground(c.bg, 'widget')]}>
+        <HStack spacing={4}>
+          <Text modifiers={[font({ size: 11, weight: 'semibold' }), foregroundStyle(c.kcal), lineLimit(1)]}>CHECKLIST</Text>
+          <Spacer minLength={2} />
+          <Text modifiers={[font({ size: 12, weight: 'semibold' }), monospacedDigit(), foregroundStyle(done && done === items.length ? '#2EA043' : c.text2), lineLimit(1)]}>
+            {count}
+          </Text>
+        </HStack>
+        {shown.length ? (
+          shown.map((i) => (
+            <Button key={i.k} target={i.k} onPress={(() => toggle(i.k)) as unknown as () => void} modifiers={[buttonStyle('plain')]}>
+              <HStack spacing={6}>
+                <Image systemName={i.d ? 'checkmark.circle.fill' : 'circle'} size={medium ? 17 : 15} color={i.d ? '#2EA043' : c.text2} />
+                <Text
+                  modifiers={[
+                    font({ size: medium ? 14 : 13, weight: 'medium' }),
+                    foregroundStyle(i.d ? c.text2 : c.text),
+                    lineLimit(1),
+                    minimumScaleFactor(0.8),
+                  ]}>
+                  {i.t}
+                </Text>
+                <Spacer minLength={0} />
+              </HStack>
+            </Button>
+          ))
+        ) : (
+          <Text modifiers={[font({ size: 13, weight: 'medium' }), foregroundStyle(c.text2), lineLimit(2)]}>{note}</Text>
+        )}
+        {more > 0 ? <Text modifiers={[font({ size: 11, weight: 'medium' }), foregroundStyle(c.text2)]}>{`+${more} more in the app`}</Text> : null}
+        <Spacer minLength={0} />
+      </VStack>
+    );
+  }
+
   // Lock Screen: one line of calories, one of macros, in the system's tint.
   if (environment.widgetFamily === 'accessoryRectangular') {
     const k = rows[0];
@@ -230,12 +304,23 @@ const widget = createWidget<MacroWidgetProps>('Macros', Macros, EMPTY_MACROS);
 const MacroWidget: MacroWidgetHandle = {
   show(props) {
     // Today's numbers now; at midnight the same props, which the layout shows as a fresh day.
-    const midnight = new Date();
-    midnight.setHours(24, 0, 0, 0);
-    widget.updateTimeline([
-      { date: new Date(), props },
-      { date: midnight, props },
-    ]);
+    const put = (p: MacroWidgetProps) => {
+      const midnight = new Date();
+      midnight.setHours(24, 0, 0, 0);
+      widget.updateTimeline([
+        { date: new Date(), props: p },
+        { date: midnight, props: p },
+      ]);
+    };
+    // First collect anything ticked on the widget since the last update, so it isn't lost.
+    widget
+      .getTimeline()
+      .then((entries) => {
+        const ops = entries.flatMap((e) => (e.props as MacroWidgetProps).queued ?? []);
+        if (ops.length) MacroWidget.onTicks?.(ops);
+        put({ ...props, queued: [], checklist: applyWidgetTicks(props.checklist ?? [], ops) });
+      })
+      .catch(() => put(props));
   },
 };
 export default MacroWidget;

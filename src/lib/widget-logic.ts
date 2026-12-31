@@ -26,3 +26,5 @@ export function planDayLabel(start: string, weeks: number, date: string): string
 }
 
 export const planEnd = (start: string, weeks: number) => addDays(start, weeks * 7 - 1);
+
+export { applyWidgetTicks, checklistForWidget, widgetTicks } from './widget-checks';
