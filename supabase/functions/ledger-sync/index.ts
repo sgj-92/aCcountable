@@ -173,8 +173,11 @@ async function fromLedger(raw: string, req: Request) {
   let ticked = 0;
   const lastChecklist = (stateRes.data?.last_sent as { checklist?: unknown } | null)?.checklist;
   for (const t of checksToTick(inbound.checklistDone, lastChecklist)) {
-    const linked = await db.from('coach_links').select('owner_id').eq('owner_id', userId).eq('coach_id', t.coachId).maybeSingle();
-    if (!linked.data) continue;
+    // Their own lists (tasks a coach gave in person) have themselves as the coach.
+    if (t.coachId !== userId) {
+      const linked = await db.from('coach_links').select('owner_id').eq('owner_id', userId).eq('coach_id', t.coachId).maybeSingle();
+      if (!linked.data) continue;
+    }
     const r = await db
       .from('checklist_ticks')
       .upsert({ owner_id: userId, coach_id: t.coachId, item_id: t.itemId, period: t.period }, { onConflict: 'owner_id,coach_id,item_id,period', ignoreDuplicates: true });

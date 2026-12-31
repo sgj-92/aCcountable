@@ -1,6 +1,6 @@
 import { describe, expect, it, jest } from '@jest/globals';
 
-import { buildJourney, dayTone, doneTraining, journeySummary, missedOn, replyTarget, todayIndex, type JourneyInput, type JourneyItem } from '../journey-logic';
+import { buildJourney, dayTone, doneTraining, journeySummary, missedOn, replyTarget, reviewLine, todayIndex, type JourneyInput, type JourneyItem } from '../journey-logic';
 import { rowsToInput } from '../journey-rows';
 
 // Program days come through program-logic, which reaches the database module.
@@ -197,5 +197,11 @@ describe('journey', () => {
     ]);
     expect(dayOf(rowsToInput({ ...rows, messages: [] }, '2026-12-30')).messages).toEqual([]);
     expect(replyTarget(dayOf(rowsToInput({ ...rows, messages: [] }, '2026-12-30')))).toEqual({ id: 'jay', name: 'Jay Coach' });
+  });
+
+  it('describes the coach’s line with whether expectations were met', () => {
+    expect(reviewLine({ coach: 'Jay Coach', verdict: 'great', met: 'yes' })).toBe('Jay: Great day · expectations met');
+    expect(reviewLine({ coach: null, verdict: null, met: 'partly' })).toBe('Coach: Expectations partly met');
+    expect(reviewLine({ coach: 'Jay', verdict: null, met: null })).toBe('Jay: Commented');
   });
 });

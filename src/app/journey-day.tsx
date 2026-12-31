@@ -12,7 +12,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { useTheme } from '@/hooks/use-theme';
 import { formatLongDay, isValidISODate, today } from '@/lib/dates';
 import { lastJourney, loadJourney, rateDay, rememberJourney, replyParams } from '@/lib/journey';
-import { EFFORT_LABEL, FOOD_LABEL, replyTarget, VERDICT_LABEL, type JourneyDay, type Mood } from '@/lib/journey-logic';
+import { EFFORT_LABEL, FOOD_LABEL, MET_LABEL, replyTarget, VERDICT_LABEL, type JourneyDay, type Mood } from '@/lib/journey-logic';
 
 const MOODS: Mood[] = ['on', 'mostly', 'off'];
 const fmtInt = (n: number) => Math.round(n).toLocaleString('en-GB');
@@ -96,10 +96,16 @@ export default function JourneyDayScreen() {
                     <Text style={{ color: r.verdict === 'great' || r.verdict === 'good' ? c.good : r.verdict === 'mixed' ? c.warn : c.alert, fontWeight: '800' }}>
                       {VERDICT_LABEL[r.verdict]}
                     </Text>
-                  ) : (
+                  ) : r.comment ? (
                     <Text style={{ color: c.accentText, fontWeight: '800' }}>Comment</Text>
-                  )}
+                  ) : null}
                 </Row>
+                {r.met ? (
+                  <Text style={{ color: { yes: c.good, partly: c.warn, no: c.alert }[r.met], fontWeight: '700' }}>
+                    {r.met === 'yes' ? '✓ ' : ''}
+                    {MET_LABEL[r.met].charAt(0).toUpperCase() + MET_LABEL[r.met].slice(1)}
+                  </Text>
+                ) : null}
                 {r.comment ? <T>{r.comment}</T> : null}
               </Card>
             ))}
@@ -125,7 +131,7 @@ export default function JourneyDayScreen() {
           />
         ) : null}
 
-        {!future ? <ChecklistCard lists={checklist.lists} items={checklist.items} onToggle={checklist.toggle} isToday={date === today()} /> : null}
+        {!future ? <ChecklistCard lists={checklist.lists} items={checklist.items} onToggle={checklist.toggle} isToday={date === today()} canAdd /> : null}
 
         <Overline>{future ? 'Planned' : 'The day'}</Overline>
         <Card style={{ gap: Spacing.sm }}>

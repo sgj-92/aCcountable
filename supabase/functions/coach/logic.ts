@@ -68,16 +68,23 @@ export type Verdict = keyof typeof VERDICTS;
 
 /** A day review as sent by the app, checked: null if it isn't valid. */
 /** A review of a day: a verdict, a comment, or both. */
-export function reviewInput(body: Record<string, unknown>): { clientId: string; date: string; verdict: Verdict | null; comment: string | null } | null {
+export const MET = { yes: 'Met expectations', partly: 'Partly met expectations', no: 'Didn’t meet expectations' } as const;
+export type Met = keyof typeof MET;
+
+export function reviewInput(
+  body: Record<string, unknown>,
+): { clientId: string; date: string; verdict: Verdict | null; comment: string | null; met: Met | null } | null {
   const { clientId, date } = body;
   const verdict = body.verdict ?? null;
+  const met = body.met ?? null;
+  if (met !== null && (typeof met !== 'string' || !(met in MET))) return null;
   if (typeof clientId !== 'string' || !clientId) return null;
   if (typeof date !== 'string' || !ISO.test(date) || Number.isNaN(Date.parse(date))) return null;
   if (verdict !== null && (typeof verdict !== 'string' || !(verdict in VERDICTS))) return null;
   const raw = typeof body.comment === 'string' ? body.comment.trim() : '';
   if (raw.length > 1000) return null;
-  if (!verdict && !raw) return null;
-  return { clientId, date, verdict: (verdict as Verdict | null) ?? null, comment: raw || null };
+  if (!verdict && !raw && !met) return null;
+  return { clientId, date, verdict: (verdict as Verdict | null) ?? null, comment: raw || null, met: (met as Met | null) ?? null };
 }
 
 /** "Thu 24 Dec", for the notification. */

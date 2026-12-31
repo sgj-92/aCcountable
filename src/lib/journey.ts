@@ -72,7 +72,7 @@ export async function loadJourney(today: string): Promise<Journey> {
       all<JourneyRows['checkins'][number]>((a, b) => supabase.from('day_checkins').select('date,eating').gte('date', from).range(a, b)).catch(() => []),
     ),
     all<JourneyRows['reviews'][number]>((a, b) =>
-      supabase.from('day_reviews').select('date,verdict,coach_name,comment,coach_id').gte('date', from).order('updated_at').range(a, b),
+      supabase.from('day_reviews').select('date,verdict,coach_name,comment,coach_id,met').gte('date', from).order('updated_at').range(a, b),
     ).catch(() => []),
     all<{ date: string; kcal: number }>((a, b) => supabase.from('food_entries').select('date,kcal').gte('date', from).lte('date', today).range(a, b)),
     all<JourneyRows['targets'][number]>((a, b) => supabase.from('day_targets').select('date,kcal').gte('date', from).lte('date', today).range(a, b)).catch(() => []),

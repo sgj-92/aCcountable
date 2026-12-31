@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { cadenceLabel, checklistByDay, checklistDayText, checklistRef, checklistSummary, dayChecklist, daysPerWeek, periodFor, weekDates, type CoachChecklist } from '../checklist-logic';
+import { cadenceLabel, listKey, checklistByDay, checklistDayText, checklistRef, checklistSummary, dayChecklist, daysPerWeek, periodFor, weekDates, type CoachChecklist } from '../checklist-logic';
 
 const list: CoachChecklist = {
   owner_id: 'me',
@@ -95,5 +95,24 @@ describe('checklist on the Journey', () => {
     expect(checklistDayText({ done: 2, total: 3, extra: 0 })).toBe('2 of 3 done');
     expect(checklistDayText({ done: 2, total: 3, extra: 1 })).toBe('2 of 3 done + 1 more');
     expect(checklistDayText({ done: 0, total: 0, extra: 1 })).toBe('1 ticked');
+  });
+});
+
+describe('lists a person adds themselves', () => {
+  it('keeps a coach’s list and the in-person one apart', () => {
+    const base = { owner_id: 'me', coach_id: 'jay', expectations: null, coach_name: 'Jay', updated_at: '' };
+    const lists: CoachChecklist[] = [
+      { ...base, items: [{ id: 'a', title: 'Water', cadence: 'daily' }] },
+      { ...base, added_by: 'client', items: [{ id: 'b', title: 'Squats', cadence: 'daily' }] },
+      { ...base, coach_id: 'me', coach_name: 'Dan at the gym', added_by: 'client', items: [{ id: 'c', title: 'Stretch', cadence: 'weekly' }] },
+    ];
+    const items = dayChecklist(lists, [{ coach_id: 'jay', item_id: 'b', period: '2026-12-30' }], '2026-12-30');
+    expect(items.map((d) => [d.item.id, d.list, d.done])).toEqual([
+      ['a', 'jay:coach', false],
+      ['b', 'jay:client', true],
+      ['c', 'me:client', false],
+    ]);
+    expect(listKey(lists[0])).toBe('jay:coach');
+    expect(checklistByDay(lists, [{ coach_id: 'jay', item_id: 'b', period: '2026-12-30' }], '2026-12-30')['2026-12-30']).toEqual({ done: 1, total: 2, extra: 0 });
   });
 });

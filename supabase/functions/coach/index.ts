@@ -29,6 +29,7 @@ import {
   inviteProblem,
   MIN_PASSWORD,
   newCode,
+  MET,
   reviewInput,
   shareFrom,
   checkinSummary,
@@ -136,7 +137,7 @@ async function journeyRows(db: ReturnType<typeof admin>, ownerId: string, viewer
     every((a, b) => db.from('workouts').select('session_id,title').eq('user_id', ownerId).gte('date', from).not('session_id', 'is', null).range(a, b)),
     every((a, b) => db.from('day_checkins').select('date,eating,effort').eq('user_id', ownerId).gte('date', from).range(a, b)),
     every((a, b) =>
-      db.from('day_reviews').select('date,verdict,coach_name,comment,coach_id').eq('owner_id', ownerId).eq('coach_id', viewerId).gte('date', from).order('updated_at').range(a, b),
+      db.from('day_reviews').select('date,verdict,coach_name,comment,coach_id,met').eq('owner_id', ownerId).eq('coach_id', viewerId).gte('date', from).order('updated_at').range(a, b),
     ),
     every<{ date: string; kcal: number }>((a, b) => db.from('food_entries').select('date,kcal').eq('user_id', ownerId).gte('date', from).lte('date', today).range(a, b)),
     every((a, b) => db.from('day_targets').select('date,kcal').eq('user_id', ownerId).gte('date', from).lte('date', today).range(a, b)),
@@ -393,17 +394,19 @@ async function signedIn(user: { id: string; email: string | null }, body: Record
             date: r.date,
             verdict: r.verdict,
             comment: r.comment,
+            met: r.met,
             coach_name: who,
             updated_at: new Date().toISOString(),
           },
           { onConflict: 'owner_id,coach_id,date' },
         )
-        .select('id,owner_id,coach_id,date,verdict,comment,coach_name,created_at,updated_at')
+        .select('id,owner_id,coach_id,date,verdict,comment,met,coach_name,created_at,updated_at')
         .single();
       if (saved.error) return json({ error: saved.error.message }, 500);
+      const head = [r.verdict ? VERDICTS[r.verdict] : null, r.met ? MET[r.met] : null].filter(Boolean).join(' · ');
       const sent = await pushTo(db, r.clientId, {
-        title: r.verdict ? `${who} reviewed your day` : `${who} commented on your day`,
-        body: r.verdict ? `${VERDICTS[r.verdict]} · ${shortDay(r.date)}${r.comment ? `: ${r.comment}` : ''}` : `${shortDay(r.date)}: ${r.comment}`,
+        title: r.verdict ? `${who} reviewed your day` : r.comment ? `${who} commented on your day` : `${who} checked your day`,
+        body: `${head ? `${head} · ` : ''}${shortDay(r.date)}${r.comment ? `: ${r.comment}` : ''}`,
         data: { type: 'review', date: r.date, other: user.id, name: who },
       });
       return json({ review: saved.data, sent });
@@ -450,16 +453,22 @@ async function signedIn(user: { id: string; email: string | null }, body: Record
       if (!r) return json({ error: 'That checklist isn’t valid: up to 20 items of 120 characters.' }, 400);
       const linked = await db.from('coach_links').select('owner_id').eq('owner_id', r.clientId).eq('coach_id', user.id).maybeSingle();
       if (!linked.data) return json({ error: 'You don’t have access to this diary.' }, 403);
-      const before = await db.from('coach_checklists').select('expectations,items').eq('owner_id', r.clientId).eq('coach_id', user.id).maybeSingle();
+      const before = await db
+        .from('coach_checklists')
+        .select('expectations,items')
+        .eq('owner_id', r.clientId)
+        .eq('coach_id', user.id)
+        .eq('added_by', 'coach')
+        .maybeSingle();
       const me = await nameOf(db, user.id);
       const who = me.name || me.email || 'Your coach';
       const saved = await db
         .from('coach_checklists')
         .upsert(
-          { owner_id: r.clientId, coach_id: user.id, expectations: r.expectations, items: r.items, coach_name: who, updated_at: new Date().toISOString() },
-          { onConflict: 'owner_id,coach_id' },
+          { owner_id: r.clientId, coach_id: user.id, added_by: 'coach', expectations: r.expectations, items: r.items, coach_name: who, updated_at: new Date().toISOString() },
+          { onConflict: 'owner_id,coach_id,added_by' },
         )
-        .select('owner_id,coach_id,expectations,items,coach_name,updated_at')
+        .select('owner_id,coach_id,added_by,expectations,items,coach_name,updated_at')
         .single();
       if (saved.error) return json({ error: saved.error.message }, 500);
       // Only tell them when something they'd see changed.

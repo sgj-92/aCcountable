@@ -596,6 +596,12 @@ export default function ProfileScreen() {
 
         <PeopleCard />
 
+        <Card style={{ gap: Spacing.sm }}>
+          <T style={{ fontWeight: '700' }}>Tasks from a coach</T>
+          <T variant="footnote">Got a checklist from a coach in person? Add it to tick off on Today and see on your Journey.</T>
+          <Button title="Add tasks a coach gave you" variant="secondary" size="S" icon="📋" style={{ alignSelf: 'flex-start' }} onPress={() => router.push('/my-checklist')} />
+        </Card>
+
         <AccountsCard />
 
         <CollapsibleSection id="profile-app" title="App" icon="info" summary={`Appearance: ${mode[0].toUpperCase()}${mode.slice(1)}`}>

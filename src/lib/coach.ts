@@ -224,6 +224,9 @@ export function myCoaches(refresh = false): Promise<Person[]> {
 /** A coach's verdict on a day (the same list as the coach edge function's). */
 export const VERDICTS = { great: 'Great day', good: 'On track', mixed: 'Mixed day', off: 'Off track' } as const;
 export type Verdict = keyof typeof VERDICTS;
+/** Whether someone met the day's expectations, in their coach's view. */
+export const MET = { yes: 'Met expectations', partly: 'Partly met expectations', no: 'Didn’t meet expectations' } as const;
+export type Met = keyof typeof MET;
 
 /** A coach's review of one day of someone's diary: a verdict and an optional comment. */
 export interface DayReview {
@@ -234,17 +237,19 @@ export interface DayReview {
   /** Null for a comment without a verdict. */
   verdict: Verdict | null;
   comment: string | null;
+  /** Whether they met the day's expectations (null: not said). */
+  met: Met | null;
   coach_name: string | null;
   created_at: string;
   updated_at: string;
 }
 
-const REVIEW_COLUMNS = 'id,owner_id,coach_id,date,verdict,comment,coach_name,created_at,updated_at';
+const REVIEW_COLUMNS = 'id,owner_id,coach_id,date,verdict,comment,met,coach_name,created_at,updated_at';
 
 /** Reviews your day (replacing your earlier review of it) and notifies them. */
 /** Review a client's day: a verdict, a comment, or both (they're notified). */
-export async function sendDayReview(clientId: string, date: string, verdict: Verdict | null, comment: string): Promise<DayReview> {
-  const r = await call<{ review: DayReview }>({ action: 'review', clientId, date, verdict, comment });
+export async function sendDayReview(clientId: string, date: string, verdict: Verdict | null, comment: string, met: Met | null = null): Promise<DayReview> {
+  const r = await call<{ review: DayReview }>({ action: 'review', clientId, date, verdict, comment, met });
   return r.review;
 }
 
@@ -264,7 +269,7 @@ export async function reviewsOfMyDay(me: string, date: string): Promise<DayRevie
 
 // ───────────── expectations and checklist ─────────────
 
-const CHECKLIST_COLUMNS = 'owner_id,coach_id,expectations,items,coach_name,updated_at';
+const CHECKLIST_COLUMNS = 'owner_id,coach_id,added_by,expectations,items,coach_name,updated_at';
 
 /** Sets your expectations and checklist for someone (replacing the last) and notifies them. */
 export async function saveChecklist(clientId: string, expectations: string, items: ChecklistItem[]): Promise<CoachChecklist> {
@@ -277,6 +282,33 @@ export async function checklistsFor(ownerId: string): Promise<CoachChecklist[]> 
   const r = await supabase.from('coach_checklists').select(CHECKLIST_COLUMNS).eq('owner_id', ownerId).order('updated_at');
   if (r.error) throw new Error(r.error.message);
   return ((r.data ?? []) as CoachChecklist[]).map((l) => ({ ...l, items: Array.isArray(l.items) ? l.items : [] }));
+}
+
+/**
+ * Saves a checklist you added yourself, for tasks a coach gave you in person: `coachId` is a linked
+ * coach (who sees it too) or your own id for someone not on aCcountable, named by `coachName`.
+ */
+export async function saveOwnChecklist(me: string, coachId: string, coachName: string, expectations: string, items: ChecklistItem[]): Promise<void> {
+  const clean = items.filter((i) => i.title.trim()).map((i) => ({ ...i, title: i.title.trim().slice(0, 120) }));
+  const r = await supabase.from('coach_checklists').upsert(
+    {
+      owner_id: me,
+      coach_id: coachId,
+      added_by: 'client',
+      coach_name: coachName.trim().slice(0, 80) || null,
+      expectations: expectations.trim().slice(0, 2000) || null,
+      items: clean.slice(0, 20),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'owner_id,coach_id,added_by' },
+  );
+  if (r.error) throw new Error(r.error.message);
+}
+
+/** Removes a checklist you added yourself. */
+export async function deleteOwnChecklist(me: string, coachId: string): Promise<void> {
+  const r = await supabase.from('coach_checklists').delete().eq('owner_id', me).eq('coach_id', coachId).eq('added_by', 'client');
+  if (r.error) throw new Error(r.error.message);
 }
 
 /** Ticks for someone's diary in these periods (days, and weeks by their Monday). */

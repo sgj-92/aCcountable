@@ -48,7 +48,10 @@ Deno.test('coach: share-from dates are checked, and nothing before them is in vi
 });
 
 Deno.test('reviewInput checks a day review', () => {
-  assertEquals(reviewInput({ clientId: 'c', date: '2026-12-24', verdict: 'good', comment: '  Solid  ' }), { clientId: 'c', date: '2026-12-24', verdict: 'good', comment: 'Solid' });
+  assertEquals(reviewInput({ clientId: 'c', date: '2026-12-24', verdict: 'good', comment: '  Solid  ' }), { clientId: 'c', date: '2026-12-24', verdict: 'good', comment: 'Solid', met: null });
+  assertEquals(reviewInput({ clientId: 'c', date: '2026-12-24', met: 'partly' })?.met, 'partly');
+  assertEquals(reviewInput({ clientId: 'c', date: '2026-12-24', met: 'maybe' }), null);
+  assertEquals(reviewInput({ clientId: 'c', date: '2026-12-24' }), null);
   assertEquals(reviewInput({ clientId: 'c', date: '2026-12-24', verdict: 'off', comment: '   ' })?.comment, null);
   assertEquals(reviewInput({ clientId: 'c', date: '2026-12-24', verdict: 'meh' }), null);
   assertEquals(reviewInput({ clientId: 'c', date: '24 Dec', verdict: 'good' }), null);

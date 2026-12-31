@@ -12,6 +12,15 @@ export type Intensity = 'easy' | 'moderate' | 'hard';
 export const FOOD_LABEL: Record<Mood, string> = { on: 'On plan', mostly: 'Mostly', off: 'Off plan' };
 export const EFFORT_LABEL: Record<Mood, string> = { on: 'Full effort', mostly: 'Some effort', off: 'Low effort' };
 export const VERDICT_LABEL: Record<Verdict, string> = { great: 'Great day', good: 'On track', mixed: 'Mixed day', off: 'Off track' };
+export type Met = 'yes' | 'partly' | 'no';
+export const MET_LABEL: Record<Met, string> = { yes: 'expectations met', partly: 'expectations partly met', no: 'expectations not met' };
+
+/** "Jay: Great day · expectations met", the coach's line on a day. */
+export function reviewLine(r: Pick<JourneyReview, 'coach' | 'verdict' | 'met'>): string {
+  const parts = [r.verdict ? VERDICT_LABEL[r.verdict] : null, r.met ? MET_LABEL[r.met] : null].filter(Boolean) as string[];
+  const text = parts.length ? parts.join(' · ') : 'commented';
+  return `${r.coach ? r.coach.split(' ')[0] : 'Coach'}: ${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+}
 
 export interface JourneyTraining {
   label: string;
@@ -33,6 +42,8 @@ export interface JourneyReview {
   comment: string | null;
   /** Who wrote it, so you can reply. */
   coachId?: string;
+  /** Whether the day's expectations were met, in the coach's view. */
+  met?: Met | null;
 }
 
 /** A message between you and your coach about a day (replies to their comment, and theirs back). */
@@ -238,7 +249,13 @@ export function buildJourney(input: JourneyInput): JourneyItem[] {
       dayTypes: input.dayTypes[date] ?? [],
       food: c?.food ?? null,
       effort: c?.effort ?? null,
-      reviews: (reviews.get(date) ?? []).map(({ verdict, coach, comment, coachId }) => ({ verdict, coach, comment, ...(coachId ? { coachId } : {}) })),
+      reviews: (reviews.get(date) ?? []).map(({ verdict, coach, comment, coachId, met }) => ({
+        verdict,
+        coach,
+        comment,
+        ...(coachId ? { coachId } : {}),
+        ...(met ? { met } : {}),
+      })),
       messages: (messages.get(date) ?? []).map(({ mine, who, text, coachId }) => ({ mine, who, text, coachId })),
       checklist: date <= today ? (input.checklist?.[date] ?? null) : null,
       eaten: input.eaten[date] ?? null,

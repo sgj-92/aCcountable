@@ -25,7 +25,7 @@ export interface JourneyRows {
   }[];
   workouts: { session_id: string | null; title: string }[];
   checkins: { date: string; eating: string | null; effort?: string | null }[];
-  reviews: { date: string; verdict: Verdict | null; coach_name: string | null; comment: string | null; coach_id?: string }[];
+  reviews: { date: string; verdict: Verdict | null; coach_name: string | null; comment: string | null; coach_id?: string; met?: 'yes' | 'partly' | 'no' | null }[];
   /** Messages between the person and a coach about a day (context type "day"). */
   messages?: { coach_id: string; sender: 'coach' | 'client'; body: string; context: { type?: string; date?: string } | null; created_at: string }[];
   /** Calories eaten per day. */
@@ -95,7 +95,14 @@ export function rowsToInput(
         ...(s.missed ? { missed: true } : {}),
       })),
     checkins: rows.checkins.map((c) => ({ date: c.date, food: mood(c.eating), effort: mood(c.effort) })),
-    reviews: rows.reviews.map((r) => ({ date: r.date, verdict: r.verdict, coach: r.coach_name, comment: r.comment, ...(r.coach_id ? { coachId: r.coach_id } : {}) })),
+    reviews: rows.reviews.map((r) => ({
+      date: r.date,
+      verdict: r.verdict,
+      coach: r.coach_name,
+      comment: r.comment,
+      ...(r.coach_id ? { coachId: r.coach_id } : {}),
+      ...(r.met === 'yes' || r.met === 'partly' || r.met === 'no' ? { met: r.met } : {}),
+    })),
     messages,
     eaten: rows.eaten,
     targets: Object.fromEntries(rows.targets.map((t) => [t.date, t.kcal])),

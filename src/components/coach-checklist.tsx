@@ -1,4 +1,4 @@
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 
@@ -10,6 +10,7 @@ import { useTheme } from '@/hooks/use-theme';
 import {
   checklistSummary,
   dayChecklist,
+  listKey,
   metAim,
   newItemId,
   weekDates,
@@ -109,27 +110,59 @@ function Expectations({ text }: { text: string }) {
 }
 
 /** Today: each coach's expectations and checklist, ticked off for the day and week. */
-export function ChecklistCard({ lists, items, onToggle, isToday }: { lists: CoachChecklist[]; items: DayItem[]; onToggle: (d: DayItem) => void; isToday: boolean }) {
+export function ChecklistCard({
+  lists,
+  items,
+  onToggle,
+  isToday,
+  canAdd = false,
+}: {
+  lists: CoachChecklist[];
+  items: DayItem[];
+  onToggle: (d: DayItem) => void;
+  isToday: boolean;
+  /** Offer to add tasks a coach gave you in person (on your own diary). */
+  canAdd?: boolean;
+}) {
+  const c = useTheme();
   const shown = lists.filter((l) => l.expectations || l.items.length);
   if (shown.length === 0) return null;
   return (
     <>
       {shown.map((l) => {
-        const mine = items.filter((d) => d.coachId === l.coach_id);
+        const own = l.added_by === 'client';
+        const mine = items.filter((d) => d.list === listKey(l));
         // Daily and some-days items are ticked for the day; weekly ones once in the week.
         const daily = mine.filter((d) => d.item.cadence !== 'weekly');
         const weekly = mine.filter((d) => d.item.cadence === 'weekly');
         const summary = checklistSummary(mine).replace(' today', isToday ? ' today' : ' this day');
         return (
-          <Card key={l.coach_id} style={{ gap: Spacing.sm }}>
+          <Card key={listKey(l)} style={{ gap: Spacing.sm }}>
             <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }} gap={Spacing.sm}>
-              <Overline>{`From ${l.coach_name || 'your coach'}`}</Overline>
-              {summary ? (
+              <Overline badge={own ? 'In person' : undefined}>{`From ${l.coach_name || 'your coach'}`}</Overline>
+              {summary && !own ? (
                 <T variant="footnote" style={{ fontVariant: ['tabular-nums'] }}>
                   {summary}
                 </T>
               ) : null}
             </Row>
+            {summary && own ? (
+              <T variant="footnote" style={{ fontVariant: ['tabular-nums'], marginTop: -4 }}>
+                {summary}
+              </T>
+            ) : null}
+            {own && canAdd ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Edit the tasks from ${l.coach_name || 'your coach'}`}
+                hitSlop={8}
+                style={{ alignSelf: 'flex-start' }}
+                onPress={() => router.push({ pathname: '/my-checklist', params: { coach: l.coach_id } })}>
+                <T variant="footnote" color={c.accentText} style={{ fontWeight: '600' }}>
+                  You added these · Edit
+                </T>
+              </Pressable>
+            ) : null}
             {l.expectations ? <Expectations text={l.expectations} /> : null}
             {daily.length ? (
               <View>
@@ -154,11 +187,74 @@ export function ChecklistCard({ lists, items, onToggle, isToday }: { lists: Coac
           </Card>
         );
       })}
+      {canAdd ? <AddOwnChecklist /> : null}
     </>
   );
 }
 
-type Draft = { id: string; title: string; cadence: Cadence; days?: number };
+/** "+ Add tasks a coach gave you": for checklists given in person. */
+export function AddOwnChecklist() {
+  return (
+    <Button
+      title="Add tasks a coach gave you"
+      icon="＋"
+      variant="ghost"
+      size="S"
+      style={{ alignSelf: 'flex-start' }}
+      onPress={() => router.push('/my-checklist')}
+    />
+  );
+}
+
+export type Draft = { id: string; title: string; cadence: Cadence; days?: number };
+
+/** Editing a checklist's items: title, and daily, some days a week, or weekly. */
+export function ItemsEditor({ rows, setRows }: { rows: Draft[]; setRows: (f: (all: Draft[]) => Draft[]) => void }) {
+  const c = useTheme();
+  const update = (id: string, patch: Partial<Draft>) => setRows((all) => all.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+  return (
+    <>
+    {rows.map((r) => (
+      <View key={r.id} style={{ gap: 6, padding: Spacing.sm, borderRadius: Radius.md, backgroundColor: c.raised }}>
+        <Row gap={Spacing.sm}>
+          <TextInput
+            value={r.title}
+            onChangeText={(t) => update(r.id, { title: t })}
+            placeholder="e.g. 10k steps"
+            placeholderTextColor={c.text3}
+            maxLength={120}
+            accessibilityLabel="Checklist item"
+            style={{ flex: 1, color: c.text, fontSize: 16, minHeight: 40, paddingHorizontal: 4 }}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Remove ${r.title || 'item'}`}
+            hitSlop={8}
+            onPress={() => setRows((all) => all.filter((x) => x.id !== r.id))}>
+            <Icon name="close" size={18} color={c.text3} />
+          </Pressable>
+        </Row>
+        <Row gap={Spacing.sm} style={{ flexWrap: 'wrap' }}>
+          <Chip label="Daily" active={r.cadence === 'daily'} onPress={() => update(r.id, { cadence: 'daily' })} />
+          <Chip label="Some days" active={r.cadence === 'days'} onPress={() => update(r.id, { cadence: 'days', days: r.days ?? 3 })} />
+          <Chip label="Weekly" active={r.cadence === 'weekly'} onPress={() => update(r.id, { cadence: 'weekly' })} />
+        </Row>
+        {r.cadence === 'days' ? <DaysStepper value={r.days ?? 3} onChange={(n) => update(r.id, { days: n })} /> : null}
+      </View>
+    ))}
+    {rows.length < 20 ? (
+      <Button
+        title="Add an item"
+        icon="＋"
+        variant="ghost"
+        size="S"
+        style={{ alignSelf: 'flex-start' }}
+        onPress={() => setRows((all) => [...all, { id: newItemId(), title: '', cadence: 'daily' }])}
+      />
+    ) : null}
+    </>
+  );
+}
 
 /** "− 3 days a week +", from 2 to 6. */
 function DaysStepper({ value, onChange }: { value: number; onChange: (n: number) => void }) {
@@ -202,9 +298,13 @@ function DaysStepper({ value, onChange }: { value: number; onChange: (n: number)
  */
 export function ChecklistEditor({ clientId, clientName, date }: { clientId: string; clientName: string; date: string }) {
   const c = useTheme();
-  const { lists, items, reload } = useDayChecklist(clientId, date);
-  // RLS shows a coach only their own checklist for this person.
-  const mine = lists[0] ?? null;
+  const { lists, items: all, reload } = useDayChecklist(clientId, date);
+  // RLS shows a coach only their own lists for this person: theirs, and any the person added
+  // for them (tasks given in person).
+  const mine = lists.find((l) => l.added_by !== 'client') ?? null;
+  const added = lists.find((l) => l.added_by === 'client' && (l.expectations || l.items.length)) ?? null;
+  const items = all.filter((d) => mine && d.list === listKey(mine));
+  const addedItems = all.filter((d) => added && d.list === listKey(added));
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
   const [rows, setRows] = useState<Draft[]>([]);
@@ -238,7 +338,6 @@ export function ChecklistEditor({ clientId, clientName, date }: { clientId: stri
     }
   }
 
-  const update = (id: string, patch: Partial<Draft>) => setRows((all) => all.map((r) => (r.id === id ? { ...r, ...patch } : r)));
 
   if (editing) {
     return (
@@ -254,44 +353,7 @@ export function ChecklistEditor({ clientId, clientName, date }: { clientId: stri
         />
         <View style={{ gap: Spacing.sm }}>
           <T variant="footnote">Checklist: they tick these off in aCcountable (and Ledger).</T>
-          {rows.map((r) => (
-            <View key={r.id} style={{ gap: 6, padding: Spacing.sm, borderRadius: Radius.md, backgroundColor: c.raised }}>
-              <Row gap={Spacing.sm}>
-                <TextInput
-                  value={r.title}
-                  onChangeText={(t) => update(r.id, { title: t })}
-                  placeholder="e.g. 10k steps"
-                  placeholderTextColor={c.text3}
-                  maxLength={120}
-                  accessibilityLabel="Checklist item"
-                  style={{ flex: 1, color: c.text, fontSize: 16, minHeight: 40, paddingHorizontal: 4 }}
-                />
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Remove ${r.title || 'item'}`}
-                  hitSlop={8}
-                  onPress={() => setRows((all) => all.filter((x) => x.id !== r.id))}>
-                  <Icon name="close" size={18} color={c.text3} />
-                </Pressable>
-              </Row>
-              <Row gap={Spacing.sm} style={{ flexWrap: 'wrap' }}>
-                <Chip label="Daily" active={r.cadence === 'daily'} onPress={() => update(r.id, { cadence: 'daily' })} />
-                <Chip label="Some days" active={r.cadence === 'days'} onPress={() => update(r.id, { cadence: 'days', days: r.days ?? 3 })} />
-                <Chip label="Weekly" active={r.cadence === 'weekly'} onPress={() => update(r.id, { cadence: 'weekly' })} />
-              </Row>
-              {r.cadence === 'days' ? <DaysStepper value={r.days ?? 3} onChange={(n) => update(r.id, { days: n })} /> : null}
-            </View>
-          ))}
-          {rows.length < 20 ? (
-            <Button
-              title="Add an item"
-              icon="＋"
-              variant="ghost"
-              size="S"
-              style={{ alignSelf: 'flex-start' }}
-              onPress={() => setRows((all) => [...all, { id: newItemId(), title: '', cadence: 'daily' }])}
-            />
-          ) : null}
+          <ItemsEditor rows={rows} setRows={setRows} />
         </View>
         <ErrorText message={error} />
         <Row gap={Spacing.sm}>
@@ -302,22 +364,38 @@ export function ChecklistEditor({ clientId, clientName, date }: { clientId: stri
     );
   }
 
+  // Tasks you gave them in person, which they added themselves (read-only here).
+  const addedCard = added ? (
+    <Card style={{ gap: Spacing.sm }}>
+      <Overline badge="In person">{`Added by ${clientName}`}</Overline>
+      <T variant="footnote">Tasks you gave {clientName} in person, which they added to track here. Only they can change these.</T>
+      {added.expectations ? <Expectations text={added.expectations} /> : null}
+      {addedItems.map((d) => (
+        <TickRow key={d.ref} d={d} />
+      ))}
+    </Card>
+  ) : null;
+
   if (!mine || (!mine.expectations && mine.items.length === 0)) {
     return (
-      <Card style={{ gap: Spacing.sm }}>
+      <>
+        <Card style={{ gap: Spacing.sm }}>
         <Overline>Expectations and checklist</Overline>
         <T variant="footnote">
           Set out what you expect of {clientName} and give them daily or weekly items to tick off. They see it on Today and
           are notified when you change it.
         </T>
         <Button title="Set expectations" variant="secondary" onPress={start} />
-      </Card>
+        </Card>
+        {addedCard}
+      </>
     );
   }
 
   const daily = items.filter((d) => d.item.cadence !== 'weekly');
   const weekly = items.filter((d) => d.item.cadence === 'weekly');
   return (
+    <>
     <Card style={{ gap: Spacing.sm }}>
       <Row style={{ justifyContent: 'space-between' }}>
         <Overline>Your checklist</Overline>
@@ -355,5 +433,7 @@ export function ChecklistEditor({ clientId, clientName, date }: { clientId: stri
         </Row>
       ) : null}
     </Card>
+    {addedCard}
+    </>
   );
 }

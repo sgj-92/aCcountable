@@ -8,7 +8,8 @@ import { Button, Card, ErrorText, Field, Row, T } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
 import { useTheme } from '@/hooks/use-theme';
-import { myReviewOf, reviewsOfMyDay, sendDayReview, VERDICTS, type DayReview, type Verdict } from '@/lib/coach';
+import { useDayChecklist } from '@/components/coach-checklist';
+import { MET, myReviewOf, reviewsOfMyDay, sendDayReview, VERDICTS, type DayReview, type Met, type Verdict } from '@/lib/coach';
 import { formatDay } from '@/lib/dates';
 
 const ORDER: Verdict[] = ['great', 'good', 'mixed', 'off'];
@@ -25,6 +26,26 @@ function VerdictPill({ verdict }: { verdict: Verdict }) {
     <View style={{ alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 4, borderRadius: Radius.pill, backgroundColor: colour.bg }}>
       <T variant="caption" color={colour.fg} style={{ fontWeight: '700' }}>
         {VERDICTS[verdict]}
+      </T>
+    </View>
+  );
+}
+
+const MET_ORDER: Met[] = ['yes', 'partly', 'no'];
+const MET_SHORT: Record<Met, string> = { yes: 'Yes', partly: 'Partly', no: 'No' };
+
+function useMetColour() {
+  const c = useTheme();
+  return (m: Met) => (m === 'yes' ? { fg: c.good, bg: c.goodBg } : m === 'partly' ? { fg: c.warn, bg: c.warnBg } : { fg: c.alert, bg: c.alertBg });
+}
+
+export function MetPill({ met }: { met: Met }) {
+  const colour = useMetColour()(met);
+  return (
+    <View style={{ alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 4, borderRadius: Radius.pill, backgroundColor: colour.bg }}>
+      <T variant="caption" color={colour.fg} style={{ fontWeight: '700' }}>
+        {met === 'yes' ? '✓ ' : ''}
+        {MET[met]}
       </T>
     </View>
   );
@@ -47,12 +68,18 @@ export function ReviewDayCard({
 }) {
   const c = useTheme();
   const colourOf = useVerdictColour();
+  const metColour = useMetColour();
   const { session } = useAuth();
   const me = session?.user.id ?? '';
   const [review, setReview] = useState<DayReview | null | undefined>(undefined);
   const [editing, setEditing] = useState(startEditing);
   const [verdict, setVerdict] = useState<Verdict | null>(null);
   const [comment, setComment] = useState('');
+  const [met, setMet] = useState<Met | null>(null);
+  // Their checklists for the day, so you can see what they ticked before saying if they met them.
+  const checklist = useDayChecklist(clientId, date);
+  const dayItems = checklist.items.filter((d) => d.item.cadence !== 'weekly');
+  const hasExpectations = checklist.lists.some((l) => l.expectations || l.items.length);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [justSent, setJustSent] = useState(false);
@@ -67,6 +94,7 @@ export function ReviewDayCard({
         setReview(r);
         setVerdict(r?.verdict ?? null);
         setComment(r?.comment ?? '');
+        setMet(r?.met ?? null);
       },
       () => live && setReview(null),
     );
@@ -75,13 +103,13 @@ export function ReviewDayCard({
     };
   }, [me, clientId, date]);
 
-  const canSend = !!verdict || !!comment.trim();
+  const canSend = !!verdict || !!comment.trim() || !!met;
   async function send() {
     if (!canSend) return;
     setBusy(true);
     setError(null);
     try {
-      const r = await sendDayReview(clientId, date, verdict, comment);
+      const r = await sendDayReview(clientId, date, verdict, comment, met);
       setReview(r);
       setEditing(false);
       setJustSent(true);
@@ -106,7 +134,10 @@ export function ReviewDayCard({
             </T>
           </Pressable>
         </Row>
-        {review.verdict ? <VerdictPill verdict={review.verdict} /> : null}
+        <Row gap={6} style={{ flexWrap: 'wrap' }}>
+          {review.verdict ? <VerdictPill verdict={review.verdict} /> : null}
+          {review.met ? <MetPill met={review.met} /> : null}
+        </Row>
         {review.comment ? <T>{review.comment}</T> : null}
         <Row gap={6}>
           <Icon name="check" size={14} color={c.good} strokeWidth={2.6} />
@@ -120,7 +151,7 @@ export function ReviewDayCard({
     <Card style={{ gap: Spacing.md }}>
       <Overline>{review ? 'Change your review' : 'Review this day'}</Overline>
       <T variant="footnote">
-        Pick a verdict, write a comment, or both. {clientName} gets a notification and sees it on {formatDay(date)} in their diary and on their Journey.
+        {hasExpectations ? 'Pick a verdict, say whether they met expectations, write a comment, or any of these.' : 'Pick a verdict, write a comment, or both.'} {clientName} gets a notification and sees it on {formatDay(date)} in their diary and on their Journey.
       </T>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm }}>
         {ORDER.map((v) => {
@@ -150,8 +181,56 @@ export function ReviewDayCard({
           );
         })}
       </View>
+      {hasExpectations ? (
+        <View style={{ gap: Spacing.sm }}>
+          <T style={{ fontWeight: '600' }}>Did {clientName} meet the day’s expectations?</T>
+          {dayItems.length ? (
+            <View style={{ gap: 2 }}>
+              {dayItems.map((d) => (
+                <Row key={d.ref} gap={8}>
+                  <T color={d.done ? c.good : c.text3} style={{ width: 18, textAlign: 'center', fontWeight: '800' }}>
+                    {d.done ? '✓' : '○'}
+                  </T>
+                  <T variant="footnote" color={d.done ? c.text : c.text2} style={{ flexShrink: 1 }}>
+                    {d.item.title}
+                    {d.list.endsWith(':client') ? ' (in person)' : ''}
+                  </T>
+                </Row>
+              ))}
+            </View>
+          ) : null}
+          <Row gap={Spacing.sm}>
+            {MET_ORDER.map((m) => {
+              const on = met === m;
+              const colour = metColour(m);
+              return (
+                <Pressable
+                  key={m}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: on }}
+                  accessibilityLabel={MET[m]}
+                  onPress={() => setMet(on ? null : m)}
+                  style={({ pressed }) => ({
+                    flex: 1,
+                    minHeight: 44,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderRadius: Radius.md,
+                    borderWidth: 2,
+                    borderColor: on ? colour.fg : 'transparent',
+                    backgroundColor: on ? colour.bg : pressed ? c.pressed : c.raised,
+                  })}>
+                  <T style={{ fontWeight: '600' }} color={on ? colour.fg : c.text}>
+                    {MET_SHORT[m]}
+                  </T>
+                </Pressable>
+              );
+            })}
+          </Row>
+        </View>
+      ) : null}
       <Field
-        label={verdict ? 'Comment (optional)' : 'Comment'}
+        label={verdict || met ? 'Comment (optional)' : 'Comment'}
         value={comment}
         onChangeText={setComment}
         multiline
@@ -169,12 +248,13 @@ export function ReviewDayCard({
               setEditing(false);
               setVerdict(review.verdict);
               setComment(review.comment ?? '');
+              setMet(review.met);
             }}
             style={{ flex: 1 }}
           />
         ) : null}
         <Button
-          title={review ? 'Update' : verdict ? 'Send review' : 'Send comment'}
+          title={review ? 'Update' : verdict ? 'Send review' : comment.trim() || !met ? 'Send comment' : 'Send'}
           onPress={send}
           loading={busy}
           disabled={!canSend}
@@ -214,10 +294,13 @@ export function CoachReviews({ date }: { date: string }) {
             <Row gap={Spacing.sm}>
               <Icon name="person" size={18} color={c.training} />
               <T style={{ fontWeight: '600', flexShrink: 1 }} numberOfLines={1}>
-                {r.verdict ? `${who} reviewed this day` : `${who} commented`}
+                {r.verdict ? `${who} reviewed this day` : r.comment ? `${who} commented` : `${who} checked this day`}
               </T>
             </Row>
-            {r.verdict ? <VerdictPill verdict={r.verdict} /> : null}
+            <Row gap={6} style={{ flexWrap: 'wrap' }}>
+              {r.verdict ? <VerdictPill verdict={r.verdict} /> : null}
+              {r.met ? <MetPill met={r.met} /> : null}
+            </Row>
             {r.comment ? <T>{r.comment}</T> : null}
             <Button
               title="Reply"

@@ -7,17 +7,7 @@ import { Icon } from '@/components/icon';
 import { Radius } from '@/constants/theme';
 import { useTheme, useThemeMode } from '@/hooks/use-theme';
 import { dayName } from '@/lib/dates';
-import {
-  dayTone,
-  doneTraining,
-  EFFORT_LABEL,
-  FOOD_LABEL,
-  missedOn,
-  VERDICT_LABEL,
-  type JourneyDay,
-  type JourneyItem,
-  type Mood,
-} from '@/lib/journey-logic';
+import { dayTone, doneTraining, EFFORT_LABEL, FOOD_LABEL, type JourneyDay, type JourneyItem, missedOn, type Mood, reviewLine } from '@/lib/journey-logic';
 import { checklistDayText } from '@/lib/checklist-logic';
 import { hasBadges, ROAD_WIDTH, summaryParts, type StopLayout } from '@/lib/journey-layout';
 
@@ -224,7 +214,12 @@ function CompactDay({ day }: { day: JourneyDay }) {
         <View style={{ flexDirection: 'row', gap: 4, marginTop: 1 }}>
           {day.food ? <Badge glyph="🍽" tone={moodTone(day.food)} /> : null}
           {day.effort ? <Badge glyph="💪" tone={moodTone(day.effort)} /> : null}
-          {review ? <Badge glyph={review.verdict ? '📣' : '💬'} tone={review.verdict ? verdictTone(review.verdict) : 'note'} /> : null}
+          {review ? (
+            <Badge
+              glyph={review.verdict ? '📣' : review.met ? '☑️' : '💬'}
+              tone={review.verdict ? verdictTone(review.verdict) : review.met ? ({ yes: 'good', partly: 'mixed', no: 'off' } as const)[review.met] : 'note'}
+            />
+          ) : null}
           {missed ? <Badge glyph="⏭️" tone="off" /> : null}
           {day.checklist ? <Badge glyph="📋" tone={checklistTone(day)} /> : null}
         </View>
@@ -280,10 +275,10 @@ function DayCard({ day, actions = [], own }: { day: JourneyDay; actions?: DayAct
       {day.reviews.slice(-1).map((r) => (
         <Line
           key="review"
-          glyph={r.verdict ? '📣' : '💬'}
+          glyph={r.verdict ? '📣' : r.met ? '☑️' : '💬'}
           bold
-          color={r.verdict ? verdictColour(c, r.verdict) : c.accentText}
-          text={`${r.coach ? r.coach.split(' ')[0] : 'Coach'}: ${r.verdict ? VERDICT_LABEL[r.verdict] : 'commented'}`}
+          color={r.verdict ? verdictColour(c, r.verdict) : r.met ? { yes: c.good, partly: c.warn, no: c.alert }[r.met] : c.accentText}
+          text={reviewLine(r)}
         />
       ))}
       {day.reviews

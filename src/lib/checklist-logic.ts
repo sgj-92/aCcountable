@@ -30,7 +30,12 @@ export interface CoachChecklist {
   items: ChecklistItem[];
   coach_name: string | null;
   updated_at: string;
+  /** 'client': the person added it themselves (tasks given in person). */
+  added_by?: 'coach' | 'client';
 }
+
+/** One list per coach and who added it. */
+export const listKey = (l: Pick<CoachChecklist, 'coach_id' | 'added_by'>) => `${l.coach_id}:${l.added_by ?? 'coach'}`;
 export interface ChecklistTick {
   coach_id: string;
   item_id: string;
@@ -39,6 +44,8 @@ export interface ChecklistTick {
 export interface DayItem {
   coachId: string;
   coachName: string;
+  /** The list it's on (see listKey). */
+  list: string;
   item: ChecklistItem;
   /** The day for a daily item, the week's Monday for a weekly one. */
   period: string;
@@ -71,6 +78,7 @@ export function dayChecklist(lists: CoachChecklist[], ticks: ChecklistTick[], da
         out.push({
           coachId: l.coach_id,
           coachName: l.coach_name || 'Your coach',
+          list: listKey(l),
           item,
           period,
           done: done.has(`${l.coach_id}|${item.id}|${period}`),

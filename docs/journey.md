@@ -48,6 +48,19 @@ A coach's expectations and checklist (daily items, items for some days a week, a
 
 Each day on the road shows a 📋 badge and a line like "Checklist: 2 of 3 done + 1 more": daily items ticked out of all daily items, plus "some days" items ticked that day. Green when every daily item was done, amber for some, red for none (today stays neutral until it's all done). Days are counted from the first tick onwards; weekly items aren't counted per day. Code: `checklistByDay` in `src/lib/checklist-logic.ts`.
 
+## Did they meet the day's expectations?
+
+When a client has a checklist or expectations, the coach's review card (Comment on the Journey, or the client's screen) lists that day's daily and some-days items with ✓ for what was ticked, then asks **Did … meet the day's expectations?** Yes / Partly / No. It can be sent on its own or with a verdict and comment (`day_reviews.met`). The client is notified ("… checked your day") and sees it in their diary, on Rate & details, and on the Journey ("Coach: Expectations partly met", ☑️ badge).
+
+## Tasks a coach gave in person
+
+Clients can add a checklist themselves (Today or Rate & details: **Add tasks a coach gave you**; Profile: **Tasks from a coach**), for:
+
+- **a coach they're linked with**: saved as that coach's in-person list (`coach_checklists.added_by = 'client'`), beside the coach's own. The coach sees it read-only on the client's screen ("Added by …") and its ticks in reviews and on the Journey.
+- **someone not on aCcountable**: saved with the client as the coach (`coach_id = owner_id`) and the name they type. Only the client sees it.
+
+Items work like a coach's: daily, some days a week, or weekly; ticked off on Today, Rate & details and in Ledger; counted on the Journey. Only the client can change or remove these lists; the coach's own list still goes through the coach function.
+
 ## Check-in reminders for coaches
 
 On a client's screen, **Remind me to check in** sets a notification on your phone: pick a time (13:00, 18:00, 20:30, 21:30 or your own) and the days (every day, weekdays, or any days you tick). Tapping the notification opens the client's day, ready to comment or give a verdict.
