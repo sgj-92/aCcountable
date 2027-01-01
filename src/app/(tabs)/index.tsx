@@ -1,5 +1,5 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import * as Haptics from 'expo-haptics';
 import { Alert, AppState, Platform, RefreshControl, View } from 'react-native';
 
@@ -92,6 +92,21 @@ export default function TodayScreen() {
     setDay(d);
     stopSelecting();
   };
+  // Back after midnight (the app left open overnight): if you were on "today", move on to the
+  // new day, so Today and the widgets show it rather than yesterday.
+  const lastToday = useRef(today());
+  const rollOver = useCallback(() => {
+    const t = today();
+    if (lastToday.current === t) return;
+    const was = lastToday.current;
+    lastToday.current = t;
+    setDay((d) => (d === was ? t : d));
+  }, []);
+  useFocusEffect(rollOver);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => s === 'active' && rollOver());
+    return () => sub.remove();
+  }, [rollOver]);
   const selection: FoodSelection = {
     active: selecting,
     picked,
@@ -512,14 +527,15 @@ function TodayBody({
   // happens each time the app comes back to the front.
   const [widgetRefresh, setWidgetRefresh] = useState(0);
   const reloadChecklist = checklist.reload;
+  const comeBack = useCallback(() => setWidgetRefresh((n) => n + 1), []);
   useEffect(() => {
     MacroWidget.onTicks = (ops) => {
       Promise.all(widgetTicks(ops).map((t) => setTick(profile.id, t.coachId, t.itemId, t.period, t.done).catch(() => {}))).then(reloadChecklist);
     };
-    const sub = AppState.addEventListener('change', (s) => s === 'active' && setWidgetRefresh((n) => n + 1));
+    const sub = AppState.addEventListener('change', (s) => s === 'active' && comeBack());
     return () => sub.remove();
-  }, [profile.id, reloadChecklist]);
-  useFocusEffect(useCallback(() => setWidgetRefresh((n) => n + 1), []));
+  }, [profile.id, reloadChecklist, comeBack]);
+  useFocusEffect(comeBack);
 
   // Home-screen widget: today's eaten against the targets, whenever either changes.
   const widgetKey = isToday
