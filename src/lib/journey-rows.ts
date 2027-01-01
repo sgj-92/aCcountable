@@ -12,7 +12,7 @@ export const AHEAD_DAYS = 28;
 
 /** The raw material of a journey, as read from the tables (or sent by the coach function). */
 export interface JourneyRows {
-  weighIns: { date: string; weight_kg: number }[];
+  weighIns: { date: string; weight_kg: number; official?: boolean }[];
   sessions: {
     id: string;
     date: string;
@@ -84,7 +84,7 @@ export function rowsToInput(
   return {
     today,
     aheadDays: AHEAD_DAYS,
-    weighIns: rows.weighIns.map((w) => ({ date: w.date, weight: Number(w.weight_kg) })),
+    weighIns: rows.weighIns.map((w) => ({ date: w.date, weight: Number(w.weight_kg), official: w.official !== false })),
     training: rows.sessions
       .filter((s) => s.date <= today)
       .map((s) => ({

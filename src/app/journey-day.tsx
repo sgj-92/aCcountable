@@ -136,7 +136,7 @@ export default function JourneyDayScreen() {
         <Overline>{future ? 'Planned' : 'The day'}</Overline>
         <Card style={{ gap: Spacing.sm }}>
           {day?.weight != null ? (
-            <Fact glyph="⚖️" text={`${day.weight.toFixed(1)} kg`} sub={day.weightChange ? `${day.weightChange < 0 ? '↓' : '↑'} ${Math.abs(day.weightChange).toFixed(1)} kg since the last weigh-in` : undefined} />
+            <Fact glyph="⚖️" text={`${day.weight.toFixed(1)} kg`} sub={day.weightHabit ? 'Habit only: not counted for tracking' : day.weightChange ? `${day.weightChange < 0 ? '↓' : '↑'} ${Math.abs(day.weightChange).toFixed(1)} kg since the last weigh-in` : undefined} />
           ) : null}
           {(future ? [] : (day?.training ?? [])).map((t, i) => (
             <Fact

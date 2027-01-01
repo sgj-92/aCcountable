@@ -249,7 +249,7 @@ function DayCard({ day, actions = [], own }: { day: JourneyDay; actions?: DayAct
         <Line
           glyph="⚖️"
           bold
-          text={`${day.weight.toFixed(1)} kg${day.weightChange ? `  ${day.weightChange < 0 ? '↓' : '↑'}${Math.abs(day.weightChange).toFixed(1)}` : ''}`}
+          text={`${day.weight.toFixed(1)} kg${day.weightHabit ? ' · habit only' : day.weightChange ? `  ${day.weightChange < 0 ? '↓' : '↑'}${Math.abs(day.weightChange).toFixed(1)}` : ''}`}
         />
       ) : null}
       {training.length ? (

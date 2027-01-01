@@ -122,7 +122,7 @@ async function fromLedger(raw: string, req: Request) {
     if (r.error) console.error('weigh-in', r.error.message);
     // Keep the profile's weight (which drives targets) on the smoothed trend, as the app does.
     const since = new Date(Date.parse(date) - 90 * 86_400_000).toISOString().slice(0, 10);
-    const all = await db.from('weigh_ins').select('date,weight_kg').eq('user_id', userId).gte('date', since);
+    const all = await db.from('weigh_ins').select('date,weight_kg').eq('user_id', userId).eq('official', true).gte('date', since);
     const trend = latestTrend((all.data ?? []).map((w) => ({ date: w.date, weight_kg: Number(w.weight_kg) })));
     if (trend != null) await db.from('profiles').update({ weight_kg: Math.round(trend * 10) / 10 }).eq('id', userId);
   }

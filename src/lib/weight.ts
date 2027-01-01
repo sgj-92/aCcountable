@@ -7,7 +7,12 @@ import { parseISODate } from './dates';
 export interface WeighIn {
   date: string;
   weight_kg: number;
+  /** False for a habit-only reading, which the trend leaves out. */
+  official?: boolean;
 }
+
+/** Readings that count for tracking (not the habit-only ones). */
+export const officialOnly = <W extends { official?: boolean }>(weighIns: W[]): W[] => weighIns.filter((w) => w.official !== false);
 
 export interface TrendPoint {
   date: string;
@@ -23,7 +28,7 @@ const daysBetween = (a: string, b: string) => Math.round((parseISODate(b).getTim
  * gaps between weigh-ins count as several days of smoothing.
  */
 export function weightTrend(weighIns: WeighIn[], alpha = 0.1): TrendPoint[] {
-  const sorted = [...weighIns].sort((a, b) => a.date.localeCompare(b.date));
+  const sorted = officialOnly(weighIns).sort((a, b) => a.date.localeCompare(b.date));
   const out: TrendPoint[] = [];
   for (const w of sorted) {
     const prev = out[out.length - 1];

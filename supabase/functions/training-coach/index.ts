@@ -162,7 +162,7 @@ async function loadContext(db: SupabaseClient, today: string) {
       .gte('date', from)
       .lte('date', today)
       .order('date'),
-    db.from('weigh_ins').select('date,weight_kg').gte('date', addDays(today, -90)).order('date'),
+    db.from('weigh_ins').select('date,weight_kg').eq('official', true).gte('date', addDays(today, -90)).order('date'),
     db.from('coach_chat').select('id,proposal').eq('proposal->>status', 'pending').order('created_at', { ascending: false }).limit(1).maybeSingle(),
     // Their training log: workouts they've logged set by set, and ones waiting to be done.
     db

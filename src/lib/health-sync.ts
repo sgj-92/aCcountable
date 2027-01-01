@@ -43,7 +43,7 @@ import {
 } from './health-sync-logic';
 import { ACTIVITY_LABELS, bmr, type Activity } from './nutrition';
 import { statsFor } from './targets';
-import { weightTrend } from './weight';
+import { officialOnly, weightTrend } from './weight';
 import { matchToSessions } from './whoop';
 
 const ENABLED = 'health-enabled';
@@ -334,7 +334,7 @@ async function writeWeights() {
     AsyncStorage.getItem(WEIGHTS_WRITTEN).catch(() => null),
   ]);
   const plan = weightsToWrite(
-    weighIns.map((w) => ({ date: w.date, kg: w.weight_kg })),
+    officialOnly(weighIns).map((w) => ({ date: w.date, kg: w.weight_kg })),
     stored ? (JSON.parse(stored) as Record<string, WrittenWeight>) : {},
     inHealth,
     since,

@@ -126,7 +126,7 @@ async function journeyRows(db: ReturnType<typeof admin>, ownerId: string, viewer
   const from = visibleFrom && visibleFrom > yearBack ? visibleFrom : yearBack;
   const ahead = addDays(today, 28);
   const [weighIns, sessions, workouts, checkins, reviews, food, targets, closed, plan, program, dayTypes, assignments] = await Promise.all([
-    every((a, b) => db.from('weigh_ins').select('date,weight_kg').eq('user_id', ownerId).gte('date', from).order('date').range(a, b)),
+    every((a, b) => db.from('weigh_ins').select('date,weight_kg,official').eq('user_id', ownerId).gte('date', from).order('date').range(a, b)),
     every((a, b) =>
       db.from('training_sessions').select('id,date,activity,whoop_activity,duration_min,actual_duration_min,intensity,missed').eq('user_id', ownerId)
         .gte('date', from)

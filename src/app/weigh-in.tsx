@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import { router, Stack } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Keyboard, Platform, Pressable, Text, View } from 'react-native';
+import { Alert, Keyboard, Platform, Pressable, Switch, Text, View } from 'react-native';
 import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
@@ -18,7 +18,7 @@ import { deleteWeighIn, getProfile, listWeighIns, saveWeighIn, updateProfile } f
 import { addDays, formatDay, today } from '@/lib/dates';
 import type { InsightLevel } from '@/lib/insights';
 import { syncWeightsToHealth } from '@/lib/health-sync';
-import { judgePace, weeklyRate, weightTrend } from '@/lib/weight';
+import { judgePace, officialOnly, weeklyRate, weightTrend } from '@/lib/weight';
 import { motion } from '@/lib/motion';
 
 const MIN_KG = 30;
@@ -27,10 +27,16 @@ const MAX_KG = 250;
 export default function WeighInScreen() {
   const c = useTheme();
   const { reload: reloadSharedProfile } = useProfile();
-  const [date, setDate] = useState(today());
+  const [date, setDay] = useState(today());
   const [weight, setWeight] = useState('');
+  // Whether this reading counts for tracking; null: as the day's weigh-in has it (new ones count).
+  const [official, setOfficial] = useState<boolean | null>(null);
+  const setDate = (d: string) => {
+    setDay(d);
+    setOfficial(null);
+  };
   const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState<{ date: string; kg: number } | null>(null);
+  const [saved, setSaved] = useState<{ date: string; kg: number; habit: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const { data, reload } = useAsync(async () => {
@@ -49,11 +55,17 @@ export default function WeighInScreen() {
   const trend = weightTrend(data.weighIns);
   const rate = weeklyRate(trend);
   const pace = judgePace(rate, data.profile.goal, data.profile.goal_rate_kg_per_week);
-  const kg = Number(weight.replace(',', '.'));
-  const invalid = weight.trim() === '' || !Number.isFinite(kg) || kg < MIN_KG || kg > MAX_KG;
-  const showError = weight.trim() !== '' && invalid;
-  const lastReading = data.weighIns.at(-1);
   const existing = data.weighIns.find((w) => w.date === date);
+  const counts = official ?? existing?.official ?? true;
+  const typed = Number(weight.replace(',', '.'));
+  const badTyped = weight.trim() !== '' && (!Number.isFinite(typed) || typed < MIN_KG || typed > MAX_KG);
+  // Nothing typed on a day that has a weigh-in: only whether it counts is being changed.
+  const kg = weight.trim() === '' ? (existing?.weight_kg ?? NaN) : typed;
+  const invalid = badTyped || !Number.isFinite(kg) || (weight.trim() === '' && counts === existing?.official);
+  const showError = badTyped;
+  const lastReading = data.weighIns.at(-1);
+  const counted = officialOnly(data.weighIns);
+  const lateToday = date === today() && new Date().getHours() >= 11;
   const goalRate =
     data.profile.goal === 'lose'
       ? -Math.abs(data.profile.goal_rate_kg_per_week)
@@ -67,7 +79,7 @@ export default function WeighInScreen() {
     setError(null);
     try {
       const value = Math.round(kg * 100) / 100;
-      await saveWeighIn(date, value);
+      await saveWeighIn(date, value, counts);
       syncWeightsToHealth();
       // Keep the profile weight (which drives targets) on the smoothed trend, not the day's reading.
       const all = await listWeighIns(addDays(today(), -90));
@@ -76,8 +88,9 @@ export default function WeighInScreen() {
       await reloadSharedProfile();
       if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       Keyboard.dismiss();
-      setSaved({ date, kg: value });
+      setSaved({ date, kg: value, habit: !counts });
       setWeight('');
+      setOfficial(null);
       reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -118,7 +131,7 @@ export default function WeighInScreen() {
               ? `Heading the wrong way for your goal. Check for unlogged food and overestimated sessions.`
               : '';
   const recent = [...data.weighIns].reverse().slice(0, 14);
-  const enough = data.weighIns.length >= 3;
+  const enough = counted.length >= 3;
 
   return (
     <Screen padTop={false}>
@@ -158,6 +171,7 @@ export default function WeighInScreen() {
           <T style={{ flex: 1, fontWeight: '600' }}>
             Logged <Text style={{ fontFamily: 'Archivo_700Bold' }}>{saved.kg.toFixed(1)} kg</Text>{' '}
             {saved.date === today() ? 'today' : `for ${formatDay(saved.date)}`}
+            {saved.habit ? ' · habit only' : ''}
           </T>
         </Animated.View>
       ) : null}
@@ -183,6 +197,31 @@ export default function WeighInScreen() {
           {lastReading ? <Text style={{ color: c.text3 }}> Last: {lastReading.weight_kg.toFixed(1)} kg, {formatDay(lastReading.date)}.</Text> : null}
         </T>
       )}
+      <Card style={{ gap: Spacing.sm }}>
+        <Row gap={Spacing.md}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <T style={{ fontWeight: '700' }}>Counts for tracking</T>
+            <T variant="footnote">
+              {counts
+                ? 'Used for your trend, charts and targets.'
+                : 'Habit only: kept in your history and Journey, but left out of your trend, charts and targets, and what your coach and groups see of your progress.'}
+            </T>
+          </View>
+          <Switch
+            value={counts}
+            onValueChange={setOfficial}
+            trackColor={{ true: c.switchOn, false: c.track }}
+            thumbColor="#FFFFFF"
+            accessibilityLabel="Counts for tracking"
+          />
+        </Row>
+        {counts && lateToday && !existing ? (
+          <T variant="footnote" color={c.info}>
+            Not first thing in the morning, or after training, food or drink? Turn this off to keep the habit without
+            skewing your trend.
+          </T>
+        ) : null}
+      </Card>
       <ErrorText message={error} />
       <Button title={existing ? 'Update' : 'Save'} size="L" onPress={save} loading={busy} disabled={invalid} />
 
@@ -223,11 +262,11 @@ export default function WeighInScreen() {
                 {[0, 1, 2].map((i) => (
                   <View
                     key={i}
-                    style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: i < data.weighIns.length ? c.accentLine : c.track }}
+                    style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: i < counted.length ? c.accentLine : c.track }}
                   />
                 ))}
                 <T variant="footnote" style={{ marginLeft: 4 }}>
-                  {data.weighIns.length} of 3 weigh-ins
+                  {counted.length} of 3 weigh-ins
                 </T>
               </Row>
               <T variant="footnote">
@@ -244,7 +283,8 @@ export default function WeighInScreen() {
           <Overline>Recent</Overline>
           <Card style={{ gap: 0, paddingVertical: 4, overflow: 'hidden' }}>
             {recent.map((w, i) => {
-              const prev = recent[i + 1];
+              // Change since the reading before it that counts (none for a habit-only one).
+              const prev = w.official ? recent.slice(i + 1).find((r) => r.official) : undefined;
               const change = prev ? w.weight_kg - prev.weight_kg : null;
               return (
                 <ReanimatedSwipeable
@@ -265,6 +305,9 @@ export default function WeighInScreen() {
                     </Pressable>
                   )}>
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${formatDay(w.date)}, ${w.weight_kg.toFixed(1)} kg${w.official ? '' : ', habit only'}. Open`}
+                    onPress={() => setDate(w.date)}
                     onLongPress={() => remove(w.id, `${formatDay(w.date)} · ${w.weight_kg} kg`)}
                     style={{
                       minHeight: 44,
@@ -276,6 +319,11 @@ export default function WeighInScreen() {
                       borderTopColor: c.line,
                     }}>
                     <T style={{ flex: 1 }}>{formatDay(w.date)}</T>
+                    {!w.official ? (
+                      <T variant="caption" color={c.text3}>
+                        Habit only
+                      </T>
+                    ) : null}
                     {change != null ? (
                       <Text
                         style={{ fontSize: 13, fontWeight: '600', color: change > 0.05 ? c.warn : c.text2, fontVariant: ['tabular-nums'] }}>
@@ -283,7 +331,7 @@ export default function WeighInScreen() {
                         {Math.abs(change).toFixed(1)}
                       </Text>
                     ) : null}
-                    <Num size="xs" style={{ minWidth: 64, textAlign: 'right' }}>
+                    <Num size="xs" color={w.official ? undefined : c.text3} style={{ minWidth: 64, textAlign: 'right' }}>
                       {w.weight_kg.toFixed(1)} kg
                     </Num>
                   </Pressable>
@@ -291,7 +339,7 @@ export default function WeighInScreen() {
               );
             })}
           </Card>
-          <T variant="footnote">Swipe left or press and hold to delete.</T>
+          <T variant="footnote">Tap a day to change it or whether it counts. Swipe left or press and hold to delete.</T>
         </>
       ) : null}
     </Screen>

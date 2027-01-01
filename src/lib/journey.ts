@@ -57,7 +57,7 @@ export async function loadJourney(today: string): Promise<Journey> {
   const ahead = addDaysISO(today, AHEAD_DAYS);
   const me = (await supabase.auth.getSession()).data.session?.user.id ?? '';
   const [weighIns, sessions, workouts, checkins, reviews, food, targets, closed, plan, program, dayTypes, assignments, messages] = await Promise.all([
-    all<JourneyRows['weighIns'][number]>((a, b) => supabase.from('weigh_ins').select('date,weight_kg').gte('date', from).order('date').range(a, b)),
+    all<JourneyRows['weighIns'][number]>((a, b) => supabase.from('weigh_ins').select('date,weight_kg,official').gte('date', from).order('date').range(a, b)),
     all<JourneyRows['sessions'][number]>((a, b) =>
       supabase
         .from('training_sessions')

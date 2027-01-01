@@ -158,7 +158,7 @@ export interface ViewResponse {
   profile: Profile;
   sessions: TrainingSession[];
   food: FoodEntry[];
-  weighIns: { id: string; date: string; weight_kg: number }[];
+  weighIns: { id: string; date: string; weight_kg: number; official?: boolean }[];
   whoop: { started_at: string; date: string; activity_name: string; activity: ActivityRate['activity']; duration_min: number; kcal: number }[];
   diaryDays: string[];
   /** Missing from older versions of the coach function. */
@@ -200,7 +200,7 @@ export function weekFromView(
       notes: Object.fromEntries((r.dayNotes ?? []).map((n) => [n.date, n.body])),
       dayTypes: r.dayTypes.map(normaliseDayType),
       assignments,
-      weighIns: r.weighIns.map((w) => ({ ...w, weight_kg: Number(w.weight_kg) })),
+      weighIns: r.weighIns.map((w) => ({ ...w, weight_kg: Number(w.weight_kg), official: w.official !== false })),
       whoopRates: rates.byActivity,
       whoopNamed: rates.byName,
     },

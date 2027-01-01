@@ -17,7 +17,7 @@ export async function diaryView(db: SupabaseClient, ownerId: string, range: Rang
     db.from('profiles').select('*').eq('id', ownerId).single(),
     db.from('training_sessions').select('*').eq('user_id', ownerId).gte('date', range.from).lte('date', range.to).order('date').order('created_at'),
     db.from('food_entries').select('*').eq('user_id', ownerId).gte('date', range.from).lte('date', range.to).order('created_at'),
-    db.from('weigh_ins').select('id,date,weight_kg').eq('user_id', ownerId).gte('date', weighFrom).order('date'),
+    db.from('weigh_ins').select('id,date,weight_kg,official').eq('user_id', ownerId).gte('date', weighFrom).order('date'),
     db.from('whoop_workouts').select('started_at,date,activity_name,activity,duration_min,kcal').eq('user_id', ownerId).gte('date', whoopFrom).order('started_at', { ascending: false }).limit(400),
     db.from('diary_days').select('date').eq('user_id', ownerId).gte('date', range.from).lte('date', range.to),
     db.from('day_types').select('id,name,position,kcal,protein_g,carbs_g,fat_g,sessions,meals,notes').eq('user_id', ownerId).order('position'),

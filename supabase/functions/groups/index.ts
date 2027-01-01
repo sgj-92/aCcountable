@@ -225,7 +225,7 @@ async function handle(me: string, body: Record<string, unknown>) {
           .eq('training_plans.status', 'active')
           .order('position'),
         db.from('daily_steps').select('user_id,date,steps').in('user_id', ids).gte('date', weekFrom).lte('date', date),
-        db.from('weigh_ins').select('user_id,date,weight_kg').in('user_id', ids).gte('date', weighFrom).lte('date', date).order('date'),
+        db.from('weigh_ins').select('user_id,date,weight_kg').eq('official', true).in('user_id', ids).gte('date', weighFrom).lte('date', date).order('date'),
         db.from('closed_days').select('user_id,date').in('user_id', ids).gte('date', weekFrom).lte('date', date),
         db.from('diary_days').select('user_id,date').in('user_id', ids).eq('date', date),
         db.from('day_notes').select('user_id,date,body').in('user_id', ids).eq('date', date),

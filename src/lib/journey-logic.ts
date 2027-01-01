@@ -67,8 +67,10 @@ export interface JourneyPhase {
 export interface JourneyDay {
   date: string;
   weight: number | null;
-  /** Change since the weigh-in before it. */
+  /** Change since the weigh-in before it (readings that count only). */
   weightChange: number | null;
+  /** The day's weigh-in was habit only: shown, but not counted for tracking. */
+  weightHabit?: true;
   training: JourneyTraining[];
   planned: JourneyPlanned[];
   dayTypes: string[];
@@ -96,7 +98,8 @@ export type JourneyItem =
 
 export interface JourneyInput {
   today: string;
-  weighIns: { date: string; weight: number }[];
+  /** `official: false`: a habit-only weigh-in (shown on its day, left out of changes and milestones). */
+  weighIns: { date: string; weight: number; official?: boolean }[];
   training: (JourneyTraining & { date: string })[];
   checkins: { date: string; food: Mood | null; effort: Mood | null }[];
   reviews: (JourneyReview & { date: string })[];
@@ -186,8 +189,13 @@ export function buildJourney(input: JourneyInput): JourneyItem[] {
   const messages = group(input.messages ?? []);
   const checkins = new Map(input.checkins.map((c) => [c.date, c]));
   const closed = new Set(input.closed);
-  const weightOn = new Map<string, { weight: number; change: number | null }>();
-  weighIns.forEach((w, i) => weightOn.set(w.date, { weight: w.weight, change: i ? +(w.weight - weighIns[i - 1].weight).toFixed(1) : null }));
+  const weightOn = new Map<string, { weight: number; change: number | null; habit: boolean }>();
+  let lastCounted: number | null = null;
+  for (const w of weighIns) {
+    const habit = w.official === false;
+    weightOn.set(w.date, { weight: w.weight, change: !habit && lastCounted != null ? +(w.weight - lastCounted).toFixed(1) : null, habit });
+    if (!habit) lastCounted = w.weight;
+  }
 
   const plan = input.plan;
   const planEnd = plan ? addDaysISO(mondayOf(plan.start_date), plan.weeks * 7 - 1) : null;
@@ -211,7 +219,7 @@ export function buildJourney(input: JourneyInput): JourneyItem[] {
   const last = [today, ...futureDates, ...(planEnd && planEnd > today ? [planEnd] : [])].reduce((a, b) => (a > b ? a : b));
 
   const items: JourneyItem[] = [];
-  const startWeight = weighIns.find((w) => w.date >= first)?.weight ?? null;
+  const startWeight = weighIns.find((w) => w.date >= first && w.official !== false)?.weight ?? null;
   items.push({ kind: 'start', key: `start-${first}`, date: first, weight: startWeight });
   let milestone = 0;
   let lastMonth = first.slice(0, 7);
@@ -244,6 +252,7 @@ export function buildJourney(input: JourneyInput): JourneyItem[] {
       date,
       weight: w?.weight ?? null,
       weightChange: w?.change ?? null,
+      ...(w?.habit ? { weightHabit: true as const } : {}),
       training: (training.get(date) ?? []).map(({ label, minutes, intensity, missed }) => ({ label, minutes, intensity, ...(missed ? { missed: true } : {}) })),
       planned: (planned.get(date) ?? []).map(({ id, label, minutes, intensity, status }) => ({ id, label, minutes, intensity, status })),
       dayTypes: input.dayTypes[date] ?? [],
@@ -270,7 +279,7 @@ export function buildJourney(input: JourneyInput): JourneyItem[] {
     if (show) items.push({ kind: 'day', key: date, day });
 
     // Weight milestones: each 2 kg further from the start, once.
-    if (w && startWeight != null) {
+    if (w && !w.habit && startWeight != null) {
       const away = Math.floor(Math.abs(w.weight - startWeight) / MILESTONE_KG) * MILESTONE_KG;
       if (away > milestone) {
         milestone = away;
@@ -289,7 +298,7 @@ export const todayIndex = (items: JourneyItem[]) => items.findIndex((i) => i.kin
 /** A line for the top of the tab: where you started, where you are, how long you've been going. */
 export function journeySummary(input: Pick<JourneyInput, 'weighIns' | 'today'>, items: JourneyItem[]) {
   const start = items.find((i) => i.kind === 'start');
-  const sorted = [...input.weighIns].filter((w) => w.date <= input.today).sort((a, b) => a.date.localeCompare(b.date));
+  const sorted = [...input.weighIns].filter((w) => w.date <= input.today && w.official !== false).sort((a, b) => a.date.localeCompare(b.date));
   const days = start ? Math.round((parse(input.today) - parse(start.date)) / DAY_MS) + 1 : 1;
   const first = sorted[0]?.weight ?? null;
   const now = sorted[sorted.length - 1]?.weight ?? null;

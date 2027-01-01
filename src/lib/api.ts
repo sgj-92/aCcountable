@@ -407,19 +407,24 @@ export interface WeighInRow {
   id: string;
   date: string;
   weight_kg: number;
+  /** Counts for tracking (false: a habit-only reading, left out of the trend and charts). */
+  official: boolean;
 }
 
 export async function listWeighIns(from: string): Promise<WeighInRow[]> {
-  const res = await supabase.from('weigh_ins').select('id,date,weight_kg').gte('date', from).order('date');
+  const res = await supabase.from('weigh_ins').select('id,date,weight_kg,official').gte('date', from).order('date');
   if (res.error) throw new Error(res.error.message);
-  return (res.data as unknown as WeighInRow[]).map((w) => ({ ...w, weight_kg: Number(w.weight_kg) }));
+  return (res.data as unknown as WeighInRow[]).map((w) => ({ ...w, weight_kg: Number(w.weight_kg), official: w.official !== false }));
 }
 
-/** One weigh-in per day: logging again replaces that day's value. */
-export async function saveWeighIn(date: string, weightKg: number): Promise<void> {
+/**
+ * One weigh-in per day: logging again replaces that day's value. `official`: whether it counts
+ * for tracking (left as it was when not given; new readings count).
+ */
+export async function saveWeighIn(date: string, weightKg: number, official?: boolean): Promise<void> {
   const res = await supabase
     .from('weigh_ins')
-    .upsert({ date, weight_kg: weightKg }, { onConflict: 'user_id,date' });
+    .upsert({ date, weight_kg: weightKg, ...(official === undefined ? {} : { official }) }, { onConflict: 'user_id,date' });
   if (res.error) throw new Error(res.error.message);
 }
 
