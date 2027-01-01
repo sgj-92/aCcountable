@@ -17,6 +17,7 @@ import { getAccess, takePendingInviteCode } from '@/lib/coach';
 import { takePendingGroupCode } from '@/lib/groups';
 import { syncCoachReminders } from '@/lib/coach-reminders';
 import { registerForPush, useNotificationTaps } from '@/lib/push';
+import { welcomeSeen } from '@/lib/setup';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -56,15 +57,21 @@ function RootNavigator() {
   useEffect(() => {
     if (!ready || !userId) return;
     const signedUpWith = String(session?.user.user_metadata?.invite_code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    takePendingGroupCode().then((code) => {
-      if (!code) return;
+    const group = takePendingGroupCode().then((code) => {
+      if (!code) return false;
       // Signing up with the code put them in the group already.
       if (code === signedUpWith) router.navigate('/community');
       else router.push({ pathname: '/group-join', params: { code } });
+      return true;
     });
     // …or an invite from a coach or friend (signed in after confirming an email or a new password).
-    takePendingInviteCode().then((code) => {
+    const invite = takePendingInviteCode().then((code) => {
       if (code) router.push({ pathname: '/coach-join', params: { code } });
+      return !!code;
+    });
+    // The welcome pop-up, once per account on this phone (not over joining something).
+    Promise.all([group, invite, welcomeSeen(userId)]).then(([g, i, seen]) => {
+      if (!g && !i && !seen) setTimeout(() => router.push('/welcome'), 900);
     });
   }, [ready, userId, session?.user.user_metadata?.invite_code]);
   useEffect(() => {
@@ -125,6 +132,8 @@ function RootNavigator() {
         <Stack.Screen name="client-checklist" options={{ ...sheet, title: 'Expectations and checklist' }} />
         <Stack.Screen name="my-checklist" options={{ ...sheet, title: 'Tasks from a coach' }} />
         <Stack.Screen name="rename-person" options={{ ...sheet, title: 'Rename' }} />
+        <Stack.Screen name="welcome" options={{ ...sheet, title: 'Welcome' }} />
+        <Stack.Screen name="my-reminder" options={{ ...sheet, title: 'Check-in reminder' }} />
         <Stack.Screen name="week" options={{ title: '', headerBackTitle: 'Back', headerShadowVisible: false }} />
         <Stack.Screen name="client" options={{ title: 'Client', headerBackTitle: 'Back' }} />
         <Stack.Screen name="client-journey" options={{ title: 'Journey', headerBackTitle: 'Back' }} />

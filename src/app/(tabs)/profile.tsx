@@ -595,6 +595,12 @@ export default function ProfileScreen() {
         <PeopleCard />
 
         <Card style={{ gap: Spacing.sm }}>
+          <T style={{ fontWeight: '700' }}>Getting started</T>
+          <T variant="footnote">What’s where in aCcountable, and a checklist of things to set up: simple or full app, reminders, your coach, checklists and more.</T>
+          <Button title="Open the checklist" variant="secondary" size="S" icon="✅" style={{ alignSelf: 'flex-start' }} onPress={() => router.push('/welcome')} />
+        </Card>
+
+        <Card style={{ gap: Spacing.sm }}>
           <T style={{ fontWeight: '700' }}>Tasks from a coach</T>
           <T variant="footnote">Got a checklist from a coach in person? Add it to tick off on Today and see on your Journey.</T>
           <Button title="Add tasks a coach gave you" variant="secondary" size="S" icon="📋" style={{ alignSelf: 'flex-start' }} onPress={() => router.push('/my-checklist')} />

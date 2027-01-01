@@ -11,8 +11,35 @@ import { Platform } from 'react-native';
 import { addDays, parseISODate } from './dates';
 
 const KEY = 'day-reminder-id';
-const HOUR = 9;
-const MINUTE = 30;
+const TIME_KEY = 'day-reminder-time';
+/** The check-in reminder's time until you choose one. */
+export const DEFAULT_REMINDER_TIME = '09:30';
+
+/**
+ * Your check-in reminder's time ('HH:MM'), null when you've turned it off; `chosen`: whether
+ * you've picked it (or left it at 9:30 without looking).
+ */
+export async function getDayReminderTime(): Promise<{ time: string | null; chosen: boolean }> {
+  const v = await AsyncStorage.getItem(TIME_KEY).catch(() => null);
+  if (v === 'off') return { time: null, chosen: true };
+  return v && /^\d{2}:\d{2}$/.test(v) ? { time: v, chosen: true } : { time: DEFAULT_REMINDER_TIME, chosen: false };
+}
+
+/** Sets the reminder's time (null: off). Today reschedules it when it next opens. */
+export async function setDayReminderTime(time: string | null): Promise<void> {
+  await AsyncStorage.setItem(TIME_KEY, time ?? 'off');
+}
+
+/**
+ * When the reminder about `about` goes off: a morning time is the next morning (the day's
+ * still open); an afternoon or evening time is that evening (time to check in).
+ */
+export function reminderAt(about: string, time: string): Date {
+  const [h, m] = time.split(':').map(Number);
+  const at = parseISODate(h < 12 ? addDays(about, 1) : about);
+  at.setHours(h, m, 0, 0);
+  return at;
+}
 
 /**
  * Schedules the reminder about the day it should cover: `today`, or tomorrow when today is
@@ -24,7 +51,8 @@ export async function scheduleDayReminder(today: string, todayDone: boolean, ask
     if (status !== 'granted' && ask && canAskAgain) ({ status } = await Notifications.requestPermissionsAsync());
     const old = await AsyncStorage.getItem(KEY);
     if (old) await Notifications.cancelScheduledNotificationAsync(old).catch(() => {});
-    if (status !== 'granted') return;
+    const { time } = await getDayReminderTime();
+    if (status !== 'granted' || !time) return;
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync('reminders', {
         name: 'Reminders',
@@ -33,15 +61,21 @@ export async function scheduleDayReminder(today: string, todayDone: boolean, ask
       });
     }
     const about = todayDone ? addDays(today, 1) : today;
-    const at = parseISODate(addDays(about, 1));
-    at.setHours(HOUR, MINUTE, 0, 0);
+    const at = reminderAt(about, time);
     if (at.getTime() <= Date.now()) return;
+    const evening = Number(time.slice(0, 2)) >= 12;
     const id = await Notifications.scheduleNotificationAsync({
-      content: {
-        title: 'Yesterday’s still open',
-        body: 'Add anything you missed and close it, or mark it Diary only.',
-        data: { type: 'close-day', date: about },
-      },
+      content: evening
+        ? {
+            title: 'Time to check in',
+            body: 'How did today go? Add anything you missed, rate the day and close it.',
+            data: { type: 'close-day', date: about },
+          }
+        : {
+            title: 'Yesterday’s still open',
+            body: 'Add anything you missed and close it, or mark it Diary only.',
+            data: { type: 'close-day', date: about },
+          },
       trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId: 'reminders' },
     });
     await AsyncStorage.setItem(KEY, id);
