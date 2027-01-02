@@ -68,7 +68,7 @@ export default function CoachJoinScreen() {
     myClients(true);
     myCoaches(true);
     registerForPush(true);
-    router.replace({ pathname: '/client', params: { id: j.ownerId, name: j.name || j.email || 'Client' } });
+    router.replace({ pathname: '/client-journey', params: { id: j.ownerId, name: j.name || j.email || 'Client' } });
   };
 
   async function accept() {

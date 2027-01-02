@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { FlatList, Platform, Pressable, RefreshControl, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { JourneyStop } from '@/components/journey-road';
+import { DaysOpen, JourneyStop } from '@/components/journey-road';
 import { ErrorText, Loading, T } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -23,6 +23,7 @@ export function JourneyView({
   right,
   underHeader,
   dayActions,
+  onOpenDay,
   own,
   onSign,
   footer,
@@ -39,6 +40,8 @@ export function JourneyView({
   underHeader?: ReactNode;
   /** The buttons on an opened day (the first is the main one), and what each does. */
   dayActions: (day: JourneyDay) => { label: string; run: () => void }[];
+  /** Tapping a day opens it (e.g. a coach into the client's diary) instead of expanding its card. */
+  onOpenDay?: (day: JourneyDay) => void;
   /** Your own road: an unrated day asks how it went. */
   own?: boolean;
   onSign?: (item: JourneyItem) => void;
@@ -78,7 +81,8 @@ export function JourneyView({
   }, [at]);
 
   const tap = (item: JourneyItem) => {
-    if (item.kind === 'day') setOpened((o) => ({ ...o, [item.key]: !isOpen(item.key) }));
+    if (item.kind === 'day' && onOpenDay) onOpenDay(item.day);
+    else if (item.kind === 'day') setOpened((o) => ({ ...o, [item.key]: !isOpen(item.key) }));
     else onSign?.(item);
   };
 
@@ -109,6 +113,7 @@ export function JourneyView({
   );
 
   return (
+    <DaysOpen.Provider value={!!onOpenDay}>
     <View style={{ flex: 1, backgroundColor: c.bg }} onLayout={(e) => setWidth(Math.min(e.nativeEvent.layout.width, 720))}>
       {header}
       {!data ? (
@@ -177,6 +182,7 @@ export function JourneyView({
         </View>
       ) : null}
     </View>
+    </DaysOpen.Provider>
   );
 }
 

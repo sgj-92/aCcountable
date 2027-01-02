@@ -69,7 +69,7 @@ export default function EnterCode() {
       myClients(true);
       myCoaches(true);
       registerForPush(true);
-      router.replace({ pathname: '/client', params: { id: j.ownerId, name: j.name || j.email || 'Client' } });
+      router.replace({ pathname: '/client-journey', params: { id: j.ownerId, name: j.name || j.email || 'Client' } });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setBusy(false);

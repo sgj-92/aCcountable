@@ -59,6 +59,8 @@ export default function ClientScreen() {
     name?: string;
     date?: string;
     group?: string;
+    /** Opened from their Journey: the Journey button goes back to it. */
+    from?: string;
   }>();
   const group = params.group ?? null;
   const [date, setDate] = useState(
@@ -85,7 +87,11 @@ export default function ClientScreen() {
             accessibilityRole="button"
             accessibilityLabel={`${name}'s Journey`}
             hitSlop={8}
-            onPress={() => router.push({ pathname: "/client-journey", params: { id: params.id, name } })}
+            onPress={() =>
+              params.from === "journey" && router.canGoBack()
+                ? router.back()
+                : router.push({ pathname: "/client-journey", params: { id: params.id, name } })
+            }
             style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 6 }}
           >
             <Icon name="route" size={18} color={c.accentText} />

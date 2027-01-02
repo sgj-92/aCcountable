@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { createContext, useContext, useEffect } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import Svg, { G, Path } from 'react-native-svg';
@@ -10,6 +10,8 @@ import { dayName } from '@/lib/dates';
 import { dayTone, doneTraining, EFFORT_LABEL, FOOD_LABEL, type JourneyDay, type JourneyItem, missedOn, type Mood, reviewLine } from '@/lib/journey-logic';
 import { checklistDayText } from '@/lib/checklist-logic';
 import { hasBadges, ROAD_WIDTH, summaryParts, type StopLayout } from '@/lib/journey-layout';
+/** True where tapping a day opens it (a coach's view) rather than expanding its card. */
+export const DaysOpen = createContext(false);
 
 const ROAD = ROAD_WIDTH;
 
@@ -161,6 +163,7 @@ function Line({ glyph, text, color, bold }: { glyph: string; text: string; color
 function DayHead({ day, open }: { day: JourneyDay; open: boolean }) {
   // Folded up, a day shows just its date: the phase and "You are here" wait until it's opened.
   const c = useTheme();
+  const opens = useContext(DaysOpen);
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
       <Text style={{ color: c.text, fontSize: 14, fontWeight: '800', flexShrink: 0 }} numberOfLines={1}>
@@ -169,7 +172,7 @@ function DayHead({ day, open }: { day: JourneyDay; open: boolean }) {
       <View style={{ flexShrink: 1, flexGrow: 1, alignItems: 'flex-end' }}>
         {!open ? null : day.when === 'today' ? <Pill text="You are here" tone="coach" /> : day.phase ? <Pill text={`${day.phase.name} · W${day.phase.week}`} tone="training" /> : null}
       </View>
-      <View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}>
+      <View style={{ transform: [{ rotate: opens ? '-90deg' : open ? '180deg' : '0deg' }] }}>
         <Icon name="chevron-down" size={14} color={c.text3} strokeWidth={2.4} />
       </View>
     </View>
@@ -415,6 +418,7 @@ export function JourneyStop({
   own?: boolean;
 }) {
   const c = useTheme();
+  const opensDay = useContext(DaysOpen);
   const part = index < todayAt ? 'past' : index > todayAt ? 'future' : 'today';
   const isToday = item.kind === 'day' && item.day.when === 'today';
   const plain = item.kind === 'month';
@@ -432,7 +436,8 @@ export function JourneyStop({
         pointerEvents="box-none">
         <Pressable
           accessibilityRole={onPress ? 'button' : undefined}
-          accessibilityState={item.kind === 'day' ? { expanded } : undefined}
+          accessibilityState={item.kind === 'day' && !opensDay ? { expanded } : undefined}
+          accessibilityHint={item.kind === 'day' && opensDay ? 'Opens the day' : undefined}
           onPress={onPress}
           disabled={!onPress}
           style={({ pressed }) => ({

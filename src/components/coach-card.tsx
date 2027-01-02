@@ -116,10 +116,10 @@ export function PeopleCard({ id = 'profile-people' }: { id?: string } = {}) {
               <Button title="Message" variant="secondary" size="S" onPress={() => openConversation(p.id, who(p))} style={{ flex: 1 }} />
               {p.youSeeTheirs ? (
                 <Button
-                  title="Their diary"
+                  title="Their Journey"
                   variant="secondary"
                   size="S"
-                  onPress={() => router.push({ pathname: '/client', params: { id: p.id, name: who(p) } })}
+                  onPress={() => router.push({ pathname: '/client-journey', params: { id: p.id, name: who(p) } })}
                   style={{ flex: 1 }}
                 />
               ) : null}
@@ -188,8 +188,8 @@ export function PeopleYouSeeCard() {
           <Pressable
             key={p.id}
             accessibilityRole="button"
-            accessibilityLabel={`Open ${who(p)}’s diary${n ? `, ${n} new messages` : ''}`}
-            onPress={() => router.push({ pathname: '/client', params: { id: p.id, name: who(p) } })}
+            accessibilityLabel={`Open ${who(p)}’s Journey${n ? `, ${n} new messages` : ''}`}
+            onPress={() => router.push({ pathname: '/client-journey', params: { id: p.id, name: who(p) } })}
             style={({ pressed }) => ({
               flexDirection: 'row',
               alignItems: 'center',
